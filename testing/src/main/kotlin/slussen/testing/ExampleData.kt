@@ -14,6 +14,9 @@ import java.time.Instant
  * that a test can show that a planted value never reaches a log, the Decision Journal or a screen.
  */
 object ExampleData {
+    /** The Matching Date Window the fake Budget App's part declares, in days (`BudgetAppProfile.matchingDateWindowDays`). */
+    const val MATCHING_DATE_WINDOW_DAYS = 10
+
     val USD = CurrencyCode("USD")
     val EUR = CurrencyCode("EUR")
 

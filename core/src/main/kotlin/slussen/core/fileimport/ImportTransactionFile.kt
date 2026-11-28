@@ -124,6 +124,8 @@ class ImportTransactionFile(
             sourceKey = fileFormat.sourceKey,
             importedAt = importedAt,
             transactions = kept.map { fileTransactionOf(it, bankAccount) },
+            // UC-002 BR-003: the Matching Date Window is the one the Budget App's part declares, as the Comparison uses it (UC-003 BR-006).
+            matchingDateWindowDays = plugins.budgetApp.profile.matchingDateWindowDays,
         )
         // UC-002 BR-001: A Transaction File is taken in as a whole or rejected as a whole, in one storage operation (O-3).
         val stored = try {
@@ -275,10 +277,8 @@ class ImportTransactionFile(
                 payee = one?.payee,
                 // A4 step 1: one without a Stable Reference is numbered among the identical ones of its Bank Account.
                 identical = one?.takeIf { it.stableReference == null }?.let { alone ->
-                    val identical = stored.count {
-                        it.stableReference == null && it.bookedDate == alone.bookedDate && it.amount == alone.amount &&
-                            it.payee == alone.payee && it.memo == alone.memo
-                    }
+                    // A4 step 1: identical as the counting compares them (ADR-008 §2: Form C, an absent text as an empty one).
+                    val identical = stored.count { it.stableReference == null && TransactionFileCounting.identical(it, alone) }
                     IdenticalPosition(alone.occurrenceNumber, identical)
                 },
             )

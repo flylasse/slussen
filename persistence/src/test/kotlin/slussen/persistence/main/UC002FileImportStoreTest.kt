@@ -17,6 +17,7 @@ import slussen.persistence.RoomFileImportStore
 import slussen.pluginapi.testfixtures.UseCase
 import slussen.pluginapi.value.Amount
 import slussen.pluginapi.value.CurrencyCode
+import slussen.testing.ExampleData
 import slussen.testing.InMemoryImportStatusStore
 import java.time.Instant
 import java.time.LocalDate
@@ -69,7 +70,7 @@ class UC002FileImportStoreTest {
         FileTransaction(reference ?: "ref:$date:$amount:$payee", kind, date, Amount(amount), usd, payee, null)
 
     private fun file(bankAccountId: Long, minute: Long, vararg transactions: FileTransaction) =
-        TransactionFileToImport(bankAccountId, fileFormatId = 1, sourceKey = sourceKey, importedAt = Instant.parse("2026-10-15T12:00:00Z").plusSeconds(minute * 60), transactions = transactions.toList())
+        TransactionFileToImport(bankAccountId, fileFormatId = 1, sourceKey = sourceKey, importedAt = Instant.parse("2026-10-15T12:00:00Z").plusSeconds(minute * 60), transactions = transactions.toList(), matchingDateWindowDays = ExampleData.MATCHING_DATE_WINDOW_DAYS)
 
     /** What must be equal in `slussen.db` and the fake: every Bank Transaction's identity, in the order stored. */
     private data class Identity(val bankAccountId: Long, val importIdentifier: String, val stableReference: String?, val referenceKind: StableReferenceKind, val occurrenceNumber: Int)

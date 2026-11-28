@@ -26,6 +26,7 @@ import slussen.core.port.WholeImport
 import slussen.pluginapi.testfixtures.UseCase
 import slussen.pluginapi.value.Amount
 import slussen.pluginapi.value.CurrencyCode
+import slussen.testing.ExampleData
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -98,7 +99,7 @@ class UC002ImportATransactionFilePersistenceIT {
         FileTransaction(reference ?: "ref:$date:$amount:$payee", kind, date, Amount(amount), usd, payee, null)
 
     private fun file(prepared: Prepared, bankAccountId: Long, minute: Long, vararg transactions: FileTransaction, fileFormatId: Long = prepared.fileFormatId) =
-        TransactionFileToImport(bankAccountId, fileFormatId, sourceKey, now.plusSeconds(minute * 60), transactions.toList())
+        TransactionFileToImport(bankAccountId, fileFormatId, sourceKey, now.plusSeconds(minute * 60), transactions.toList(), ExampleData.MATCHING_DATE_WINDOW_DAYS)
 
     private fun stateVersion(storage: SlussenStorage): Long =
         storage.main.openHelper.readableDatabase.query("SELECT state_version FROM coordinator_state WHERE id = 1").use { it.moveToFirst(); it.getLong(0) }

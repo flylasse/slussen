@@ -964,11 +964,19 @@ class UC002ImportATransactionFileTest {
             imported(import(harbor, pharmacy, contribution))
             val before = identities()
             val moved = line(oct13, -12_340)
+            // The later export runs past the vanished one's date: only a stored transaction within the file's dates has vanished.
+            val newer = line(LocalDate.of(2026, 10, 15), 800, payee = "INTEREST EARNED")
 
-            val later = imported(import(harbor, moved, contribution))
+            val later = imported(import(harbor, newer, moved, contribution))
 
-            assertEquals(before + Identity(3, harbor, f(moved, 1), null, StableReferenceKind.None, 1), identities())
-            assertEquals(listOf(TransactionStatus.NeedsReview), later.takenIn.map { it.status })
+            assertEquals(
+                before + listOf(
+                    Identity(3, harbor, r(newer.reference), newer.reference, StableReferenceKind.Derived, 1),
+                    Identity(4, harbor, f(moved, 1), null, StableReferenceKind.None, 1),
+                ),
+                identities(),
+            )
+            assertEquals(listOf(TransactionStatus.New, TransactionStatus.NeedsReview), later.takenIn.map { it.status })
         }
 
         @Test

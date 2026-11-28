@@ -164,7 +164,7 @@ class FakeBudgetApp(
         importIdentifierMaxLength = 36,
         payeeMaxLength = 200,
         memoMaxLength = 500,
-        matchingDateWindowDays = 10,
+        matchingDateWindowDays = ExampleData.MATCHING_DATE_WINDOW_DAYS,
         refusesReusedImportIdentifier = true,
         supportsClearedMarker = true,
         supportsLinkedTransfers = true,

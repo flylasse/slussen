@@ -9,6 +9,8 @@ import slussen.core.port.StoredBankTransaction
 import slussen.core.port.TransactionFileToImport
 import slussen.pluginapi.value.Amount
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import kotlin.math.abs
 
 /** What the counting of a Transaction File decided from what is stored (UC-002 BR-003, A6). */
 sealed interface FileCounting {
@@ -40,6 +42,13 @@ object TransactionFileCounting {
     private fun identicalOf(transaction: FileTransaction) =
         identicalOf(transaction.bookedDate, transaction.amount, transaction.payee, transaction.memo)
 
+    /**
+     * Whether two stored Bank Transactions are identical in date, amount, payee and memo as this counting compares them
+     * (ADR-008 §2: Form C, an absent text as an empty one), for the number among the identical ones of UC-002 A4.
+     */
+    fun identical(one: StoredBankTransaction, other: StoredBankTransaction): Boolean =
+        identicalOf(one.bookedDate, one.amount, one.payee, one.memo) == identicalOf(other.bookedDate, other.amount, other.payee, other.memo)
+
     // UC-002 BR-003: Slussen counts the transactions of a file against the stored Bank Transactions of the Bank Account in three steps, all inside the storage operation that stores the file, so that no transaction gets a second Import Identifier.
     /**
      * Counts [file] against [stored], the Bank Transactions of its Bank Account as stored now, and gives the new Bank
@@ -62,12 +71,11 @@ object TransactionFileCounting {
 
         val sharedInFile = transactions.groupingBy { it.reference }.eachCount()
 
-        // UC-002 BR-003: Step 2: every other transaction is counted, in the order of the file, against the stored Bank Transactions without a Stable Reference identical to it; each stored one is counted once. Only one with a Supplied reference that no other transaction of the file shares is not counted here: it is new.
+        // UC-002 BR-003: Step 2: every transaction step 1 left, with a Derived or a Supplied reference, alone in its file or not, is counted, in the order of the file, against the stored Bank Transactions without a Stable Reference identical to it; each stored one is counted once.
         val notCountedYet = stored.filter { it.stableReference == null }
             .groupingBy { identicalOf(it.bookedDate, it.amount, it.payee, it.memo) }.eachCount().toMutableMap()
         transactions.forEachIndexed { index, transaction ->
             if (counted[index]) return@forEachIndexed
-            if (transaction.referenceKind == StableReferenceKind.Supplied && sharedInFile.getValue(transaction.reference) == 1) return@forEachIndexed
             val identical = identicalOf(transaction)
             val left = notCountedYet[identical] ?: 0
             if (left > 0) {
@@ -75,6 +83,8 @@ object TransactionFileCounting {
                 counted[index] = true
             }
         }
+
+        val vanished = vanishedOf(stored, transactions, claimed, notCountedYet)
 
         // ADR-008 §5: the number of identical transactions without a Stable Reference of the Bank Account, the new ones of this file included.
         // UC-002 BR-003: Step 3: every transaction left is new; it has its reference as its Stable Reference only when no other transaction of the file has that reference, otherwise none, and then the next occurrence_number after the stored identical ones.
@@ -85,7 +95,12 @@ object TransactionFileCounting {
         val inserts = mutableListOf<NewBankTransaction>()
         transactions.forEachIndexed { index, transaction ->
             if (counted[index]) return@forEachIndexed
-            val alone = sharedInFile.getValue(transaction.reference) == 1
+            // UC-002 BR-003: a new transaction of the same amount as a stored one that vanished from the file, within the Matching Date Window the Budget App's part declares (the Comparison's window), has no Stable Reference.
+            val resemblesVanished = vanished.any { (date, amount) ->
+                amount == transaction.amount.thousandths &&
+                    abs(ChronoUnit.DAYS.between(date, transaction.bookedDate)) <= file.matchingDateWindowDays
+            }
+            val alone = sharedInFile.getValue(transaction.reference) == 1 && !resemblesVanished
             val occurrenceNumber: Int
             val input: ImportIdentifierInput
             if (alone) {
@@ -116,5 +131,26 @@ object TransactionFileCounting {
             )
         }
         return FileCounting.Counted(inserts)
+    }
+
+    /**
+     * The stored Bank Transactions that vanished from the file, each as its date and amount: dated within the file's
+     * dates, from its oldest to its newest transaction, and matched by no transaction of it, neither by its Stable
+     * Reference ([claimed], step 1) nor among its identical ones ([notCountedYet], what step 2 left of each).
+     */
+    private fun vanishedOf(
+        stored: List<StoredBankTransaction>,
+        transactions: List<FileTransaction>,
+        claimed: Set<String>,
+        notCountedYet: Map<Identical, Int>,
+    ): List<Pair<LocalDate, Long>> {
+        val from = transactions.minOfOrNull { it.bookedDate } ?: return emptyList()
+        val to = transactions.maxOf { it.bookedDate }
+        fun within(date: LocalDate) = !date.isBefore(from) && !date.isAfter(to)
+        val named = stored.filter { it.stableReference != null && it.stableReference !in claimed && within(it.bookedDate) }
+            .map { it.bookedDate to it.amount.thousandths }
+        val unnamed = notCountedYet.filter { (identical, left) -> left > 0 && within(identical.bookedDate) }
+            .keys.map { it.bookedDate to it.amount }
+        return named + unnamed
     }
 }
