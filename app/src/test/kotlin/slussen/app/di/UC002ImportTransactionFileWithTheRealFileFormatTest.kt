@@ -14,6 +14,8 @@ import slussen.core.port.BankAccountType
 import slussen.core.port.BankChoice
 import slussen.core.port.NewBankAccount
 import slussen.core.port.StableReferenceKind
+import slussen.core.port.TransactionStatus
+import slussen.pluginapi.value.Amount
 import slussen.fileformat.hsacsv.HsaCsvFilePreprocessor
 import slussen.pluginapi.budgetapp.ReadResult
 import slussen.pluginapi.diagnostic.LogEvent
@@ -112,6 +114,67 @@ class UC002ImportTransactionFileWithTheRealFileFormatTest {
         assertEquals(8, identities().map { it.importIdentifier }.toSet().size)
     }
 
+    // ---- UC-002 BR-003 (second review, S-B-80): a line the Bank rewrites or moves between two exports ----------------
+
+    /** A Bank Transaction stored without a Stable Reference, numbered [occurrence] among its identical ones (ADR-008 §5). */
+    private fun unnamed(date: String, amountThousandths: Long, payee: String, occurrence: Int) = Identity(
+        null, StableReferenceKind.None, occurrence,
+        ImportIdentifierProtocol.importIdentifier(
+            ImportIdentifierInput.WithoutStableReference("hsa-csv", java.time.LocalDate.parse(date), Amount(amountThousandths), payee, null, occurrence),
+        ),
+    )
+
+    /** The Budget App is read and the dates of the history lie within the windows of the Comparison. */
+    private fun comparedLate() = slice.clock.set(java.time.Instant.parse("2026-11-27T12:00:00Z"))
+
+    @Test
+    @UseCase(id = "UC-002", scenario = "A4: Transactions That Cannot Be Told Apart", businessRules = ["BR-003"])
+    @DisplayName("BR-003 (S-B-80): a purchase whose Action a later export words differently is stored again only without a Stable Reference and is Needs Review, never New; the same later export again brings nothing new")
+    fun aRewordedPurchaseIsNeedsReview() = runTest {
+        val harbor = harborAccount()
+        comparedLate()
+        import(harbor, export(listOf(L3, L2, L1), "11/26/2026 9:15 am"))
+        val before = identities()
+
+        val later = import(harbor, export(listOf(L3, L2_REWORDED, L1), "11/27/2026 9:15 am"))
+        val again = import(harbor, export(listOf(L3, L2_REWORDED, L1), "11/27/2026 9:30 am"))
+
+        assertEquals(before + unnamed("2026-11-20", -12_340, "DEBIT CARD PURCHASE HARBOR PHARMACY 0042", 1), identities())
+        assertEquals(listOf(TransactionStatus.NeedsReview), later.takenIn.map { it.status })
+        assertEquals(emptyList<String>(), again.takenIn.map { it.importIdentifier })
+        assertEquals(4, identities().size)
+    }
+
+    @Test
+    @UseCase(id = "UC-002", scenario = "A4: Transactions That Cannot Be Told Apart", businessRules = ["BR-003"])
+    @DisplayName("BR-003 (S-B-80): a purchase whose date a later export moves by a day is stored again only without a Stable Reference and is Needs Review")
+    fun aPurchaseWhoseDateMovesIsNeedsReview() = runTest {
+        val harbor = harborAccount()
+        comparedLate()
+        import(harbor, export(listOf(L3, L2, L1), "11/26/2026 9:15 am"))
+        val before = identities()
+
+        val later = import(harbor, export(listOf(L3, L2_MOVED, L1), "11/27/2026 9:15 am"))
+
+        assertEquals(before + unnamed("2026-11-21", -12_340, "DEBIT CARD PURCHASE HARBOR PHARMACY", 1), identities())
+        assertEquals(listOf(TransactionStatus.NeedsReview), later.takenIn.map { it.status })
+    }
+
+    @Test
+    @UseCase(id = "UC-002", scenario = "Main Success Scenario", businessRules = ["BR-002", "BR-003"])
+    @DisplayName("BR-003 (S-B-80): a genuine new purchase of another amount in place of a vanished one is stored with its derived reference as its Stable Reference and is New")
+    fun aNewPurchaseOfAnotherAmountIsNew() = runTest {
+        val harbor = harborAccount()
+        comparedLate()
+        import(harbor, export(listOf(L3, L2, L1), "11/26/2026 9:15 am"))
+
+        val later = import(harbor, export(listOf(L3_AFTER_CAFE, CAFE, L1), "11/27/2026 9:15 am"))
+
+        assertEquals(StableReferenceKind.Derived, identities().last().referenceKind)
+        assertEquals(listOf(TransactionStatus.New, TransactionStatus.New), later.takenIn.map { it.status })
+        assertEquals(5, identities().size)
+    }
+
     private object SilentLog : SlussenLog {
         override fun event(event: LogEvent, vararg facts: LogFact) {}
 
@@ -148,6 +211,16 @@ class UC002ImportTransactionFileWithTheRealFileFormatTest {
         const val G = "11/25/2026,DEBIT CARD PURCHASE HARBOR PHARMACY (Cash),\"\",No Description,Cash,\"\",0,\"\",\"\",\"\",\"-12.34\",1987.66,\"\""
         const val I = "12/01/2026,INTEREST EARNED (Cash),EXMPX,No Description,Cash,\"\",0,\"\",\"\",\"\",0.8,1988.46,\"\""
         const val J = "12/03/2026,DISTRIBUTION EXAMPLE CLINIC (Cash),\"\",Office visit,Cash,\"\",0,\"\",\"\",\"\",\"-40\",1948.46,\"\""
+
+        // A second invented history, oldest first, its cash balance chain unbroken: L1, L2, L3; L2 reworded or moved by a day;
+        // and in place of L2 a purchase of another amount (CAFE), with L3's balance after it.
+        const val L1 = "11/10/2026,PARTIC CONTR CURRENT PARTICIPANT CUR YR (Cash),\"\",No Description,Cash,\"\",0,\"\",\"\",\"\",100,1100,\"\""
+        const val L2 = "11/20/2026,DEBIT CARD PURCHASE HARBOR PHARMACY (Cash),\"\",No Description,Cash,\"\",0,\"\",\"\",\"\",\"-12.34\",1087.66,\"\""
+        const val L2_REWORDED = "11/20/2026,DEBIT CARD PURCHASE HARBOR PHARMACY 0042 (Cash),\"\",No Description,Cash,\"\",0,\"\",\"\",\"\",\"-12.34\",1087.66,\"\""
+        const val L2_MOVED = "11/21/2026,DEBIT CARD PURCHASE HARBOR PHARMACY (Cash),\"\",No Description,Cash,\"\",0,\"\",\"\",\"\",\"-12.34\",1087.66,\"\""
+        const val L3 = "11/25/2026,INTEREST EARNED (Cash),EXMPX,No Description,Cash,\"\",0,\"\",\"\",\"\",0.5,1088.16,\"\""
+        const val CAFE = "11/20/2026,DEBIT CARD PURCHASE EXAMPLE CAFE (Cash),\"\",No Description,Cash,\"\",0,\"\",\"\",\"\",\"-5\",1095,\"\""
+        const val L3_AFTER_CAFE = "11/25/2026,INTEREST EARNED (Cash),EXMPX,No Description,Cash,\"\",0,\"\",\"\",\"\",0.5,1095.5,\"\""
 
         /** A file in the layout of ADR-001 §4.3.1, with the byte order mark and LF line ends, newest line first. */
         fun export(lines: List<String>, downloaded: String): ByteArray =

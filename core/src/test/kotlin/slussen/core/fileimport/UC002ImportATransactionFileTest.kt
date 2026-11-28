@@ -63,6 +63,7 @@ class UC002ImportATransactionFileTest {
     private val sourceKey = "example-format"
     private val oct10: LocalDate = LocalDate.of(2026, 10, 10)
     private val oct12: LocalDate = LocalDate.of(2026, 10, 12)
+    private val oct13: LocalDate = LocalDate.of(2026, 10, 13)
     private val oct14: LocalDate = LocalDate.of(2026, 10, 14)
 
     // ---- Set-up --------------------------------------------------------------------------------------------------
@@ -875,8 +876,8 @@ class UC002ImportATransactionFileTest {
 
         @Test
         @UseCase(id = "UC-002", scenario = "A4: Transactions That Cannot Be Told Apart", businessRules = ["BR-003"])
-        @DisplayName("BR-003 step 2: a transaction with a Supplied reference that no stored Bank Transaction holds is new, also when stored ones without a Stable Reference are identical to it; two of one file that share a Supplied reference are new without one")
-        fun aSuppliedReferenceIsNotCountedAgainstIdenticalOnes() = runTest {
+        @DisplayName("BR-003 step 2 (second review, S-B-80): a transaction with a Supplied reference that no stored Bank Transaction holds is counted against the stored identical ones without a Stable Reference like any other, also alone in its file; two of one file that share a Supplied reference are new without one")
+        fun aSuppliedReferenceIsCountedAgainstIdenticalOnes() = runTest {
             ready()
             val harbor = fileBankAccount()
             imported(import(harbor, fee, fee))
@@ -889,12 +890,115 @@ class UC002ImportATransactionFileTest {
             assertEquals(before, identities().take(2))
             assertEquals(
                 listOf(
-                    Identity(3, harbor, r("BANK-9"), "BANK-9", StableReferenceKind.Supplied, 1),
-                    Identity(4, harbor, f(shared, 1), null, StableReferenceKind.None, 1),
-                    Identity(5, harbor, f(shared, 2), null, StableReferenceKind.None, 2),
+                    Identity(3, harbor, f(shared, 1), null, StableReferenceKind.None, 1),
+                    Identity(4, harbor, f(shared, 2), null, StableReferenceKind.None, 2),
                 ),
                 identities().drop(2),
             )
+        }
+
+        @Test
+        @UseCase(id = "UC-002", scenario = "A4: Transactions That Cannot Be Told Apart", businessRules = ["BR-002", "BR-003"])
+        @DisplayName("BR-003 step 2 (second review, S-B-80): a Supplied reference shared by two lines of a file, then alone in a later file, brings nothing new; when the Bank then gives the two lines distinct references, nothing new either beyond the two the largest file held")
+        fun aSharedSuppliedReferenceThenAloneThenFixed() = runTest {
+            ready()
+            val harbor = fileBankAccount()
+            val wire = line(oct12, -800, payee = "WIRE FEE", reference = "BANK-10", kind = ReferenceKind.Supplied)
+            imported(import(harbor, wire, wire))
+            val stored = identities()
+
+            val alone = imported(import(harbor, wire))
+            val fixed = imported(
+                import(harbor, wire.copy(reference = "BANK-10A"), wire.copy(reference = "BANK-10B")),
+            )
+
+            assertEquals(2, stored.size)
+            assertTrue(alone.takenIn.isEmpty())
+            assertTrue(fixed.takenIn.isEmpty())
+            assertEquals(stored, identities())
+        }
+
+        @Test
+        @UseCase(id = "UC-002", scenario = "A4: Transactions That Cannot Be Told Apart", businessRules = ["BR-003"])
+        @DisplayName("A4, step 10 (second review): the number among the identical ones compares payee and memo as the counting does (Form C, absent as empty): a precomposed and a decomposed payee are two of the same two")
+        fun theNumberAmongIdenticalOnesIsNormalised() = runTest {
+            ready()
+            val harbor = fileBankAccount()
+            val precomposed = line(oct12, -800, payee = "CAF\u00C9", memo = null, reference = "ref-cafe")
+            val decomposed = line(oct12, -800, payee = "CAFE\u0301", memo = "", reference = "ref-cafe")
+
+            val outcome = imported(import(harbor, precomposed, decomposed))
+
+            assertEquals(listOf(1, 2), identities().map { it.occurrenceNumber })
+            assertEquals(listOf(IdenticalPosition(1, 2), IdenticalPosition(2, 2)), outcome.takenIn.map { it.identical })
+        }
+
+        // ---- UC-002 BR-003 (second review, S-B-80): a stored transaction that vanished from a later export ---------------
+
+        private val reworded = line(oct14, -12_340, payee = "DEBIT CARD PURCHASE HARBOR PHARMACY #42")
+
+        @Test
+        @UseCase(id = "UC-002", scenario = "A4: Transactions That Cannot Be Told Apart", businessRules = ["BR-003"])
+        @DisplayName("BR-003 (S-B-80): a stored transaction the Bank rewords in a later export has vanished from it; the reworded line, of the same amount within the Matching Date Window, is stored without a Stable Reference and is Needs Review, never New; the same later file again brings nothing new")
+        fun aRewordedLineIsNeedsReview() = runTest {
+            ready()
+            val harbor = fileBankAccount()
+            imported(import(harbor, pharmacy, contribution))
+            val before = identities()
+
+            val later = imported(import(harbor, reworded, contribution))
+            val again = imported(import(harbor, reworded, contribution))
+
+            assertEquals(before + Identity(3, harbor, f(reworded, 1), null, StableReferenceKind.None, 1), identities())
+            assertEquals(listOf(TransactionStatus.NeedsReview), later.takenIn.map { it.status })
+            assertTrue(again.takenIn.isEmpty())
+            assertEquals(3, identities().size)
+        }
+
+        @Test
+        @UseCase(id = "UC-002", scenario = "A4: Transactions That Cannot Be Told Apart", businessRules = ["BR-003"])
+        @DisplayName("BR-003 (S-B-80): a stored transaction whose date the Bank moves by a day in a later export has vanished; the moved line is stored without a Stable Reference and is Needs Review")
+        fun aLineWhoseDateMovesIsNeedsReview() = runTest {
+            ready()
+            val harbor = fileBankAccount()
+            imported(import(harbor, pharmacy, contribution))
+            val before = identities()
+            val moved = line(oct13, -12_340)
+
+            val later = imported(import(harbor, moved, contribution))
+
+            assertEquals(before + Identity(3, harbor, f(moved, 1), null, StableReferenceKind.None, 1), identities())
+            assertEquals(listOf(TransactionStatus.NeedsReview), later.takenIn.map { it.status })
+        }
+
+        @Test
+        @UseCase(id = "UC-002", scenario = "Main Success Scenario", businessRules = ["BR-003"])
+        @DisplayName("BR-003 (S-B-80): a later export whose line is pending (left out at step 5) and holds nothing new changes nothing")
+        fun aDroppedPendingLineChangesNothing() = runTest {
+            ready()
+            val harbor = fileBankAccount()
+            imported(import(harbor, pharmacy, contribution))
+            val before = identities()
+
+            val later = imported(import(harbor, pharmacy.copy(booked = false), contribution))
+
+            assertTrue(later.takenIn.isEmpty())
+            assertEquals(before, identities())
+        }
+
+        @Test
+        @UseCase(id = "UC-002", scenario = "Main Success Scenario", businessRules = ["BR-002", "BR-003"])
+        @DisplayName("BR-003 (S-B-80): a genuine new transaction of another amount beside a vanished one is stored with its Stable Reference and is New")
+        fun aNewLineOfAnotherAmountBesideAVanishedOne() = runTest {
+            ready()
+            val harbor = fileBankAccount()
+            imported(import(harbor, pharmacy, contribution))
+            val cafe = line(oct14, -5_000, payee = "DEBIT CARD PURCHASE EXAMPLE CAFE")
+
+            val later = imported(import(harbor, cafe, contribution))
+
+            assertEquals(Identity(3, harbor, r(cafe.reference), cafe.reference, StableReferenceKind.Derived, 1), identities().last())
+            assertEquals(listOf(TransactionStatus.New), later.takenIn.map { it.status })
         }
 
         @Test
