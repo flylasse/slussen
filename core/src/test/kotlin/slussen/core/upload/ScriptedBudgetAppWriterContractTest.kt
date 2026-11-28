@@ -48,7 +48,7 @@ class ScriptedBudgetAppWriterContractTest : BudgetAppWriterContractTest() {
 
     override fun createWithBudgetAccountNotInTheBudget() = writing(listOf(items[0], items[1].copy(budgetAccountReference = "account-pl4nted-elsewhere")))
 
-    override fun expectedWithBudgetAccountNotInTheBudget(): List<ItemOutcome> = listOf(ItemOutcome.Created("ref-$ID_A"), ItemOutcome.Unknown)
+    override fun expectedWithBudgetAccountNotInTheBudget(): List<ItemOutcome> = listOf(ItemOutcome.Created("ref-$ID_A"), ItemOutcome.NotSent("any"))
 
     override fun createCredentialsRefused() = writing { callRefusal = ScriptedBudgetAppWriter.CallRefusal.CredentialsRefused }
 

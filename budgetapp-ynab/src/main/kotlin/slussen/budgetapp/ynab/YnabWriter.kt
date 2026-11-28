@@ -62,7 +62,8 @@ internal enum class Lost { Timeout, ConnectionLost, CancelledAfterItLeft, Cancel
  * most once alone, every request admitted by the gate first, and reports one outcome per item. It decides nothing
  * about what to send: an item it cannot send as it is handed (an amount it cannot send exactly, a payee or memo longer
  * than YNAB accepts, which the core shortens (ADR-001 §4.2.4), an Import Identifier
- * YNAB cannot hold, a transfer it cannot link) is `Rejected` before anything is sent; an item whose request got no
+ * YNAB cannot hold, a transfer it cannot link, a Budget Account not in the Budget) is in no request and is `NotSent`
+ * with the reason (S-B-85); an item whose request got no
  * answer is `Unknown` and is never sent again, by this writer or by its HTTP library (no redirect followed, no retry).
  *
  * A call cancelled while it runs returns its outcomes all the same, every item not answered yet `Unknown`, so that the
@@ -81,7 +82,8 @@ internal class YnabWriter(
         requireNotNull(context.credential) { "The core contacts YNAB only with stored credentials." }
         if (items.isEmpty()) return CreateResult.Answered(emptyList())
         val outcomes = arrayOfNulls<ItemOutcome>(items.size)
-        items.forEachIndexed { index, item -> refusalBeforeSending(item)?.let { outcomes[index] = ItemOutcome.Rejected(it) } }
+        // W4-R1 item 7 (S-B-85): an item the writer's own checks refuse is in no request, so it is NotSent, never Rejected.
+        items.forEachIndexed { index, item -> refusalBeforeSending(item)?.let { outcomes[index] = ItemOutcome.NotSent(it) } }
 
         val payees = mutableMapOf<Int, String>()
         when (val read = readBudgetAccounts(budgetReference, context)) {
@@ -89,20 +91,22 @@ internal class YnabWriter(
                 val item = items[index]
                 // UC-006 BR-007: an item whose Budget Account is not in the Budget named, as read in this call, is never sent and is Unknown, never Rejected (S-B-79).
                 if (!read.holds(item.budgetAccountReference)) {
-                    outcomes[index] = ItemOutcome.Unknown
+                    outcomes[index] = ItemOutcome.NotSent(NOT_IN_THE_BUDGET)
                     return@forEach
                 }
                 val other = item.transferBudgetAccountReference ?: return@forEach
                 // UC-006 BR-009: A Transfer is written as one linked transfer through the other Budget Account's transfer payee.
                 when (val payee = read.payeeOf(other)) {
                     is TransferPayee.Found -> payees[index] = payee.id
-                    is TransferPayee.Unusable -> outcomes[index] = ItemOutcome.Rejected(payee.reason)
+                    is TransferPayee.Unusable -> outcomes[index] = ItemOutcome.NotSent(payee.reason)
                 }
             }
             AccountsRead.TokenRefused -> return CreateResult.CredentialsRefused
             is AccountsRead.Stopped -> return CreateResult.StoppedByGate(read.reason)
-            // S-B-79: without the Budget Accounts of the Budget no item can be checked, so none is sent.
-            AccountsRead.Cancelled, AccountsRead.Unusable -> return answered(outcomes)
+            // S-B-79: without the Budget Accounts of the Budget no item can be checked, so none is sent: each is NotSent (S-B-85).
+            AccountsRead.Unusable -> return CreateResult.Answered(outcomes.map { it ?: ItemOutcome.NotSent(ACCOUNTS_NOT_READ) })
+            // A cancellation of the call: nothing of it left, but the call itself did not finish; every item not settled is Unknown.
+            AccountsRead.Cancelled -> return answered(outcomes)
         }
 
         val toSend = items.indices.filter { outcomes[it] == null }
@@ -425,5 +429,11 @@ internal class YnabWriter(
         val CLEAR_REFUSALS = setOf(400, 404)
 
         const val UNREADABLE_REASON = "YNAB refused this transaction and gave no reason that could be read."
+
+        /** S-B-79, S-B-85: why an item whose Budget Account is missing or deleted in the read of the Budget was not sent. */
+        const val NOT_IN_THE_BUDGET = "Its Budget Account is no longer in this Budget in YNAB, so the transaction was not sent."
+
+        /** S-B-79, S-B-85: why no item was sent when the Budget Accounts of the Budget could not be read. */
+        const val ACCOUNTS_NOT_READ = "The Budget Accounts of this Budget could not be read from YNAB, so the transaction was not sent."
     }
 }

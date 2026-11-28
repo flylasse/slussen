@@ -58,6 +58,7 @@ import slussen.pluginapi.budgetapp.EntryKind
 import slussen.pluginapi.budgetapp.ItemOutcome
 import slussen.pluginapi.budgetapp.ItemOutcome.AlreadyPresent
 import slussen.pluginapi.budgetapp.ItemOutcome.Created
+import slussen.pluginapi.budgetapp.ItemOutcome.NotSent
 import slussen.pluginapi.budgetapp.ItemOutcome.Rejected
 import slussen.pluginapi.budgetapp.ItemOutcome.Unknown
 import slussen.pluginapi.budgetapp.ReadResult
@@ -292,7 +293,7 @@ class UC006YnabWriterTest {
         val lowest = ITEM_A.copy(importIdentifier = "SLS1-pl4ntedimportidentifier0008", amount = Amount(Long.MIN_VALUE))
         enqueue(listCreated(listOf(saved(REF_B, ID_B), saved(REF_C, ID_C))))
         val result = create(listOf(tooLarge, largest, lowest, smallest)) as CreateResult.Answered
-        assertTrue(result.outcomes[0] is Rejected && result.outcomes[2] is Rejected, "${result.outcomes}")
+        assertTrue(result.outcomes[0] is NotSent && result.outcomes[2] is NotSent, "W4-R1 item 7: refused before sending is NotSent: ${result.outcomes}")
         assertEquals(listOf(Created(REF_B), Created(REF_C)), listOf(result.outcomes[1], result.outcomes[3]))
         val body = writes().single().body.readUtf8()
         assertTrue(""""amount":9007199254740991,""" in body && """"amount":-9007199254740991,""" in body, body)
@@ -315,7 +316,7 @@ class UC006YnabWriterTest {
             ),
         ) as CreateResult.Answered
         assertEquals(listOf(Created(REF_A), Created(REF_B)), result.outcomes.take(2))
-        assertTrue(result.outcomes.drop(2).all { it is Rejected }, "${result.outcomes}")
+        assertTrue(result.outcomes.drop(2).all { it is NotSent && it.reason.isNotBlank() }, "W4-R1 item 7: ${result.outcomes}")
         val body = writes().single().body.readUtf8()
         assertTrue(""""import_id":"SLS1-Ab+/=:._~ \"é\\x-0123456789abcd"""" in body, body)
         assertTrue(""""import_id":"$longest"}""" in body, body)
@@ -330,7 +331,7 @@ class UC006YnabWriterTest {
         enqueue(listCreated(listOf(saved(REF_C, ID_C))))
         val result = create(listOf(ITEM_A.copy(payee = "p".repeat(201)), ITEM_B.copy(memo = "m".repeat(501)), ITEM_C.copy(payee = atTheLimit, memo = "m".repeat(500))))
         val outcomes = (result as CreateResult.Answered).outcomes
-        assertTrue(outcomes[0] is Rejected && outcomes[1] is Rejected, "$outcomes")
+        assertTrue(outcomes[0] is NotSent && outcomes[1] is NotSent, "W4-R1 item 7: $outcomes")
         assertEquals(Created(REF_C), outcomes[2])
         val body = writes().single().body.readUtf8()
         assertTrue(""""payee_name":"$atTheLimit","memo":"${"m".repeat(500)}",""" in body, body)
@@ -356,34 +357,36 @@ class UC006YnabWriterTest {
 
     @Test
     @UseCase(id = "UC-006", scenario = "A10: Budget App Cannot Link a Transfer")
-    @DisplayName("ADR-001 §4.2.2, §4.2.5: a linked transfer whose other Budget Account is missing, deleted, closed, without a transfer payee, or the item's own is Rejected with that reason and not sent; the other items are sent")
+    @DisplayName("ADR-001 §4.2.5, W4-R1 item 7: a linked transfer whose other Budget Account is missing, deleted, closed, without a transfer payee, or the item's own is NotSent with that reason and reaches no request; the other items are sent")
     fun unlinkableTransferIsRejectedBeforeSending() {
         val others = listOf(MISSING_ACCOUNT, DELETED_BUDGET_ACCOUNT, CLOSED_ACCOUNT, NO_PAYEE_ACCOUNT, ACCOUNT)
         enqueue(listCreated(listOf(saved(REF_A, ID_A))))
         val items = others.mapIndexed { n, other -> ITEM_T.copy(importIdentifier = "SLS1-pl4ntedimportidentifier00${50 + n}", transferBudgetAccountReference = other) }
         val result = create(items + ITEM_A) as CreateResult.Answered
-        assertTrue(result.outcomes.take(others.size).all { it is Rejected && it.reason.isNotBlank() }, "${result.outcomes}")
+        assertTrue(result.outcomes.take(others.size).all { it is NotSent && it.reason.isNotBlank() }, "W4-R1 item 7, S-B-79: an unusable transfer payee is NotSent, never Rejected: ${result.outcomes}")
+        assertTrue(writes().single().body.readUtf8().let { body -> items.none { it.importIdentifier in body } }, "a NotSent item reached the server")
         assertEquals(Created(REF_A), result.outcomes.last())
-        assertEquals(listBodyOf(bodyA), writes().single().body.readUtf8())
     }
 
     @Test
     @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-007"])
-    @DisplayName("C2 review item 2, S-B-79: when the read of the Budget Accounts gets no usable answer, no item can be checked against the Budget, so every item is Unknown and nothing is sent")
+    @DisplayName("C2 review item 2, S-B-79, W4-R1 item 7: when the read of the Budget Accounts gets no usable answer, no item can be checked against the Budget, so every item is NotSent with that reason and nothing is sent")
     fun failedAccountsReadSendsNothing() {
         listOf(error(503, "503", "service_unavailable"), status(200, "not json"), error(403, "403.1", "subscription_lapsed"), error(404, "404.2", "resource_not_found"), dropped).forEach { answer ->
             fresh()
             accounts(answer)
             enqueue(listCreated(listOf(saved(REF_A, ID_A))))
-            assertEquals(answered(Unknown, Unknown), create(listOf(ITEM_T, ITEM_A)), "for $answer")
+            val outcomes = (create(listOf(ITEM_T, ITEM_A)) as CreateResult.Answered).outcomes
+            assertTrue(outcomes.all { it is NotSent && it.reason.isNotBlank() }, "W4-R1 item 7: for $answer: $outcomes")
             Thread.sleep(SETTLE_MILLIS)
             assertEquals(1, server.requestCount, "the read is sent once and no list follows: for $answer")
+            assertEquals(0, writesSent(), "a NotSent item reached the server: for $answer")
         }
     }
 
     @Test
     @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-007"])
-    @DisplayName("C2 review item 2, S-B-79: an item whose Budget Account is not among the Budget Accounts read for the Budget in the same call, or is deleted there, is not sent and is Unknown, never Rejected; the other items are sent; a closed Budget Account of the Budget is sent and YNAB answers for it")
+    @DisplayName("C2 review item 2, S-B-79: an item whose Budget Account is not among the Budget Accounts read for the Budget in the same call, or is deleted there, is not sent and is NotSent with that reason, never Rejected or Unknown; the other items are sent; a closed Budget Account of the Budget is sent and YNAB answers for it")
     fun budgetAccountNotInTheBudgetIsNotSent() {
         enqueue(listCreated(listOf(saved(REF_A, ID_A), saved(REF_C, ID_C, account = CLOSED_ACCOUNT))))
         val result = create(
@@ -394,7 +397,9 @@ class UC006YnabWriterTest {
                 ITEM_C.copy(budgetAccountReference = CLOSED_ACCOUNT),
             ),
         )
-        assertEquals(answered(Created(REF_A), Unknown, Unknown, Created(REF_C)), result)
+        val outcomes = (result as CreateResult.Answered).outcomes
+        assertEquals(listOf(Created(REF_A), Created(REF_C)), listOf(outcomes[0], outcomes[3]))
+        assertTrue(outcomes[1] is NotSent && outcomes[2] is NotSent, "W4-R1 item 7: a Budget Account missing or deleted in the read is NotSent: $outcomes")
         val body = writes().single().body.readUtf8()
         assertFalse(MISSING_ACCOUNT in body || DELETED_BUDGET_ACCOUNT in body, body)
         assertTrue(ID_A in body && ID_C in body, body)

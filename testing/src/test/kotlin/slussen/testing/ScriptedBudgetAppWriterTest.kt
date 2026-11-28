@@ -54,6 +54,22 @@ class ScriptedBudgetAppWriterTest {
     }
 
     @Test
+    @DisplayName("W4-R1 item 7 (S-B-85): an item scripted NotSent, or of a Budget Account the Budget does not hold, is put in no request and keeps its NotSent")
+    fun notSentItemsReachNoRequest() {
+        val writer = ScriptedBudgetAppWriter()
+        writer.budgetAccounts = setOf("account-1")
+        writer.script = { item ->
+            if (item.importIdentifier == "id-2") ScriptedBudgetAppWriter.Script.Answers(ItemOutcome.NotSent("Invented check")) else ScriptedBudgetAppWriter.Script.Answers(ItemOutcome.Created("ref-${item.importIdentifier}"))
+        }
+        val items = listOf(item("id-1"), item("id-2"), item("id-3").copy(budgetAccountReference = "account-elsewhere"))
+        val outcomes = (runBlocking { writer.create("budget-1", items, context()) } as CreateResult.Answered).outcomes
+        assertEquals(ItemOutcome.Created("ref-id-1"), outcomes[0])
+        assertEquals(ItemOutcome.NotSent("Invented check"), outcomes[1])
+        assertEquals(true, outcomes[2] is ItemOutcome.NotSent)
+        assertEquals(listOf("id-1"), writer.sent.map { it.importIdentifier })
+    }
+
+    @Test
     @DisplayName("A refusal by the gate or a scripted refusal of the call writes nothing")
     fun refusalsWriteNothing() {
         val writer = ScriptedBudgetAppWriter()

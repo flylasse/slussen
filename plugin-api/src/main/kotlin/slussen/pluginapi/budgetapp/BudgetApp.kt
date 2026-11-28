@@ -208,6 +208,16 @@ public sealed interface ItemOutcome {
         override fun toString(): String = "Rejected"
     }
 
+    /**
+     * The item was in no request the plug-in sent, because a check it makes before sending refused it (ADR-001 §4.2.1
+     * F-2, §4.2.4, §4.2.5, S-B-85): the Budget App cannot hold it. [reason] is the plug-in's own words, shown to the
+     * Operator; it names no value of the item.
+     */
+    public data class NotSent(val reason: String) : ItemOutcome {
+        /** Shows no reason (ADR-006 §2), like the other outcomes. */
+        override fun toString(): String = "NotSent"
+    }
+
     public data object Unknown : ItemOutcome
 }
 

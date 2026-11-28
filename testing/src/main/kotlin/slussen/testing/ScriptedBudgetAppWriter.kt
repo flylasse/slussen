@@ -23,7 +23,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * does: before the read of the Budget Accounts, before the list, and before each single send after a refused list. A
  * test scripts each item's outcome, an answer lost after the write happened, a list refused as a whole, a refusal of
  * the whole call, a delay before or after a write, and the same for a clearing. Every request is bounded by the request
- * timeout of the context; a cancellation or a timeout gives `Unknown` for every item not answered yet and keeps the
+ * timeout of the context; an item scripted `NotSent`, or of a Budget Account not in [budgetAccounts], is put in no
+ * request (S-B-85); a cancellation or a timeout gives `Unknown` for every item not answered yet and keeps the
  * outcomes already answered. It keeps every call and every item that reached the Budget App, so that a test can
  * assert that nothing was written twice.
  */
@@ -36,7 +37,7 @@ class ScriptedBudgetAppWriter : BudgetAppWriter {
 
     /** What the Budget App does with one item of a request that reached it. */
     sealed interface Script {
-        /** It answers [outcome]; a `Created` item counts as written. */
+        /** It answers [outcome]; a `Created` item counts as written; a `NotSent` one is put in no request at all. */
         data class Answers(val outcome: ItemOutcome) : Script
 
         /** It writes the item and its answer is lost: the item counts as written and is `Unknown`, as is every item after it. */
@@ -121,7 +122,13 @@ class ScriptedBudgetAppWriter : BudgetAppWriter {
             null -> Unit
         }
         items.forEachIndexed { index, item ->
-            if (budgetAccounts?.contains(item.budgetAccountReference) == false) outcomes[index] = ItemOutcome.Unknown
+            val scripted = script(item)
+            when {
+                // S-B-85: an item of a Budget Account the Budget does not hold is in no request: NotSent.
+                budgetAccounts?.contains(item.budgetAccountReference) == false -> outcomes[index] = ItemOutcome.NotSent(NOT_IN_THE_BUDGET)
+                // A scripted NotSent is the part's own check before sending: the item is in no request.
+                scripted is Script.Answers && scripted.outcome is ItemOutcome.NotSent -> outcomes[index] = scripted.outcome
+            }
         }
         val toSend = items.indices.filter { outcomes[it] == null }
         if (toSend.isEmpty()) return answered(outcomes)
@@ -210,6 +217,10 @@ class ScriptedBudgetAppWriter : BudgetAppWriter {
         } finally {
             running.decrementAndGet()
         }
+    }
+
+    private companion object {
+        const val NOT_IN_THE_BUDGET = "Its Budget Account is not in this Budget, so the transaction was not sent."
     }
 
     /** Every item not answered yet is `Unknown`; the outcomes already answered are kept. */

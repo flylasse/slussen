@@ -63,7 +63,7 @@ public abstract class BudgetAppWriterContractTest {
      */
     protected abstract fun createWithBudgetAccountNotInTheBudget(): WriteScenario
 
-    /** What [createWithBudgetAccountNotInTheBudget] must return: that item `Unknown`, never `Rejected`. */
+    /** What [createWithBudgetAccountNotInTheBudget] must return: that item `NotSent` (any reason), never `Rejected`. */
     protected abstract fun expectedWithBudgetAccountNotInTheBudget(): List<ItemOutcome>
 
     /** The Budget App answers the first write of the call that the stored credential is not valid. */
@@ -163,13 +163,19 @@ public abstract class BudgetAppWriterContractTest {
 
     @Test
     @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-007"])
-    @DisplayName("C2 review item 2, ADR-001 §4.2.4: an item whose Budget Account is not in the Budget named is not sent and is Unknown, never Rejected; the other items are sent")
+    @DisplayName("C2 review item 2, W4-R1 item 7, ADR-001 §4.2.1 F-2: an item whose Budget Account is not in the Budget named is in no request and is NotSent with a reason, never Rejected or Unknown; the other items are sent")
     public fun budgetAccountNotInTheBudgetIsNotSent() {
         val scenario = createWithBudgetAccountNotInTheBudget()
         val result = create(scenario, TestRequestContext(credential = scenario.credential))
-        assertEquals(CreateResult.Answered(expectedWithBudgetAccountNotInTheBudget()), result)
-        assertTrue(expectedWithBudgetAccountNotInTheBudget().any { it == ItemOutcome.Unknown }, "the scenario holds such an item")
-        assertTrue(expectedWithBudgetAccountNotInTheBudget().none { it is ItemOutcome.Rejected }, "such an item is never Rejected")
+        val expected = expectedWithBudgetAccountNotInTheBudget()
+        val outcomes = (result as? CreateResult.Answered)?.outcomes ?: error("was $result")
+        assertEquals(expected.size, outcomes.size)
+        expected.zip(outcomes).forEach { (wanted, got) ->
+            // A NotSent outcome's reason is the part's own words: any reason that is not blank holds.
+            if (wanted is ItemOutcome.NotSent) assertTrue(got is ItemOutcome.NotSent && got.reason.isNotBlank(), "was $got") else assertEquals(wanted, got)
+        }
+        assertTrue(expected.any { it is ItemOutcome.NotSent }, "the scenario holds such an item")
+        assertTrue(expected.none { it is ItemOutcome.Rejected || it == ItemOutcome.Unknown }, "such an item is NotSent (W4-R1 item 7), never Rejected or Unknown")
         assertEquals(scenario.items.size - 1, sentApproved().size, "the item was sent")
     }
 
@@ -260,7 +266,7 @@ public abstract class BudgetAppWriterContractTest {
 
     @Test
     @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", requirements = ["NFR-004"])
-    @DisplayName("NFR-004: a write the device refuses ends with Unknown for every item and leaves no uncaught exception on any thread (ADR-001 §4.0, S-36)")
+    @DisplayName("NFR-004: a write the device refuses ends with Unknown, or NotSent when the writer knows nothing left, for every item, and leaves no uncaught exception on any thread (ADR-001 §4.0, S-36)")
     public fun deviceRefusedWriteIsUnknown() {
         val threads = RecordingRequestThreads()
         try {
@@ -268,7 +274,10 @@ public abstract class BudgetAppWriterContractTest {
             val result = create(scenario, TestRequestContext(credential = scenario.credential))
             threads.awaitIdle(slack)
             assertNoUncaughtExceptionOn(threads)
-            assertEquals(allUnknown(scenario), result)
+            // W4-R1 item 7: a writer that reads before it writes knows nothing left and answers NotSent; else Unknown.
+            val outcomes = (result as? CreateResult.Answered)?.outcomes ?: error("was $result")
+            assertEquals(scenario.items.size, outcomes.size)
+            assertTrue(outcomes.all { it == ItemOutcome.Unknown || it is ItemOutcome.NotSent }, "was $outcomes")
             assertFalse(DeviceRefusal.TEXT in result.toString(), "the refusal's text leaves the plug-in: $result")
         } finally {
             threads.shutdownNow()

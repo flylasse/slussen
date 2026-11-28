@@ -75,7 +75,7 @@ class YnabBudgetAppWriterTest : BudgetAppWriterContractTest() {
     override fun createWithBudgetAccountNotInTheBudget() =
         writing(listCreated(listOf(saved(REF_A, ID_A))), items = listOf(ITEM_A, ITEM_B.copy(budgetAccountReference = MISSING_ACCOUNT)))
 
-    override fun expectedWithBudgetAccountNotInTheBudget(): List<ItemOutcome> = listOf(ItemOutcome.Created(REF_A), ItemOutcome.Unknown)
+    override fun expectedWithBudgetAccountNotInTheBudget(): List<ItemOutcome> = listOf(ItemOutcome.Created(REF_A), ItemOutcome.NotSent("any"))
 
     override fun createCredentialsRefused() = writing(MockResponse().setResponseCode(401))
 
