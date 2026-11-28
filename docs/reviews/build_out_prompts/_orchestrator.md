@@ -39,6 +39,8 @@ Sub-agents started by an earlier orchestrator report into that orchestrator's ch
 
 A phase that stays red after one round of fixes is parked as §2 rule 5 says.
 
+**While a builder works, the working tree is shared with it.** Commit your own files (a review, a prompt, the plan) by path (`git add <file>`), never `git add -A`, or the builder's half-done work goes into your commit (it happened once: 9686f82 carried phase D2's first tests of its second fixes). Do not edit a file a running builder may edit (above all `docs/build_out_plan.md` while a builder adds S-B rows); wait for its report. Run two builders at once only when they touch no common file and no gate runs while either works.
+
 ## Rules that bind the orchestrator
 
 - No private data reaches an agent or an outside service (the operator's real files, credentials, his email or name). Tests use invented data and local test servers only. Never `-PincludeLive`, never a live test, never a `release` build, never a real request to a Bank, a Data Provider or the Budget App.
