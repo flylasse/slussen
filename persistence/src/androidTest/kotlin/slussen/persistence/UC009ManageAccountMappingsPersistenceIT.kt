@@ -645,4 +645,36 @@ class UC009ManageAccountMappingsPersistenceIT {
         val transferIds = main.fetches().let { fetches -> listOf(mapped.card, mapped.saver, mapped.checking).map { fetches.bankTransactionsOf(it).single().transferId } }
         assertEquals(listOf(null, confirmed, null), transferIds)
     }
+
+    // ---- Build-out phase C3: a linked send counts for its other side (S-B-71 as amended, W4-08) -------------------------
+
+    @Test
+    @UseCase(id = "UC-009", scenario = "A8: Move an Account Mapping or Map a Bank Account Again", businessRules = ["BR-003"])
+    @DisplayName("BR-003 (O-13, S-B-71 as amended, with a planted Sent Record): a Transfer Leg of Kestrel Checking sent as a linked transfer, whose Transfer names Reserve Savings for the other side, counts for Reserve Saver's Account Mapping whether or not a Transfer Counterpart is recorded: its move and removal are refused until confirmed; Rejected, it counts for nothing")
+    fun aLinkedSendCountsForTheMappingOfItsOtherSide() = runBlocking {
+        val mapped = mapped()
+        val mappings = RoomMappingStore(main.connections())
+        val accounts = mapped.budgetAccounts
+        transactionOf(1, mapped.checking, TransactionStatus.TransferLeg.text)
+        val copy = main.budgetAppCopy()
+        val lonely = copy.insertTransfer(
+            TransferEntity(
+                outflowBudgetAccountId = accounts.getValue("Checking"), inflowBudgetAccountId = accounts.getValue("Reserve Savings"), amount = 18_000,
+                transferType = TransferType.BankTransfer.text, guessed = false, decision = TransferDecision.Proposed.text, decidedAt = null,
+            ),
+        )
+        copy.storeTransferOf(listOf(1), lonely)
+        val record = sent(1, accounts.getValue("Checking"), mapped.householdId, SentRecordOutcome.Unknown)
+        main.uploads().updateSentRecord(main.uploads().sentRecord(record)!!.copy(sentAsTransfer = true))
+
+        assertEquals(SentThrough(1, 0), mappings.sentThrough(mapped.saver))
+        assertEquals(SentThrough(1, 0), connections.sentThroughMappings()[mapped.saver])
+        assertEquals(MappingStored.ToConfirm(SentThrough(1, 0)), mappings.move(mapped.saver, accounts.getValue("Travel Card"), confirmed = null))
+        assertEquals(MappingStored.ToConfirm(SentThrough(1, 0)), mappings.remove(mapped.saver, confirmed = null))
+        assertEquals(SentThrough.NONE, mappings.sentThrough(mapped.card))
+
+        main.uploads().updateSentRecord(main.uploads().sentRecord(record)!!.copy(outcome = SentRecordOutcome.Rejected.text))
+        assertEquals(SentThrough.NONE, mappings.sentThrough(mapped.saver))
+        assertEquals(MappingStored.Stored, mappings.move(mapped.saver, accounts.getValue("Travel Card"), confirmed = null))
+    }
 }

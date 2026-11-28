@@ -659,6 +659,27 @@ class InMemoryConnectionStore(val stateVersion: InMemoryStateVersion = InMemoryS
         return ServeOutcome.Served
     }
 
+    override suspend fun keepListedBudgets(listed: List<BudgetToServe>, readAt: Instant): Int {
+        storing()
+        val unknown = listed.filter { read -> budgetList.none { it.budgetAppReference == read.budgetAppReference } }
+        unknown.forEach { read ->
+            val budgetId = nextId++
+            budgetList += StoredBudget(
+                id = budgetId,
+                budgetAppReference = read.budgetAppReference,
+                name = read.name,
+                currency = read.currency,
+                lastReadAt = null,
+                served = false,
+                budgetAccounts = read.budgetAccounts.map { account ->
+                    StoredBudgetAccount(nextId++, budgetId, account.budgetAppReference, account.name, manuallyKept = false, account.balance, readAt)
+                },
+            )
+        }
+        if (unknown.isNotEmpty()) stateVersion.raise()
+        return unknown.size
+    }
+
     override suspend fun addBankAccount(bankAccount: NewBankAccount): AddOutcome {
         val mappedBy = bankAccountList.firstOrNull { it.mapping?.budgetAccountId == bankAccount.budgetAccountId }
         if (mappedBy != null) return AddOutcome.BudgetAccountAlreadyMapped(mappedBy.name)
@@ -795,17 +816,32 @@ class InMemoryConnectionStore(val stateVersion: InMemoryStateVersion = InMemoryS
         return sentRecords.filter { it.storedBankTransaction in own }
     }
 
+    /**
+     * UC-009 BR-003, as `slussen.db` selects them: the linked sends, not Rejected, of Transfer Legs of other Bank Accounts
+     * whose Transfer names the Budget Account of [bankAccount]'s Account Mapping for the side across from that Transfer Leg.
+     */
+    private fun linkedFor(bankAccount: StoredBankAccount): List<StoredSentRecord> {
+        val budgetAccountId = bankAccount.mapping?.budgetAccountId ?: return emptyList()
+        val store = transactionStore ?: return emptyList()
+        return sentRecords.filter { record ->
+            val leg = store.bankTransactions.firstOrNull { it.id == record.storedBankTransaction } ?: return@filter false
+            val transfer = store.transfers.firstOrNull { it.id == leg.transferId } ?: return@filter false
+            val across = if (leg.amount.thousandths < 0) transfer.inflowBudgetAccountId else transfer.outflowBudgetAccountId
+            record.sentAsTransfer && record.outcome != SentRecordOutcome.Rejected && leg.bankAccountId != bankAccount.id && across == budgetAccountId
+        }
+    }
+
     private fun sentThroughNow(bankAccount: StoredBankAccount): SentThrough =
-        SentThrough.of(sentRecordsOf(bankAccount.id), bankAccount.mapping?.budgetAccountId)
+        SentThrough.of(sentRecordsOf(bankAccount.id), bankAccount.mapping?.budgetAccountId, linkedFor(bankAccount))
 
     override suspend fun sentThroughMappings(): Map<Long, SentThrough> =
-        bankAccountList.filter { sentRecordsOf(it.id).isNotEmpty() }.associate { it.id to sentThroughNow(it) }
+        bankAccountList.filter { sentRecordsOf(it.id).isNotEmpty() || linkedFor(it).isNotEmpty() }.associate { it.id to sentThroughNow(it) }
 
     override suspend fun sentThrough(bankAccountId: Long): SentThrough =
         bankAccountList.firstOrNull { it.id == bankAccountId }?.let(::sentThroughNow) ?: SentThrough.NONE
 
     override suspend fun sentForIdentification(bankAccountId: Long): SentThrough =
-        if (bankAccountList.any { it.id == bankAccountId }) SentThrough.of(sentRecordsOf(bankAccountId), budgetAccountId = null) else SentThrough.NONE
+        bankAccountList.firstOrNull { it.id == bankAccountId }?.let { SentThrough.of(sentRecordsOf(bankAccountId), budgetAccountId = null, linkedFor(it)) } ?: SentThrough.NONE
 
     /** Entity model `ACCOUNT_MAPPING`: while something sent through it was written, only with the Operator's confirmation of the numbers as they are now. */
     private fun unconfirmed(bankAccount: StoredBankAccount, confirmed: SentThrough?): SentThrough? =
@@ -813,7 +849,7 @@ class InMemoryConnectionStore(val stateVersion: InMemoryStateVersion = InMemoryS
 
     /** A new identification counts the written sends of the Bank Account to any Budget Account (UC-009 BR-007). */
     private fun unconfirmedIdentification(bankAccount: StoredBankAccount, confirmed: SentThrough?): SentThrough? =
-        SentThrough.of(sentRecordsOf(bankAccount.id), budgetAccountId = null).takeIf { it.needsConfirmation && it != confirmed }
+        SentThrough.of(sentRecordsOf(bankAccount.id), budgetAccountId = null, linkedFor(bankAccount)).takeIf { it.needsConfirmation && it != confirmed }
 
     override suspend fun identify(bankAccountId: Long, identification: NewIdentification, confirmed: SentThrough?): IdentificationStored {
         storing()
@@ -983,6 +1019,11 @@ class InMemoryFirstUploadMatchingStore : FirstUploadMatchingStore {
     }
 
     override suspend fun openChecks(): List<StoredFirstUploadMatching> = checks.filter { it.confirmedAt == null }
+
+    /** UC-003 BR-019, as O-5 records it: `compared_at` of every open First Upload Matching that has none. */
+    fun recordCompared(at: Instant) {
+        checks.replaceAll { if (it.confirmedAt == null && it.comparedAt == null) it.copy(comparedAt = at) else it }
+    }
 }
 
 /** A fixed [StartState]. */

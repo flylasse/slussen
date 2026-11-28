@@ -63,14 +63,63 @@ data class StoredReviewDecision(
 )
 
 /**
- * `SENT_RECORD` (entity model) as far as the rules of the Transfers read it: that Slussen sent the Bank Transaction
- * [storedBankTransaction] to [budgetAccountId], as a linked transfer ([sentAsTransfer]) or as an ordinary transaction, and
- * what the Budget App confirmed of it. The Uploads, which write Sent Records, come with their own phases; until then none
- * is stored.
+ * `SENT_RECORD` (entity model) as stored: that Slussen sent the Bank Transaction [storedBankTransaction] to
+ * [budgetAccountId], as a linked transfer ([sentAsTransfer]) or as an ordinary transaction, under [importIdentifier] and
+ * [occurrence], recorded at [sentAt], and what the Budget App confirmed of it ([outcome], [budgetAppReference]). The
+ * Uploads that write Sent Records come with their own phases; until then a test plants them.
  */
 data class StoredSentRecord(
     val storedBankTransaction: Long,
     val budgetAccountId: Long,
     val sentAsTransfer: Boolean,
     val outcome: SentRecordOutcome,
+    /**
+     * `import_identifier`, never empty in storage. Null only for a record a test plants for a first send (`occurrence`
+     * 0), whose Import Identifier is its Bank Transaction's own (entity model `SENT_RECORD`).
+     */
+    val importIdentifier: String? = null,
+    /** `occurrence`: 0 for the first send, raised by one for each Re-upload (ADR-008 §5). */
+    val occurrence: Int = 0,
+    /**
+     * `sent_at`, never empty in storage. Null only for a record a test plants without it, which no read counts as made
+     * after the send (UC-003 BR-004): the conservative side.
+     */
+    val sentAt: Instant? = null,
+    /** `budget_app_reference`: the Budget App's identifier of the created transaction, empty until it is confirmed. */
+    val budgetAppReference: String? = null,
+    /** `id`; 0 only for a record a test plants without one. */
+    val id: Long = 0,
+)
+
+/** `TRANSFER_COUNTERPART` (entity model) as stored: the other side the Budget App created for the send [sentRecordId]. */
+data class StoredTransferCounterpart(
+    val id: Long,
+    val sentRecordId: Long,
+    val budgetAccountId: Long,
+    val budgetAppReference: String,
+    val state: TransferCounterpartState,
+    val clearedAt: Instant?,
+    /** `settled_by_bank_transaction_id`: the Bank Transaction of the other side whose arrival settled it (UC-005 BR-010). */
+    val settledByBankTransaction: Long?,
+)
+
+/**
+ * UC-003 BR-017, A6: the stored Sent Record [record] settled from the stored copy, as O-5 writes it: its [outcome]
+ * becomes Written (it was not yet known, unknown or Rejected), or stays Already Present, with the Budget App's
+ * identifier [budgetAppReference] of the transaction its Budget Account holds under its Import Identifier.
+ */
+data class SentRecordSettled(val record: StoredSentRecord, val outcome: SentRecordOutcome, val budgetAppReference: String)
+
+/**
+ * A Transfer Counterpart as O-5 reconciles it from the stored links (ADR-001 §4.2.3, ADR-002 §3 O-5, UC-003 BR-017,
+ * UC-005 BR-009, BR-010): [existing] is the stored one it replaces, null for one recorded now.
+ */
+data class TransferCounterpartToStore(
+    val existing: Long?,
+    val sentRecordId: Long,
+    val budgetAccountId: Long,
+    val budgetAppReference: String,
+    val state: TransferCounterpartState,
+    val clearedAt: Instant?,
+    val settledByBankTransaction: Long?,
 )

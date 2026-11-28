@@ -383,7 +383,7 @@ class UC003CompareWithTheBudgetAppTest {
 
     @Test
     @UseCase(id = "UC-003", businessRules = ["BR-002", "BR-003", "BR-011"])
-    @DisplayName("BR-003: a Bank Transaction whose Import Identifier its Budget Account holds is Already In Budget App and never eligible, also outside the Upload Window (BR-011); one held in another Budget Account is not")
+    @DisplayName("BR-003: a Bank Transaction whose Import Identifier its Budget Account holds is Already In Budget App and never eligible, also outside the Upload Window (BR-011); one held only in another Budget Account is Needs Review, never New (S-B-66)")
     fun importIdentifierHeldIsAlreadyInBudgetApp() = runTest {
         ready()
         val checking = bankAccount("Kestrel Checking", "Checking")
@@ -400,8 +400,9 @@ class UC003CompareWithTheBudgetAppTest {
 
         assertEquals(TransactionStatus.AlreadyInBudgetApp, status(held))
         assertEquals(TransactionStatus.AlreadyInBudgetApp, status(heldOld))
-        assertEquals(TransactionStatus.New, status(elsewhere))
-        assertEquals(NotYetUploaded(1, 0), counts("Household"))
+        // Build-out phase C3: UC-003 BR-003 as amended (S-B-66): held only in another Budget Account is Needs Review; before it, New.
+        assertEquals(TransactionStatus.NeedsReview, status(elsewhere))
+        assertEquals(NotYetUploaded(0, 1), counts("Household"))
     }
 
     @Test
@@ -549,7 +550,7 @@ class UC003CompareWithTheBudgetAppTest {
 
     @Test
     @UseCase(id = "UC-003", businessRules = ["BR-008"])
-    @DisplayName("BR-008: an Import whose Import Identifier begins with Slussen's marker is stored as Slussen's own, Slussen Unsupported Format when its form is not one this build produces, never Other Import Path; a Bank Transaction resembling an unsupported one is Needs Review, one resembling a supported one of another transaction is not held back")
+    @DisplayName("BR-008: an Import whose Import Identifier begins with Slussen's marker is stored as Slussen's own, Slussen Unsupported Format when its form is not one this build produces, never Other Import Path; a Bank Transaction resembling an unsupported one is Needs Review, and so is one resembling a supported one that no Bank Transaction and no Sent Record holds (S-B-67)")
     fun ownUploadsRecognised() = runTest {
         ready()
         val checking = bankAccount("Kestrel Checking", "Checking")
@@ -566,8 +567,9 @@ class UC003CompareWithTheBudgetAppTest {
         assertEquals(EnteredBy.SlussenUnsupportedFormat, copy.getValue("ynab-1").enteredBy)
         assertEquals(EnteredBy.Slussen, copy.getValue("ynab-2").enteredBy)
         assertEquals(TransactionStatus.NeedsReview, status(resemblesUnsupported))
-        assertEquals(TransactionStatus.New, status(resemblesOwn))
-        assertEquals(NotYetUploaded(1, 1), counts("Household"))
+        // Build-out phase C3: UC-003 BR-008 as amended (S-B-67, W4-10): "TX-OTHER" is held by no Bank Transaction and no Sent Record, so this is Needs Review; before it, New.
+        assertEquals(TransactionStatus.NeedsReview, status(resemblesOwn))
+        assertEquals(NotYetUploaded(0, 2), counts("Household"))
     }
 
     @Test

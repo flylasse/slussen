@@ -74,6 +74,20 @@ class ComparisonNotices {
     internal fun noteFailed(budgetId: Long, failure: BudgetReadFailure) {
         failures[budgetId] = failure
     }
+
+    private val notListed = ConcurrentHashMap.newKeySet<Long>()
+
+    /**
+     * UC-004 A13, UC-008 BR-006 (G-45): the stored Budget Accounts that the Budget App's latest list of their Budget's
+     * Budget Accounts lacked, known only to the process that read the list, since `slussen.db` keeps no mark of them.
+     */
+    fun budgetAccountsNotListed(): Set<Long> = notListed.toSet()
+
+    /** The list of one Budget's Budget Accounts holds [present] and lacks [missing]. */
+    internal fun noteListed(present: Set<Long>, missing: Set<Long>) {
+        notListed -= present
+        notListed += missing
+    }
 }
 
 /**

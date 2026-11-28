@@ -82,9 +82,9 @@ class TestSlice(
 
     /** O-10 of `device.db` (UC-007); its Bank Consents are the ones the import status reads. */
     val consentStore = InMemoryConsentStore(importStatusStore.consents)
-    val copyStore = InMemoryBudgetAppCopyStore(connectionStore, importStatusStore)
-    val settings = InMemoryOperatorSettingsStore(stateVersion = stateVersion, connections = connectionStore, copies = copyStore, coordinator = coordinatorStore)
     val firstUploadMatchingStore = InMemoryFirstUploadMatchingStore()
+    val copyStore = InMemoryBudgetAppCopyStore(connectionStore, importStatusStore, firstUploadMatchingStore)
+    val settings = InMemoryOperatorSettingsStore(stateVersion = stateVersion, connections = connectionStore, copies = copyStore, coordinator = coordinatorStore)
     val startState = FixedStartState(startKind, unreadableParts)
     val backupSize = FixedBackupSizeMonitor()
     val random = Random(20261015L).let { seeded -> RandomSource { bytes -> seeded.nextBytes(bytes) } }
@@ -113,6 +113,7 @@ class TestSlice(
     val comparisonNotices = ComparisonNotices()
     val comparison = Comparison(
         plugins, credentials, connectionStore, copyStore, copyStore, coordinator, settings, journal, clock, comparisonNotices,
+        firstUploadMatching = firstUploadMatchingStore,
     )
     val fetch = FetchTransactions(
         plugins, credentials, connectionStore, offeredStore, importStatusStore, providerRequests, coordinator, settings, journal,
@@ -136,6 +137,7 @@ class TestSlice(
     val review = ReviewDecisions(
         connectionStore, copyStore, copyStore, coordinator, settings, journal, clock,
         plugins.budgetApp.profile.matchingDateWindowDays, plugins.budgetApp.profile.refusesReusedImportIdentifier,
+        notListed = { comparisonNotices.budgetAccountsNotListed() },
     )
     /** UC-005: the Transfer Decisions, on the stored data the Comparison concludes from. */
     val transferDecisions = TransferDecisions(

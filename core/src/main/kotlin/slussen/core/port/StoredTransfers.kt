@@ -96,4 +96,8 @@ data class ComparisonConclusions(
     val transfers: List<TransferToStore> = emptyList(),
     val joins: List<TransferJoin> = emptyList(),
     val dropped: List<DroppedTransferDecision> = emptyList(),
+    /** UC-003 BR-017: the Sent Records the stored copy settles; O-5 writes each. */
+    val settled: List<SentRecordSettled> = emptyList(),
+    /** ADR-002 §3 O-5: the Transfer Counterparts reconciled from the stored links that differ from what is stored. */
+    val counterparts: List<TransferCounterpartToStore> = emptyList(),
 )

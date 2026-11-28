@@ -101,7 +101,7 @@ class CompositionRoot(private val log: SlussenLog, private val detailedLogging: 
         val comparisonNotices = ComparisonNotices()
         val comparison = Comparison(
             registered, credentials, storage.connections, storage.comparisons, storage.comparisons, coordinator, storage.settings,
-            journal, clock, comparisonNotices,
+            journal, clock, comparisonNotices, firstUploadMatching = storage.firstUploadMatching,
         )
         // ADR-007 §3a, §8: a Comparison left between storing its read and its conclusions is concluded from the stored data before any other operation.
         comparison.recomputePending()
@@ -205,6 +205,7 @@ class CompositionRoot(private val log: SlussenLog, private val detailedLogging: 
             review = ReviewDecisions(
                 storage.connections, storage.reviews, storage.comparisons, coordinator, storage.settings, journal, clock,
                 registered.budgetApp.profile.matchingDateWindowDays, registered.budgetApp.profile.refusesReusedImportIdentifier,
+                notListed = { comparisonNotices.budgetAccountsNotListed() },
             ),
             transferDecisions = TransferDecisions(
                 storage.connections, storage.transfers, storage.comparisons, comparison, storage.settings, journal, clock,

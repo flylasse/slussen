@@ -474,18 +474,36 @@ abstract class ConnectionDao : StateVersionDao {
     )
     protected abstract suspend fun sentRecordsOfBankAccount(bankAccountId: Long): List<SentRecordOfBankAccount>
 
+    /**
+     * UC-009 BR-003 (S-B-71 as amended): the Sent Records of Transfer Legs of Bank Accounts other than [bankAccountId]
+     * sent as a linked transfer and not [rejected] whose Transfer names [budgetAccountId] for the side across from that
+     * Transfer Leg: the inflow side for an outflow, the outflow side for an inflow; a Transfer Counterpart need not be recorded.
+     */
+    @Query(
+        "SELECT bt.bank_account_id AS bankAccountId, sr.bank_transaction_id AS bankTransaction, sr.budget_account_id AS budgetAccountId, " +
+            "sr.sent_as_transfer AS sentAsTransfer, sr.outcome AS outcome FROM sent_record sr " +
+            "JOIN bank_transaction bt ON bt.id = sr.bank_transaction_id JOIN transfer t ON t.id = bt.transfer_id " +
+            "WHERE sr.sent_as_transfer = 1 AND sr.outcome != :rejected AND bt.bank_account_id != :bankAccountId AND " +
+            "((bt.amount < 0 AND t.inflow_budget_account_id = :budgetAccountId) OR (bt.amount >= 0 AND t.outflow_budget_account_id = :budgetAccountId)) ORDER BY sr.id",
+    )
+    abstract suspend fun linkedSentTo(budgetAccountId: Long, bankAccountId: Long, rejected: String): List<SentRecordOfBankAccount>
+
+    /** The linked sends of other Bank Accounts that count for the Account Mapping of [bankAccountId] (UC-009 BR-003). */
+    private suspend fun linkedFor(bankAccountId: Long): List<StoredSentRecord> =
+        mappingOf(bankAccountId)?.let { mapping -> linkedSentTo(mapping.budgetAccountId, bankAccountId, SentRecordOutcome.Rejected.text).map { it.stored() } }.orEmpty()
+
     /** UC-009 BR-003: what was sent through the Account Mapping of [bankAccountId], counted by the core's rule ([SentThrough.of]). */
     @Transaction
     open suspend fun sentThrough(bankAccountId: Long): SentThrough {
         if (bankAccount(bankAccountId) == null) return SentThrough.NONE
-        return SentThrough.of(sentRecordsOfBankAccount(bankAccountId).map { it.stored() }, mappingOf(bankAccountId)?.budgetAccountId)
+        return SentThrough.of(sentRecordsOfBankAccount(bankAccountId).map { it.stored() }, mappingOf(bankAccountId)?.budgetAccountId, linkedFor(bankAccountId))
     }
 
-    /** UC-009 BR-007: what a new identification of [bankAccountId] states: its written sends to any Budget Account, mapped or not. */
+    /** UC-009 BR-007: what a new identification of [bankAccountId] states: its written sends to any Budget Account, mapped or not, counted as BR-003 counts them. */
     @Transaction
     open suspend fun sentForIdentification(bankAccountId: Long): SentThrough {
         if (bankAccount(bankAccountId) == null) return SentThrough.NONE
-        return SentThrough.of(sentRecordsOfBankAccount(bankAccountId).map { it.stored() }, budgetAccountId = null)
+        return SentThrough.of(sentRecordsOfBankAccount(bankAccountId).map { it.stored() }, budgetAccountId = null, linkedFor(bankAccountId))
     }
 
     /**
@@ -678,6 +696,22 @@ abstract class ConnectionDao : StateVersionDao {
         }
         raiseStateVersion()
         return null
+    }
+
+    /**
+     * UC-003 BR-019 (S-B-83): each of [listed] that `slussen.db` holds no Budget of is stored as one Slussen does not
+     * serve, with its Budget Accounts, in one transaction; a stored Budget is left as it is. What is stored raises
+     * `state_version` in the same transaction (ADR-007 §6 step 2). Returns how many Budgets were stored.
+     */
+    @Transaction
+    open suspend fun keepListed(listed: List<ListedBudget>, readAt: Instant): Int {
+        val unknown = listed.filter { budgetByReference(it.budget.budgetAppReference) == null }
+        unknown.forEach { (budget, accounts) ->
+            val budgetId = insert(budget.copy(served = false, lastReadAt = null))
+            accounts.forEach { account -> if (budgetAccountByReference(account.budgetAppReference) == null) insert(account.copy(budgetId = budgetId, balanceReadAt = readAt)) }
+        }
+        if (unknown.isNotEmpty()) raiseStateVersion()
+        return unknown.size
     }
 
     /** The outcome of [add]: the new Bank Account's id, or why it was refused. */
@@ -952,6 +986,10 @@ abstract class FirstUploadMatchingDao {
     @Query("SELECT * FROM recovery_check WHERE confirmed_at IS NULL ORDER BY id")
     abstract suspend fun openChecks(): List<FirstUploadMatchingEntity>
 
+    /** UC-003 BR-019 (O-5): `compared_at` of every open First Upload Matching that has none. */
+    @Query("UPDATE recovery_check SET compared_at = :at WHERE confirmed_at IS NULL AND compared_at IS NULL")
+    abstract suspend fun recordCompared(at: Instant): Int
+
     @Insert
     abstract suspend fun insert(check: FirstUploadMatchingEntity): Long
 }
@@ -1113,6 +1151,38 @@ abstract class BudgetAppCopyDao {
     /** The Sent Records of the Bank Transaction [bankTransaction]. */
     @Query("SELECT * FROM sent_record WHERE bank_transaction_id = :bankTransaction ORDER BY id")
     abstract suspend fun sentRecordsOfTransaction(bankTransaction: Long): List<SentRecordEntity>
+
+    /** Every stored Sent Record (UC-003 BR-008, BR-021). */
+    @Query("SELECT * FROM sent_record ORDER BY id")
+    abstract suspend fun allSentRecords(): List<SentRecordEntity>
+
+    /**
+     * UC-003 BR-021: the Bank Transactions with a Sent Record that is not [rejected] to a Budget Account of [budgetId],
+     * wherever their Bank Account is mapped now.
+     */
+    @Query(
+        "SELECT * FROM bank_transaction WHERE id IN (SELECT bank_transaction_id FROM sent_record WHERE outcome != :rejected AND " +
+            "budget_account_id IN (SELECT id FROM budget_account WHERE budget_id = :budgetId)) ORDER BY id",
+    )
+    abstract suspend fun sentTo(budgetId: Long, rejected: String): List<BankTransactionEntity>
+
+    /** Every stored Transfer Counterpart (UC-005 BR-009, BR-010). */
+    @Query("SELECT * FROM transfer_counterpart ORDER BY id")
+    abstract suspend fun transferCounterparts(): List<TransferCounterpartEntity>
+
+    @Insert
+    abstract suspend fun insertTransferCounterpart(counterpart: TransferCounterpartEntity): Long
+
+    @Update
+    abstract suspend fun updateTransferCounterpart(counterpart: TransferCounterpartEntity): Int
+
+    /** UC-003 BR-017: the outcome and the Budget App's identifier O-5 settles a Sent Record with; returns how many were changed, 0 or 1. */
+    @Query("UPDATE sent_record SET outcome = :outcome, budget_app_reference = :budgetAppReference WHERE id = :id AND outcome = :was")
+    abstract suspend fun settleSentRecord(id: Long, was: String, outcome: String, budgetAppReference: String?): Int
+
+    /** Whether a First Upload Matching is open (`recovery_check` without `confirmed_at`). */
+    @Query("SELECT COUNT(*) > 0 FROM recovery_check WHERE confirmed_at IS NULL")
+    abstract suspend fun firstUploadMatchingOpen(): Boolean
 
     @Query("SELECT * FROM transfer WHERE id = :id")
     abstract suspend fun transfer(id: Long): TransferEntity?

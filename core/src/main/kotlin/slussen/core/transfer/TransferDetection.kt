@@ -24,7 +24,9 @@ import kotlin.math.abs
  * other Transfer Leg of its Transfer that has none of its own (UC-005 BR-013): Already In Budget App while its Already
  * Present decision holds, Deferred for Defer, and null otherwise. [withoutReUpload] is the status it has without its
  * Review Decision Re-upload when that decision makes it a New transaction of its own, which it does not while its
- * Transfer is held back (UC-005 BR-007), and null otherwise.
+ * Transfer is held back (UC-005 BR-007), and null otherwise. [decided] is the status its own Review Decision gives it
+ * where that decision lets it rejoin its Transfer (Import Anyway), which it takes once its Transfer Counterpart changed
+ * in the Budget App (UC-005 A6, UC-004 A4), and null otherwise.
  */
 data class TransferCandidate(
     val transaction: StoredBankTransaction,
@@ -32,6 +34,7 @@ data class TransferCandidate(
     val earlier: TransactionStatus?,
     val givesOtherLegs: TransactionStatus? = null,
     val withoutReUpload: TransactionStatus? = null,
+    val decided: TransactionStatus? = null,
 )
 
 /** Why detection could not settle a Transfer for certain, so that it is a Guessed Transfer (UC-005 BR-002, BR-003, A8). */

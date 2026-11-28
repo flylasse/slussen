@@ -19,6 +19,10 @@ import slussen.core.port.TransferDecided
 import slussen.core.port.TransferRuling
 import slussen.core.port.TransferStore
 import slussen.persistence.main.SentRecordEntity
+import slussen.persistence.main.TransferCounterpartEntity
+import slussen.core.port.StoredTransferCounterpart
+import slussen.core.port.TransferCounterpartState
+import java.time.Instant
 import slussen.core.port.ReviewChoice
 import slussen.core.port.ReviewDecided
 import slussen.core.port.ReviewRuling
@@ -127,6 +131,22 @@ internal fun SentRecordEntity.stored() = StoredSentRecord(
     budgetAccountId = budgetAccountId,
     sentAsTransfer = sentAsTransfer,
     outcome = valueOfText<SentRecordOutcome>(outcome, MAIN_PART) { it.text },
+    importIdentifier = importIdentifier,
+    occurrence = occurrence,
+    sentAt = sentAt,
+    budgetAppReference = budgetAppReference,
+    id = id,
+)
+
+/** `transfer_counterpart` read back as the core's [StoredTransferCounterpart]; an unknown `Values:` text is unreadable data. */
+internal fun TransferCounterpartEntity.stored() = StoredTransferCounterpart(
+    id = id,
+    sentRecordId = sentRecordId,
+    budgetAccountId = budgetAccountId,
+    budgetAppReference = budgetAppReference,
+    state = valueOfText<TransferCounterpartState>(state, MAIN_PART) { it.text },
+    clearedAt = clearedAt,
+    settledByBankTransaction = settledByBankTransaction,
 )
 
 /** A Transfer with the Operator's Transfer Decision as `transfer` keeps it (O-13). */
@@ -200,13 +220,18 @@ class RoomComparisonStore(
 
     override suspend fun applyComparison(
         budgetIds: Set<Long>,
+        firstUploadMatchingComparedAt: Instant?,
         conclude: (ComparisonData) -> ComparisonConclusions,
     ): List<StatusChange> = db.withTransaction {
         val data = dataOf(budgetIds)
         val changes = storeConclusions(data, conclude(data))
+        // UC-003 BR-019: only a Comparison that read every Budget the Budget App lists records that it ran, in this transaction.
+        firstUploadMatchingComparedAt?.let { db.firstUploadMatching().recordCompared(it) }
         dao.storeComparisonPending(false)
         changes
     }
+
+    override suspend fun sentRecords(): List<StoredSentRecord> = dao.allSentRecords().map { it.stored() }
 
     /**
      * The conclusions of a Comparison as O-5 writes them, inside the caller's transaction, for O-5 and O-13: every
@@ -227,14 +252,41 @@ class RoomComparisonStore(
         storeTransfers(conclusions.transfers, data.transfers)
         // The arriving other side joins the Transfer the Operator decided on (UC-005 BR-005), last, so that a Transfer without a decision that it leaves has released it.
         conclusions.joins.forEach { join -> dao.storeTransferOf(listOf(join.leg), join.transferId) }
+        storeSent(conclusions)
         return changes
+    }
+
+    /**
+     * UC-003 BR-017 and ADR-002 §3 O-5, inside the caller's transaction: each Sent Record the stored copy settles, only
+     * from the outcome the conclusions read, and each Transfer Counterpart reconciled from the stored links. Each write
+     * raises `state_version` (ADR-007 §6 step 2); an update that finds nothing to change fails the transaction.
+     */
+    private suspend fun storeSent(conclusions: ComparisonConclusions) {
+        conclusions.settled.forEach { settled ->
+            val settledNow = dao.settleSentRecord(settled.record.id, settled.record.outcome.text, settled.outcome.text, settled.budgetAppReference)
+            check(settledNow == 1) { "O-5 settles only a stored Sent Record with the outcome it read." }
+        }
+        conclusions.counterparts.forEach { counterpart ->
+            val entity = TransferCounterpartEntity(
+                id = counterpart.existing ?: 0,
+                sentRecordId = counterpart.sentRecordId,
+                budgetAccountId = counterpart.budgetAccountId,
+                budgetAppReference = counterpart.budgetAppReference,
+                state = counterpart.state.text,
+                clearedAt = counterpart.clearedAt,
+                settledByBankTransaction = counterpart.settledByBankTransaction,
+            )
+            if (counterpart.existing == null) dao.insertTransferCounterpart(entity) else check(dao.updateTransferCounterpart(entity) == 1) { "The Transfer Counterpart is stored." }
+        }
+        if (conclusions.settled.isNotEmpty() || conclusions.counterparts.isNotEmpty()) db.uploads().raiseStateVersion()
     }
 
     override suspend fun comparisonDataOf(budgetIds: Set<Long>): ComparisonData = db.withTransaction { dataOf(budgetIds) }
 
     /** What O-5 and O-13 conclude from for [budgetIds], read inside the caller's transaction. */
     internal suspend fun dataOf(budgetIds: Set<Long>): ComparisonData {
-        val budgets = connections.budgets().filter { it.id in budgetIds }
+        val allBudgets = connections.budgets()
+        val budgets = allBudgets.filter { it.id in budgetIds }
         val accountIds = budgets.flatMap { it.budgetAccounts }.map { it.id }.toSet()
         val allBankAccounts = connections.bankAccounts()
         val mapped = allBankAccounts.filter { it.mapping?.budgetAccountId in accountIds }
@@ -247,18 +299,29 @@ class RoomComparisonStore(
             .filter { it.bankAccountId !in mappedIds }
             .distinctBy { it.id }
             .map { it.stored() }
-        val elsewhere = allBankAccounts.filter { account -> account.id !in mappedIds && legsElsewhere.any { it.bankAccountId == account.id } }
+        // UC-003 BR-021: a Bank Transaction sent to a Budget Account of these Budgets is compared there too, wherever its Bank Account is mapped now.
+        val sentFromElsewhere = budgets.flatMap { budget -> dao.sentTo(budget.id, SentRecordOutcome.Rejected.text) }
+            .filter { it.bankAccountId !in mappedIds }
+            .map { it.stored() }
+        val others = (legsElsewhere + sentFromElsewhere).distinctBy { it.id }
+        val elsewhere = allBankAccounts.filter { account -> account.id !in mappedIds && others.any { it.bankAccountId == account.id } }
+        val bankTransactions = mapped.flatMap { account -> fetches.bankTransactionsOf(account.id).map { it.stored() } } + others
+        val otherBudgets = allBudgets.filter { it.id !in budgetIds }
         return ComparisonData(
             budgets = budgets,
             bankAccounts = mapped + elsewhere,
-            bankTransactions = mapped.flatMap { account -> fetches.bankTransactionsOf(account.id).map { it.stored() } } + legsElsewhere,
+            bankTransactions = bankTransactions,
             budgetAppTransactions = budgets.flatMap { budget -> dao.copyOf(budget.id).map { it.stored() } },
             transfers = (mapped.flatMap { account -> dao.transfersOf(account.id) } + decidedHere).distinctBy { it.id }.map { it.stored() },
             transferDescriptions = dao.transferDescriptions().map { it.stored() },
-            reviewDecisions = mapped.flatMap { account -> db.reviewDecisions().ofBankAccount(account.id) }.map { it.stored() },
-            sentRecords = mapped.flatMap { account -> dao.sentRecordsOf(account.id) }.map { it.stored() } +
-                legsElsewhere.flatMap { leg -> dao.sentRecordsOfTransaction(leg.id) }.map { it.stored() },
+            reviewDecisions = (mapped.flatMap { account -> db.reviewDecisions().ofBankAccount(account.id) } +
+                sentFromElsewhere.mapNotNull { db.reviewDecisions().of(it.id) }).distinctBy { it.bankTransaction }.map { it.stored() },
+            sentRecords = dao.allSentRecords().map { it.stored() },
             periodReadOwed = budgets.filter { dao.periodReadOwed(it.id) == true }.map { it.id }.toSet(),
+            elsewhere = otherBudgets,
+            elsewhereCopy = otherBudgets.flatMap { budget -> dao.copyOf(budget.id).map { it.stored() } },
+            transferCounterparts = dao.transferCounterparts().map { it.stored() },
+            firstUploadMatchingOpen = dao.firstUploadMatchingOpen(),
         )
     }
 
@@ -312,11 +375,21 @@ class RoomReviewStore(
         check(data.periodReadOwed.isEmpty()) { "No Review Decision is stored while its Budget owes a read of its read period." }
         val decision = write.decision
         require(decision == null || decision.storedBankTransaction == write.storedBankTransaction) { "A Review Decision is stored for its own Bank Transaction." }
+        val alreadyPresent = write.alreadyPresent
+        // UC-004 BR-001: "It is in the Budget App" records the Sent Record whose outcome is not known as Already Present, in this transaction.
+        if (alreadyPresent != null) {
+            check(alreadyPresent.outcome == SentRecordOutcome.NotYetKnown || alreadyPresent.outcome == SentRecordOutcome.Unknown) {
+                "Only a send whose outcome is not known is recorded Already Present by the Operator."
+            }
+            val stored = db.budgetAppCopy().settleSentRecord(alreadyPresent.id, alreadyPresent.outcome.text, SentRecordOutcome.AlreadyPresent.text, null)
+            check(stored == 1) { "The Sent Record is stored with the outcome the rule read." }
+            db.uploads().raiseStateVersion()
+        }
         // ADR-007 §6 step 2: storing or removing the Review Decision raises `state_version` in this transaction (`ReviewDecisionDao`).
-        if (decision == null) {
-            check(dao.clear(write.storedBankTransaction)) { "The rule clears only a Review Decision that is stored." }
-        } else {
-            dao.store(decision.entity())
+        when {
+            decision != null -> dao.store(decision.entity())
+            alreadyPresent != null -> dao.clear(write.storedBankTransaction)
+            else -> check(dao.clear(write.storedBankTransaction)) { "The rule clears only a Review Decision that is stored." }
         }
         ReviewDecided(ruling.answer, comparisons.storeConclusions(data, write.conclusions))
     }

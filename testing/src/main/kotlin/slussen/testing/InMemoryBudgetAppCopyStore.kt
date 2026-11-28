@@ -15,7 +15,10 @@ import slussen.core.port.StatusChange
 import slussen.core.port.StoredBankTransaction
 import slussen.core.port.StoredBudgetAppTransaction
 import slussen.core.port.StoredReviewDecision
+import slussen.core.port.SentRecordOutcome
 import slussen.core.port.StoredSentRecord
+import slussen.core.port.StoredTransferCounterpart
+import slussen.core.port.TransferCounterpartState
 import slussen.core.port.StoredTransfer
 import slussen.core.port.StoredTransferDescription
 import slussen.core.port.TransferDecided
@@ -26,6 +29,7 @@ import slussen.core.port.TransferStore
 import slussen.core.port.StoredUnreadableTransaction
 import slussen.core.port.UnreadableTransactionStatus
 import slussen.pluginapi.budgetapp.ChangeCursor
+import java.time.Instant
 
 /**
  * In-memory fake of O-4 [BudgetAppCopyStore], O-5 [ComparisonStore] and O-13 [ReviewStore] and [TransferStore] ([transferStore]) (ADR-002 §3), all or nothing
@@ -38,12 +42,18 @@ import slussen.pluginapi.budgetapp.ChangeCursor
 class InMemoryBudgetAppCopyStore(
     private val connections: InMemoryConnectionStore,
     private val transactions: InMemoryImportStatusStore,
+    /** The First Upload Matchings O-5 reads and fills `compared_at` of (UC-003 BR-019); none open without it. */
+    private val firstUploadMatching: InMemoryFirstUploadMatchingStore? = null,
 ) : BudgetAppCopyStore, ComparisonStore, ReviewStore {
     val copy = mutableListOf<StoredBudgetAppTransaction>()
     val reviewDecisions = mutableListOf<StoredReviewDecision>()
 
     /** The Sent Records a test plants: the Uploads that write them come with their own phases (UC-006); the list of [connections]. */
     val sentRecords: MutableList<StoredSentRecord> get() = connections.sentRecords
+
+    /** The Transfer Counterparts (`transfer_counterpart`): a test plants them, and O-5 reconciles them from the stored links. */
+    val transferCounterparts = mutableListOf<StoredTransferCounterpart>()
+    private var nextCounterpartId = 7000L
 
     /** Makes every Review Decision and every change of an Unreadable Transaction's status fail before anything is stored. */
     var failsToDecide: Boolean = false
@@ -123,15 +133,20 @@ class InMemoryBudgetAppCopyStore(
 
     override suspend fun applyComparison(
         budgetIds: Set<Long>,
+        firstUploadMatchingComparedAt: Instant?,
         conclude: (ComparisonData) -> ComparisonConclusions,
     ): List<StatusChange> {
         if (failsToConclude) throw IllegalStateException("The invented process of this test stops before O-5 is committed.")
         val data = dataOf(budgetIds)
         val changes = store(data, conclude(data))
+        // UC-003 BR-019: only a Comparison that read every Budget the Budget App lists records that it ran.
+        firstUploadMatchingComparedAt?.let { at -> firstUploadMatching?.recordCompared(at) }
         pending = false
         connections.stateVersion.raise()
         return changes
     }
+
+    override suspend fun sentRecords(): List<StoredSentRecord> = sentRecords.toList()
 
     /**
      * The conclusions of a Comparison as O-5 writes them, for O-5 and O-13: every Transaction Status that changed, each
@@ -181,7 +196,32 @@ class InMemoryBudgetAppCopyStore(
         conclusions.joins.forEach { join ->
             transactions.bankTransactions.replaceAll { if (it.id == join.leg) it.copy(transferId = join.transferId) else it }
         }
+        storeSent(conclusions)
         return changes
+    }
+
+    /** UC-003 BR-017 and O-5: each settled Sent Record and each reconciled Transfer Counterpart, as `slussen.db` takes them. */
+    private fun storeSent(conclusions: ComparisonConclusions) {
+        conclusions.settled.forEach { settled ->
+            val index = sentRecords.indexOf(settled.record)
+            check(index >= 0) { "O-5 settles only a stored Sent Record." }
+            sentRecords[index] = settled.record.copy(outcome = settled.outcome, budgetAppReference = settled.budgetAppReference)
+        }
+        conclusions.counterparts.forEach { counterpart ->
+            check(counterpart.state != TransferCounterpartState.Cleared || counterpart.clearedAt != null) { "cleared_at is filled exactly when the state is Cleared." }
+            check(sentRecords.any { it.id == counterpart.sentRecordId && it.sentAsTransfer }) { "A Transfer Counterpart belongs to a Sent Record sent as a linked transfer." }
+            val id = counterpart.existing ?: nextCounterpartId++
+            val stored = StoredTransferCounterpart(
+                id, counterpart.sentRecordId, counterpart.budgetAccountId, counterpart.budgetAppReference, counterpart.state,
+                counterpart.clearedAt, counterpart.settledByBankTransaction,
+            )
+            val index = transferCounterparts.indexOfFirst { it.id == id }
+            // As the unique indices of `transfer_counterpart` refuse them: a second one for a Sent Record or for a Budget App identifier.
+            check(transferCounterparts.none { it.id != id && (it.sentRecordId == stored.sentRecordId || it.budgetAppReference == stored.budgetAppReference) }) {
+                "A Sent Record creates at most one Transfer Counterpart, and a Budget App identifier names one."
+            }
+            if (index < 0) transferCounterparts += stored else transferCounterparts[index] = stored
+        }
     }
 
     /** Makes every Transfer Decision fail before anything is stored, as a storage that cannot be written would. */
@@ -261,7 +301,15 @@ class InMemoryBudgetAppCopyStore(
         check(decision?.chosen == null || connections.budgetList.any { budget -> budget.budgetAccounts.any { it.id == decision.chosen?.budgetAccountId } }) {
             "The chosen Budget App Transaction is in a stored Budget Account."
         }
-        check(decision != null || reviewDecisions.any { it.storedBankTransaction == write.storedBankTransaction }) { "The rule clears only a Review Decision that is stored." }
+        write.alreadyPresent?.let { record ->
+            // As O-13 stores UC-004 A13: the Operator's "It is in the Budget App" records the Sent Record whose outcome is not known as Already Present.
+            check(record.outcome == SentRecordOutcome.NotYetKnown || record.outcome == SentRecordOutcome.Unknown) { "Only a send whose outcome is not known is recorded Already Present by the Operator." }
+            check(record in sentRecords) { "The Sent Record is stored." }
+        }
+        check(decision != null || write.alreadyPresent != null || reviewDecisions.any { it.storedBankTransaction == write.storedBankTransaction }) {
+            "The rule clears only a Review Decision that is stored."
+        }
+        write.alreadyPresent?.let { record -> sentRecords[sentRecords.indexOf(record)] = record.copy(outcome = SentRecordOutcome.AlreadyPresent) }
         val changes = store(data, write.conclusions)
         reviewDecisions.removeAll { it.storedBankTransaction == write.storedBankTransaction }
         decision?.let { reviewDecisions += it }
@@ -296,22 +344,32 @@ class InMemoryBudgetAppCopyStore(
         val mapped = connections.bankAccountList.filter { it.mapping?.budgetAccountId in accountIds }
         val mappedIds = mapped.map { it.id }.toSet()
         val ofMapped = transactions.bankTransactions.filter { it.bankAccountId in mappedIds }
+        // UC-003 BR-021: a Bank Transaction sent to a Budget Account of these Budgets is compared there too, wherever its Bank Account is mapped now, or when it is mapped nowhere.
+        val sentHere = sentRecords.filter { it.budgetAccountId in accountIds && it.outcome != SentRecordOutcome.Rejected }.map { it.storedBankTransaction }.toSet()
+        val sentFromElsewhere = transactions.bankTransactions.filter { it.id in sentHere && it.bankAccountId !in mappedIds }
         // A Transfer the Operator decided on is read through its Budget Accounts too, so that it is judged also when no Transfer Leg of it lies in a mapped Bank Account any more (UC-005 BR-015).
         val decidedHere = transfers.filter { it.decision != TransferDecision.Proposed && (it.inflowBudgetAccountId in accountIds || it.outflowBudgetAccountId in accountIds) }
         val transferIds = ofMapped.mapNotNull { it.transferId }.toSet() + decidedHere.map { it.id }
         // A Transfer is judged with all its Transfer Legs (UC-005 BR-015), also one whose Bank Account is mapped elsewhere or not at all now.
         val legsElsewhere = transactions.bankTransactions.filter { it.transferId in transferIds && it.bankAccountId !in mappedIds }
-        val bankTransactions = ofMapped + legsElsewhere
+        val bankTransactions = (ofMapped + legsElsewhere + sentFromElsewhere).distinctBy { it.id }
+        val otherIds = bankTransactions.map { it.bankAccountId }.toSet() - mappedIds
+        val elsewhere = connections.budgetList.filter { it.id !in budgetIds }
+        val elsewhereAccounts = elsewhere.flatMap { it.budgetAccounts }.map { it.id }.toSet()
         return ComparisonData(
             budgets = budgets,
-            bankAccounts = mapped + connections.bankAccountList.filter { account -> account.id !in mappedIds && legsElsewhere.any { it.bankAccountId == account.id } },
+            bankAccounts = mapped + connections.bankAccountList.filter { it.id in otherIds },
             bankTransactions = bankTransactions,
             budgetAppTransactions = copy.filter { it.budgetAccountId in accountIds },
             transfers = transfers.filter { it.id in transferIds },
             transferDescriptions = transferDescriptions.toList(),
             reviewDecisions = reviewDecisions.filter { decision -> bankTransactions.any { it.id == decision.storedBankTransaction } },
-            sentRecords = sentRecords.filter { record -> bankTransactions.any { it.id == record.storedBankTransaction } },
+            sentRecords = sentRecords.toList(),
             periodReadOwed = budgets.map { it.id }.filter { it in periodOwed }.toSet(),
+            elsewhere = elsewhere,
+            elsewhereCopy = copy.filter { it.budgetAccountId in elsewhereAccounts },
+            transferCounterparts = transferCounterparts.toList(),
+            firstUploadMatchingOpen = firstUploadMatching?.checks?.any { it.confirmedAt == null } == true,
         )
     }
 

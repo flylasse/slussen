@@ -113,6 +113,21 @@ data class ReviewSheet(
     /** A11: its Transfer, null when it is a Transfer Leg of none. */
     val transfer: TransferOfLeg?,
     val undecidable: Undecidable?,
+    /** A13: its send whose outcome is not known cannot be retried; "It is in the Budget App" and "It is not" are offered ([ReviewDecisions.decideUnknownOutcome]). */
+    val cannotBeRetried: Boolean = false,
+    /** A13 step 1: the Budget Account that send went to, by its name; null when [cannotBeRetried] is false. */
+    val sentToBudgetAccountName: String? = null,
+    /** A4 step 1 (W4-12): a Bank Transaction of the same Bank Account already sent that this one could repeat with a changed text or date, or null. */
+    val sentLookalike: SentLookalike? = null,
+)
+
+/** A4 step 1 (W4-12, S-B-73): a Bank Transaction already sent that the one reviewed differs from only in payee or memo, or only in its date. */
+data class SentLookalike(
+    val storedBankTransaction: Long,
+    val bookedDate: LocalDate,
+    val amount: Amount,
+    val payee: String?,
+    val memo: String?,
 )
 
 /** What deciding on a Bank Transaction, or clearing its Review Decision, came to (UC-004 steps 3-8, A1-A7, A11). */

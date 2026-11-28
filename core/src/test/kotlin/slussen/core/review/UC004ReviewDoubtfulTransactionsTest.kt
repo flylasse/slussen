@@ -188,10 +188,11 @@ class UC004ReviewDoubtfulTransactionsTest {
     private fun journaledSince(index: Int): List<JournalEntry> = slice.journalRecorder.entries.drop(index)
 
     /** Kestrel Checking with one Bank Transaction that resembles the Imports by an Other Import Path [imports]; returns its id. */
-    private suspend fun possibleImport(vararg imports: BudgetAppTransactionRead): Long {
+    private suspend fun possibleImport(vararg imports: BudgetAppTransactionRead, alsoStored: (Long) -> Unit = {}): Long {
         ready()
         val checking = checking()
         val tx = stored(checking, "TX-1", oct14, amount(-18, 600))
+        alsoStored(checking)
         answerHousehold(*imports)
         compare()
         assertEquals(TransactionStatus.PossibleImportByOtherPath, status(tx))
@@ -283,7 +284,10 @@ class UC004ReviewDoubtfulTransactionsTest {
     @UseCase(id = "UC-004", scenario = "Main Success Scenario", businessRules = ["BR-002"])
     @DisplayName("BR-002: Already Present names one of the Imports by an Other Import Path that resemble the Bank Transaction: a Budget App Transaction that does not resemble it, or is no such Import, is not stored and the list is given again")
     fun alreadyPresentNamesOnlyAResemblingImport() = runTest {
-        val tx = possibleImport(sameDay, laterDay, otherImport("ynab-3", oct13, amount(-18)), sent("ynab-9", "TX-OTHER", oct13, amount(-18, 600)))
+        // Build-out phase C3: Slussen's own Import ynab-9 is of another Bank Transaction stored in the Bank Account, so it holds nothing back (UC-003 BR-008 as amended, S-B-67).
+        val tx = possibleImport(sameDay, laterDay, otherImport("ynab-3", oct13, amount(-18)), sent("ynab-9", "TX-OTHER", oct13, amount(-18, 600))) {
+            stored(it, "TX-OTHER", oct13, amount(-18, 600))
+        }
 
         val notResembling = slice.review.decide(tx, ReviewChoice.AlreadyPresent, chosenBudgetAppReference = "ynab-3")
         val slussensOwn = slice.review.decide(tx, ReviewChoice.AlreadyPresent, chosenBudgetAppReference = "ynab-9")

@@ -2,6 +2,11 @@ package slussen.core.review
 
 import slussen.core.comparison.ComparisonRules
 import slussen.core.comparison.ComparisonWindows
+import slussen.core.comparison.SentGround
+import slussen.core.comparison.UnknownRetry
+import slussen.core.identity.ImportIdentifierProtocol
+import slussen.core.port.SentRecordOutcome
+import slussen.core.port.StoredSentRecord
 import slussen.core.port.BudgetAppTransactionState
 import slussen.core.port.ChosenBudgetAppTransaction
 import slussen.core.port.ComparisonConclusions
@@ -19,6 +24,8 @@ import slussen.core.port.StoredTransfer
 import slussen.core.port.TransactionStatus
 import slussen.core.port.TransferDecision
 import java.time.Instant
+import java.time.temporal.ChronoUnit
+import kotlin.math.abs
 
 /**
  * Where one Bank Transaction stands for a Review Decision, worked out from stored data by the rules of the Comparison
@@ -39,6 +46,10 @@ data class Standing(
     val transfer: StoredTransfer?,
     val locked: Boolean,
     val choices: List<ReviewChoice>,
+    /** UC-004 A13: its send whose outcome is not known cannot be retried; "It is in the Budget App" and "It is not" are offered. */
+    val cannotBeRetried: Boolean = false,
+    /** UC-004 A13: that send, the latest one whose outcome is not known; null when it has none. */
+    val unknownSend: StoredSentRecord? = null,
 ) {
     /** UC-003 BR-009: its Already Present decision does not hold any more, and no rule before the decision gives its status. */
     val noLongerHolds: Boolean get() = decision != null && withDecision == TransactionStatus.DecisionNoLongerHolds
@@ -69,6 +80,8 @@ data class DecisionFacts(
     val named: StoredBudgetAppTransaction?,
     val hadGiven: TransactionStatus,
     val now: TransactionStatus,
+    /** UC-004 A13: the Operator answered "It is in the Budget App", which recorded the send Already Present. */
+    val inTheBudgetApp: Boolean = false,
 )
 
 /** What a ruling answers: the outcome for the Operator, and what the Decision Journal records when something is stored. */
@@ -97,14 +110,23 @@ object ReviewRules {
         noLongerHolds: Boolean,
         resembles: Boolean,
         budgetAppRefusesReusedImportIdentifier: Boolean,
+        /** UC-005 BR-010: it is Needs Review because it could be a side not settled of a Transfer, with a Transfer Counterpart the copy holds that it could be. */
+        namesACounterpart: Boolean = false,
+        /** UC-006 BR-007: how its send whose outcome is not known can be sent again, from stored data; null when that is not known here. */
+        retry: UnknownRetry? = null,
     ): List<ReviewChoice> = when {
         // UC-004 BR-002: Already Present is offered only while at least one Import by an Other Import Path resembles the Bank Transaction.
         noLongerHolds -> listOfNotNull(ReviewChoice.AlreadyPresent.takeIf { resembles }, ReviewChoice.ImportAnyway, ReviewChoice.Defer, ReviewChoice.ReUpload)
         own == TransactionStatus.PossibleImportByOtherPath -> listOf(ReviewChoice.AlreadyPresent, ReviewChoice.ImportAnyway, ReviewChoice.Defer)
+        // UC-004 BR-001: Needs Review because the Bank Transaction could be a side not settled of a Transfer offers Already Present too, choosing among the Transfer Counterparts it could be.
+        own == TransactionStatus.NeedsReview && namesACounterpart -> listOf(ReviewChoice.ImportAnyway, ReviewChoice.Defer, ReviewChoice.AlreadyPresent)
         own == TransactionStatus.NeedsReview || own == TransactionStatus.TransferCounterpartChanged -> listOf(ReviewChoice.ImportAnyway, ReviewChoice.Defer)
         own == TransactionStatus.DeletedInBudgetApp || own == TransactionStatus.MergedInBudgetApp -> listOf(ReviewChoice.ReUpload)
+        // UC-004 BR-001: Outcome Unknown that cannot be retried offers "It is in the Budget App" and "It is not" (A13), which are no Review Decision of its own.
+        own == TransactionStatus.OutcomeUnknown && retry == UnknownRetry.CannotBeRetried -> emptyList()
         // UC-004 BR-008: Outcome Unknown waits for the Operator's decision only when the Budget App does not refuse a reused Import Identifier.
-        own == TransactionStatus.OutcomeUnknown && !budgetAppRefusesReusedImportIdentifier -> listOf(ReviewChoice.ImportAnyway, ReviewChoice.Defer)
+        own == TransactionStatus.OutcomeUnknown && (retry ?: if (budgetAppRefusesReusedImportIdentifier) UnknownRetry.Retried else UnknownRetry.WaitsForDecision) == UnknownRetry.WaitsForDecision ->
+            listOf(ReviewChoice.ImportAnyway, ReviewChoice.Defer)
         else -> emptyList()
     }
 
@@ -112,11 +134,10 @@ object ReviewRules {
     /**
      * Whether the Review Decision of a Bank Transaction is locked, from the status [own] the rules give it by itself
      * without its decision: without a decision, only its own Import Identifier held in its Budget Account makes it
-     * Already In Budget App (UC-003 BR-003). Neither the Transfer Decision of its Transfer nor the status of another
-     * Transfer Leg locks it; Deleted In Budget App, Merged In Budget App and Outcome Unknown never do. BR-004 also locks
-     * a Transfer Leg that is Arrived As Transfer Counterpart: no rule gives that status before the Uploads are built
-     * (Wave 4), so the second condition is not reached until then; it stands here so that the lock is there when the
-     * status is.
+     * Already In Budget App (UC-003 BR-003), as do its Sent Records until a read after the send (UC-003 BR-004). Neither
+     * the Transfer Decision of its Transfer nor the status of another Transfer Leg locks it; Deleted In Budget App,
+     * Merged In Budget App and Outcome Unknown never do. BR-004 also locks a Transfer Leg that is Arrived As Transfer
+     * Counterpart, the status its Transfer gives it ([standingOf] passes that status).
      */
     fun locked(own: TransactionStatus): Boolean =
         own == TransactionStatus.AlreadyInBudgetApp || own == TransactionStatus.ArrivedAsTransferCounterpart
@@ -126,31 +147,55 @@ object ReviewRules {
         data.copy(reviewDecisions = data.reviewDecisions.filterNot { it.storedBankTransaction == storedBankTransaction } + listOfNotNull(decision))
 
     // UC-004 BR-006: Slussen works out the status without a decision, and the choices, by the rules of the Comparison from its stored copy, without reading the Budget App.
-    /** Where the Bank Transaction [storedBankTransaction] stands in [data], the stored data of its Budget, on the day of [windows]. */
-    fun standingOf(storedBankTransaction: Long, data: ComparisonData, windows: ComparisonWindows, budgetAppRefusesReusedImportIdentifier: Boolean): Ruled {
+    /**
+     * Where the Bank Transaction [storedBankTransaction] stands in [data], the stored data of the Budget it is compared in
+     * (UC-003 BR-021), on the day of [windows]; [notListed] are the Budget Accounts the Budget App's latest list lacked.
+     */
+    fun standingOf(
+        storedBankTransaction: Long,
+        data: ComparisonData,
+        windows: ComparisonWindows,
+        budgetAppRefusesReusedImportIdentifier: Boolean,
+        notListed: Set<Long> = emptySet(),
+    ): Ruled {
         val transaction = data.bankTransactions.firstOrNull { it.id == storedBankTransaction } ?: return Ruled.NoSuchTransaction
         val bankAccount = data.bankAccounts.firstOrNull { it.id == transaction.bankAccountId } ?: return Ruled.Cannot(Undecidable.BankAccountNotCompared)
-        val budget = data.budgets.firstOrNull { budget -> budget.budgetAccounts.any { it.id == bankAccount.mapping?.budgetAccountId } }
+        val ground = SentGround(data)
+        val mappedInto = data.budgets.firstOrNull { budget -> budget.budgetAccounts.any { it.id == bankAccount.mapping?.budgetAccountId } }
+        val budget = mappedInto ?: ground.comparedIn(transaction, bankAccount)?.let { comparedIn -> data.budgets.firstOrNull { it.id == comparedIn.id } }
         if (bankAccount.retired || budget == null) return Ruled.Cannot(Undecidable.BankAccountNotCompared)
         val transfer = data.transfers.firstOrNull { it.id == transaction.transferId }
         val withDecision = ComparisonRules.conclude(data, windows).statuses[storedBankTransaction] ?: return Ruled.Cannot(Undecidable.NotComparedYet)
         val decision = data.reviewDecisions.firstOrNull { it.storedBankTransaction == storedBankTransaction }
-        val withoutDecision = if (decision == null) {
-            withDecision
-        } else {
-            ComparisonRules.conclude(withDecision(data, storedBankTransaction, null), windows).statuses.getValue(storedBankTransaction)
+        val undecided = withDecision(data, storedBankTransaction, null)
+        val withoutDecision = if (decision == null) withDecision else ComparisonRules.conclude(undecided, windows).statuses.getValue(storedBankTransaction)
+        val held = ground.copyOf(bankAccount.mapping?.budgetAccountId)
+        val ordinary = ComparisonRules.statusOf(transaction, bankAccount, ground.budgetOf(bankAccount.mapping?.budgetAccountId) ?: budget, windows, ground).status
+        // UC-005 BR-010: whether it is Needs Review because it could be a side not settled of a Transfer, and the Transfer Counterparts it could be.
+        val counterparts = ComparisonRules.unsettledSidesOf(undecided, windows)[storedBankTransaction]
+        val own = when {
+            // UC-005 BR-010: Arrived As Transfer Counterpart and Transfer Counterpart Changed come from its Transfer, and decide its choices and its lock.
+            withoutDecision == TransactionStatus.ArrivedAsTransferCounterpart || withoutDecision == TransactionStatus.TransferCounterpartChanged -> withoutDecision
+            counterparts != null -> TransactionStatus.NeedsReview
+            else -> ordinary
         }
-        val held = data.budgetAppTransactions.filter { it.budgetAccountId == bankAccount.mapping?.budgetAccountId }
-        val own = ComparisonRules.statusOf(transaction, bankAccount, budget, held, windows)
-        // UC-003 BR-007: The Imports by an Other Import Path with the same amount within the Matching Date Window are the ones that resemble it.
-        val resembling = ComparisonRules.resembling(transaction, held, windows).filter { it.enteredBy == EnteredBy.OtherImportPath }
+        // UC-003 BR-007: The Imports by an Other Import Path with the same amount within the Matching Date Window are the ones that resemble it; for a side not settled of a Transfer, its Transfer Counterparts (UC-004 BR-001).
+        val resembling = counterparts ?: ComparisonRules.resembling(transaction, held, windows).filter { it.enteredBy == EnteredBy.OtherImportPath }
         val locked = locked(own)
         val noLongerHolds = decision != null && withDecision == TransactionStatus.DecisionNoLongerHolds
-        val offered = if (locked) emptyList() else choicesOf(own, noLongerHolds, resembling.isNotEmpty(), budgetAppRefusesReusedImportIdentifier)
+        val unknownSend = ground.unknownSendOf(storedBankTransaction).takeIf { own == TransactionStatus.OutcomeUnknown }
+        val retry = unknownSend?.let { ground.retry(it, budgetAppRefusesReusedImportIdentifier, notListed) }
+        val offered = if (locked) {
+            emptyList()
+        } else {
+            choicesOf(own, noLongerHolds, resembling.isNotEmpty(), budgetAppRefusesReusedImportIdentifier, namesACounterpart = !counterparts.isNullOrEmpty(), retry = retry)
+        }
         return Ruled.Stands(
             Standing(
                 transaction, bankAccount, budget, decision, own, withoutDecision, withDecision, resembling, transfer, locked,
                 choices = offered.filterNot { withheldWhileHeld(it, transfer) },
+                cannotBeRetried = !locked && retry == UnknownRetry.CannotBeRetried,
+                unknownSend = unknownSend,
             ),
         )
     }
@@ -207,6 +252,68 @@ object ReviewRules {
         // UC-004 BR-002: The Budget Account and the amount of the chosen Budget App Transaction are recorded so that UC-003 BR-009 can recheck the decision.
         val chosen = named?.let { ChosenBudgetAppTransaction(it.budgetAppReference, it.budgetAccountId, it.amount) }
         return written(standing, StoredReviewDecision(storedBankTransaction, choice, chosen, decidedAt = now), named, data, windows)
+    }
+
+    /**
+     * UC-004 A13 inside O-13: the Operator's answer for the Bank Transaction [storedBankTransaction] whose send cannot be
+     * retried: [inTheBudgetApp] records that send Already Present and drops a Re-upload decision an earlier "It is not"
+     * stored; otherwise Re-upload is stored, which sends it once under the next occurrence to its current Account Mapping.
+     */
+    fun decideUnknownOutcome(
+        storedBankTransaction: Long,
+        inTheBudgetApp: Boolean,
+        data: ComparisonData,
+        windows: ComparisonWindows,
+        budgetAppRefusesReusedImportIdentifier: Boolean,
+        notListed: Set<Long>,
+        now: Instant,
+    ): Pair<ReviewDecisionWrite?, RuledOutcome> {
+        val standing = when (val ruled = standingOf(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed)) {
+            is Ruled.Stands -> ruled.standing
+            is Ruled.Cannot -> return null to RuledOutcome(ReviewOutcome.NotDecidable(ruled.reason))
+            Ruled.NoSuchTransaction -> return null to RuledOutcome(ReviewOutcome.NotFound)
+        }
+        if (standing.locked) return null to RuledOutcome(ReviewOutcome.Locked)
+        // UC-004 BR-001: The two answers are offered only for an Outcome Unknown that cannot be retried.
+        val send = standing.unknownSend?.takeIf { standing.cannotBeRetried } ?: return null to RuledOutcome(ReviewOutcome.NotOffered(standing.choices))
+        if (!inTheBudgetApp) {
+            return written(standing, StoredReviewDecision(storedBankTransaction, ReviewChoice.ReUpload, null, decidedAt = now), named = null, data, windows)
+        }
+        // UC-004 BR-001: "It is in the Budget App" records the Sent Record Already Present, so that the Bank Transaction is never sent again.
+        val decision = standing.decision?.takeUnless { it.choice == ReviewChoice.ReUpload }
+        val after = withDecision(data, storedBankTransaction, decision).let { withChoice ->
+            withChoice.copy(sentRecords = withChoice.sentRecords.map { if (it == send) it.copy(outcome = SentRecordOutcome.AlreadyPresent) else it })
+        }
+        val conclusions = ComparisonRules.conclude(after, windows)
+        val status = conclusions.statuses.getValue(storedBankTransaction)
+        val facts = DecisionFacts(
+            importIdentifier = standing.transaction.importIdentifier,
+            bankAccountId = standing.bankAccount.id,
+            before = standing.decision?.choice,
+            after = decision?.choice,
+            named = null,
+            hadGiven = standing.withoutDecision,
+            now = status,
+            inTheBudgetApp = true,
+        )
+        val write = ReviewDecisionWrite(storedBankTransaction, decision, conclusions, alreadyPresent = send)
+        return write to RuledOutcome(ReviewOutcome.Stored(decision?.choice, status), facts, conclusions.dropped)
+    }
+
+    // UC-004 BR-001: When it differs from a Bank Transaction of the same Bank Account that Slussen already sent only in its payee or memo, or only in its date by no more than the Matching Date Window, Slussen says so and shows that one.
+    /** The Bank Transaction of [data] already sent that [storedBankTransaction] could repeat (W4-12, S-B-73), or null. */
+    fun sentLookalikeOf(storedBankTransaction: Long, data: ComparisonData, windows: ComparisonWindows): StoredBankTransaction? {
+        val transaction = data.bankTransactions.firstOrNull { it.id == storedBankTransaction } ?: return null
+        val ground = SentGround(data)
+        fun text(value: String?) = ImportIdentifierProtocol.normalisedText(value)
+        return data.bankTransactions
+            .filter { it.id != transaction.id && it.bankAccountId == transaction.bankAccountId && it.amount == transaction.amount }
+            .filter { other -> ground.recordsOf(other.id).any { it.outcome != SentRecordOutcome.Rejected } }
+            .firstOrNull { other ->
+                val sameText = text(other.payee) == text(transaction.payee) && text(other.memo) == text(transaction.memo)
+                val days = abs(ChronoUnit.DAYS.between(other.bookedDate, transaction.bookedDate))
+                (other.bookedDate == transaction.bookedDate && !sameText) || (sameText && days in 1..windows.matchingDateWindowDays)
+            }
     }
 
     /** A6 inside O-13: what clearing the Review Decision of [storedBankTransaction] stores. */

@@ -8,6 +8,18 @@ import slussen.core.port.TransferType
 import slussen.pluginapi.value.Amount
 import java.time.LocalDate
 
+/** Where the Transfer Counterpart that a linked send created stands in the stored copy (UC-005 BR-009, BR-010; ADR-001 §4.2.3). */
+enum class CounterpartStanding {
+    /** The copy does not hold the sent transaction or the other side it links to: nothing is known to have changed. */
+    NotKnown,
+
+    /** The other side is present, linked, with the opposite amount, in the Budget Account the Transfer names. */
+    Unchanged,
+
+    /** The link is gone, the other side is deleted, its amount is no longer the opposite of the leg's, or it is in another Budget Account. */
+    ChangedInBudgetApp,
+}
+
 /** What the Operator decides for a Transfer (UC-005 step 4, A1-A3). */
 sealed interface TransferChoice {
     /** Step 4, A4: the Transfer is as Slussen proposes it. */

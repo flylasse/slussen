@@ -27,6 +27,7 @@ import slussen.core.port.IdentificationStored
 import slussen.core.port.KeptOutcome
 import slussen.core.port.MappingStored
 import slussen.core.port.NewIdentification
+import slussen.core.port.SentRecordOutcome
 import slussen.core.port.SentThrough
 import slussen.core.port.MappingStore
 import slussen.core.port.NewBackOff
@@ -256,6 +257,21 @@ class RoomConnectionStore(private val dao: ConnectionDao) : ConnectionStore {
         return refused?.let { (budget, bankAccounts) -> ServeOutcome.StillMapped(budget, bankAccounts) } ?: ServeOutcome.Served
     }
 
+    override suspend fun keepListedBudgets(listed: List<BudgetToServe>, readAt: Instant): Int = dao.keepListed(
+        listed.map { budget ->
+            ConnectionDao.ListedBudget(
+                BudgetEntity(budgetAppReference = budget.budgetAppReference, name = budget.name, currency = budget.currency.code, lastReadAt = null, served = false),
+                budget.budgetAccounts.map {
+                    BudgetAccountEntity(
+                        budgetId = 0, budgetAppReference = it.budgetAppReference, name = it.name, manuallyKept = false,
+                        balance = it.balance.thousandths, balanceReadAt = readAt,
+                    )
+                },
+            )
+        },
+        readAt,
+    )
+
     override suspend fun addBankAccount(bankAccount: NewBankAccount): AddOutcome {
         val entity = BankAccountEntity(
             generatedIdentifier = bankAccount.generatedIdentifier,
@@ -302,8 +318,11 @@ class RoomConnectionStore(private val dao: ConnectionDao) : ConnectionStore {
 
     override suspend fun sentThroughMappings(): Map<Long, SentThrough> {
         val mapped = dao.mappings().associate { it.bankAccountId to it.budgetAccountId }
-        return dao.sentRecordsByBankAccount().groupBy { it.bankAccountId }.mapValues { (bankAccountId, records) ->
-            SentThrough.of(records.map { it.stored() }, mapped[bankAccountId])
+        val own = dao.sentRecordsByBankAccount().groupBy { it.bankAccountId }
+        // UC-009 BR-003: a linked send through another Bank Account counts for the Account Mapping its Transfer names for the other side.
+        val linked = mapped.mapValues { (bankAccountId, budgetAccountId) -> dao.linkedSentTo(budgetAccountId, bankAccountId, SentRecordOutcome.Rejected.text) }
+        return (own.keys + linked.filterValues { it.isNotEmpty() }.keys).associateWith { bankAccountId ->
+            SentThrough.of(own[bankAccountId].orEmpty().map { it.stored() }, mapped[bankAccountId], linked[bankAccountId].orEmpty().map { it.stored() })
         }
     }
 }

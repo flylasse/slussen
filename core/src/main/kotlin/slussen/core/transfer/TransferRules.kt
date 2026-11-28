@@ -48,7 +48,7 @@ data class TransfersKept(
  * BR-010, BR-015), `:core` `transfer` (ADR-001 §7): what "uploaded" means, the lock, when its own sides are no longer
  * valid, which arriving Bank Transaction joins a Lonely Transfer the Operator decided on, and the Transaction Status of
  * its Transfer Legs. Pure rules on stored data, run inside the Comparison's conclusions (ADR-002 §3 O-5) and inside a
- * Transfer Decision (O-13). They read the Sent Records, of which none is stored until the Uploads are built.
+ * Transfer Decision (O-13). They read the Sent Records as the stored copy settles them (UC-003 BR-017).
  */
 object TransferRules {
     private val StoredBankAccount.creditCard: Boolean get() = type == BankAccountType.CreditCard
@@ -61,8 +61,8 @@ object TransferRules {
     fun uploaded(storedBankTransaction: Long, sentRecords: List<StoredSentRecord>): Boolean =
         sentRecords.any { counts(it, storedBankTransaction) }
 
-    /** Whether [storedBankTransaction] was uploaded as a linked transfer. */
-    private fun uploadedAsTransfer(storedBankTransaction: Long, sentRecords: List<StoredSentRecord>): Boolean =
+    /** Whether [storedBankTransaction] was uploaded as a linked transfer, and the Budget App did not reject it. */
+    fun uploadedAsTransfer(storedBankTransaction: Long, sentRecords: List<StoredSentRecord>): Boolean =
         sentRecords.any { counts(it, storedBankTransaction) && it.sentAsTransfer }
 
     // UC-005 BR-005: A Bank Transaction that was uploaded as an ordinary transaction is no Transfer Leg and never the other side of a Transfer.
@@ -170,15 +170,24 @@ object TransferRules {
         compared: Map<Long, TransferCandidate>,
         sides: Map<Long, StoredBankAccount>,
         pairingDays: Int,
+        /** Where the counterpart of a Transfer's linked send stands, null when no Transfer Leg of it was sent as a linked transfer (BR-009, BR-010). */
+        counterpartOf: (StoredTransfer, List<StoredBankTransaction>) -> CounterpartStanding? = { _, _ -> null },
     ): TransfersKept {
         val dropped = mutableListOf<DroppedTransferDecision>()
         val kept = mutableListOf<KeptTransfer>()
         val joinable = mutableListOf<KeptTransfer>()
+        val uploadedLonely = mutableSetOf<Long>()
         transfers.forEach { transfer ->
             val legs = allTransactions.filter { it.transferId == transfer.id }
             // UC-005 BR-015: A Transfer one of whose Transfer Legs has been uploaded is never dissolved or changed.
             if (locked(transfer, legs, sentRecords)) {
-                kept += KeptTransfer(transfer, legs)
+                // UC-005 BR-010: The Bank Transaction that arrives for the side of an uploaded Lonely Transfer joins it and settles that side.
+                if (legs.size == 1 && uploadedAsTransfer(legs.single().id, sentRecords) && joinsItsOtherSide(transfer, legs, bankAccounts)) {
+                    uploadedLonely += transfer.id
+                    joinable += KeptTransfer(transfer, legs)
+                } else {
+                    kept += KeptTransfer(transfer, legs)
+                }
                 return@forEach
             }
             val split = transfer.decision == TransferDecision.Split
@@ -233,6 +242,8 @@ object TransferRules {
             val ofOtherSide = bankAccounts.filter { it.mapping?.budgetAccountId == otherSide }.flatMap { account -> allTransactions.filter { it.bankAccountId == account.id } }
             when {
                 joins != null -> kept += lonely.copy(legs = lonely.legs + joins, joined = joins)
+                // UC-005 BR-015: A Transfer one of whose Transfer Legs has been uploaded is never dissolved.
+                lonely.transfer.id in uploadedLonely -> kept += lonely
                 // UC-005 BR-007: A Transfer the Operator holds back is never released as an ordinary transaction, also when its other side was written already.
                 neverDissolved(lonely.transfer) -> kept += lonely
                 // UC-005 BR-015: The decision is dropped when the other side of a Lonely Transfer was already uploaded as an ordinary transaction and no Bank Transaction can join.
@@ -246,7 +257,10 @@ object TransferRules {
             // UC-005 BR-010: After Split, each Transfer Leg gets its status as an ordinary Bank Transaction.
             if (keeps.transfer.decision == TransferDecision.Split) return@forEach
             val legs = keeps.legs.mapNotNull { compared[it.id] }
-            legs.forEach { leg -> statuses[leg.transaction.id] = statusOfLeg(keeps.transfer, leg, legs.filter { it !== leg }) }
+            val counterpart = counterpartOf(keeps.transfer, keeps.legs)
+            legs.forEach { leg ->
+                statuses[leg.transaction.id] = statusOfLeg(keeps.transfer, leg, legs.filter { it !== leg }, counterpart, uploadedAsTransfer(leg.transaction.id, sentRecords))
+            }
         }
         return TransfersKept(kept, dropped, statuses)
     }
@@ -270,9 +284,22 @@ object TransferRules {
         transfer.decision != TransferDecision.Split && legs.size == 1 && transfer.outflowBudgetAccountId != null && !hasRetiredSide(transfer, legs, bankAccounts)
 
     // UC-005 BR-010: For a Transfer that has a Transfer Decision, the first that applies gives each Transfer Leg its status: a status an earlier rule of the Comparison gives it; the status the Review Decision on another Transfer Leg gives it (BR-013); Held Transfer when the Transfer is held back; and otherwise Transfer Leg.
-    /** The Transaction Status [leg] follows as a Transfer Leg of the kept [transfer], which is not split, beside its [otherLegs]. */
-    fun statusOfLeg(transfer: StoredTransfer, leg: TransferCandidate, otherLegs: List<TransferCandidate>): TransactionStatus =
+    /**
+     * The Transaction Status [leg] follows as a Transfer Leg of the kept [transfer], which is not split, beside its
+     * [otherLegs]; [counterpart] is where the counterpart of the Transfer's linked send stands, null when none was sent
+     * so, and [sentItself] says that [leg] is that send.
+     */
+    fun statusOfLeg(
+        transfer: StoredTransfer,
+        leg: TransferCandidate,
+        otherLegs: List<TransferCandidate>,
+        counterpart: CounterpartStanding? = null,
+        sentItself: Boolean = false,
+    ): TransactionStatus =
         heldInsteadOfReUploaded(transfer, leg) ?: leg.earlier ?: otherLegs.firstNotNullOfOrNull { it.givesOtherLegs } ?: when {
+            // UC-005 BR-010: The other Transfer Leg of an uploaded Transfer takes its status from the Transfer Counterpart that send created: Arrived As Transfer Counterpart while it is unchanged, Transfer Counterpart Changed otherwise, never Transfer Leg.
+            counterpart != null && !sentItself ->
+                if (counterpart == CounterpartStanding.ChangedInBudgetApp) leg.decided ?: TransactionStatus.TransferCounterpartChanged else TransactionStatus.ArrivedAsTransferCounterpart
             // UC-005 BR-007: A Transfer the Operator holds back keeps both Transfer Legs out of every Upload Plan, with the status Held Transfer.
             transfer.decision == TransferDecision.Held -> TransactionStatus.HeldTransfer
             // UC-005 BR-010: The Transfer Legs of a Guessed Transfer without a Transfer Decision have the status Guessed Transfer.

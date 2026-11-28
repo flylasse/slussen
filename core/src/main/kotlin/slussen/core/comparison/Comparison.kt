@@ -15,6 +15,12 @@ import slussen.core.port.ChangeSetApplied
 import slussen.core.port.ComparisonStore
 import slussen.core.port.ConnectionStore
 import slussen.core.port.DroppedTransferDecision
+import slussen.core.port.FirstUploadMatchingStore
+import slussen.core.port.BudgetAccountToStore
+import slussen.core.port.BudgetToServe
+import slussen.core.port.JournalEventKind
+import slussen.core.port.SentRecordSettled
+import java.time.Instant
 import slussen.core.port.OperatorSettingsStore
 import slussen.core.port.ServiceKey
 import slussen.core.port.StartedBy
@@ -43,7 +49,8 @@ import java.time.LocalDate
  * specification follows with statuses given again, through [statusesAgainAfter], the one operation for it (UC-009
  * BR-015, UC-005 BR-016, UC-010 step 5). The Review Decisions are followed in the order of
  * BR-001 (BR-009, BR-010), and a Transfer the Operator decided on is kept, joined or dropped as UC-005 BR-005 and BR-015
- * say. The statuses Sent Records give (BR-017, BR-021) and First Upload Matching (BR-019) come with later phases.
+ * say. The Sent Records are read in step 1 (the Budgets a send names) and in the order of BR-001 (BR-004, BR-017, BR-021),
+ * and while a First Upload Matching is open every listed Budget is read and `compared_at` recorded (BR-019).
  */
 class Comparison(
     private val plugins: RegisteredPlugins,
@@ -57,6 +64,8 @@ class Comparison(
     private val clock: Clock,
     /** A1 step 2: the read of each Budget that failed since its last successful read, for the screens. */
     private val notices: ComparisonNotices = ComparisonNotices(),
+    /** UC-003 step 1, BR-019: whether a First Upload Matching is open, so that every Budget the Budget App lists is read; none without it. */
+    private val firstUploadMatching: FirstUploadMatchingStore? = null,
 ) {
     /** Trigger: the Operator asks Slussen to read the Budget App again; no Bank is contacted (BR-015). */
     suspend fun readAgain(): ComparisonStart =
@@ -124,9 +133,11 @@ class Comparison(
     /** Steps 1-6 within the operation that holds [permit]: on its own, or as step 10 of a Fetch (UC-001). */
     internal suspend fun compare(permit: OperationPermit): ComparisonReport {
         val bankAccounts = connections.bankAccounts()
-        // Step 1: every served Budget that a Bank Account is mapped to.
-        val budgets = connections.budgets().filter { budget -> budget.served && bankAccounts.any { it.mappedInto(budget) } }
-        if (budgets.isEmpty()) return ComparisonReport.NothingToCompare
+        val stored = connections.budgets()
+        // Step 1: every served Budget that a Bank Account is mapped to, and every Budget a send names that no read after it confirmed (BR-004, BR-017).
+        val mapped = stored.filter { budget -> budget.served && bankAccounts.any { it.mappedInto(budget) } }.map { it.id }.toSet()
+        val namedBySends = SentRecords.budgetsToRead(stored, comparisons.sentRecords())
+        if (mapped.isEmpty() && namedBySends.isEmpty()) return ComparisonReport.NothingToCompare
         // UC-014 BR-005: Without entered credentials the Budget App is not contacted; credentials missing is shown.
         val credential = credentials.stored(ServiceKey.budgetApp) ?: return ComparisonReport.CredentialsMissing
         // UC-014 BR-005: A Budget App that refused Slussen's credentials is not contacted until new ones are accepted.
@@ -134,13 +145,28 @@ class Comparison(
         val pendingBefore = comparisons.comparisonPending()
         val context = credentials.context(ServiceKey.budgetApp, permit, credential)
         val reader = plugins.budgetApp.reader
+        val firstUploadMatchingOpen = firstUploadMatching?.openChecks()?.isNotEmpty() == true
         val listed = when (val read = reader.readBudgets(context)) {
             is ReadResult.Answered -> read.value
             ReadResult.CredentialsRefused -> return refused(read = emptySet(), pendingBefore)
             // A1: the Budget App does not answer, is unavailable or the read is not sent: no Budget can be read.
             is ReadResult.TransientFailure ->
-                return noted(ComparisonReport.Compared(budgets.map { notRead(it, read.kind) }, statusesChanged = 0))
-            is ReadResult.StoppedByGate -> return noted(ComparisonReport.Compared(budgets.map { notRead(it, null) }, statusesChanged = 0))
+                return noted(ComparisonReport.Compared(stored.filter { it.served && it.id in mapped + namedBySends }.map { notRead(it, read.kind) }, statusesChanged = 0))
+            is ReadResult.StoppedByGate -> return noted(ComparisonReport.Compared(stored.filter { it.served && it.id in mapped + namedBySends }.map { notRead(it, null) }, statusesChanged = 0))
+        }
+        // UC-008 BR-006: A Budget Account the Budget App's latest list of its Budget no longer holds is noted for this process (G-45), for UC-004 A13.
+        stored.forEach { budget ->
+            val listedAccounts = listed.firstOrNull { it.reference == budget.budgetAppReference }?.budgetAccounts?.map { it.reference }?.toSet() ?: return@forEach
+            val (present, missing) = budget.budgetAccounts.partition { it.budgetAppReference in listedAccounts }
+            notices.noteListed(present.map { it.id }.toSet(), missing.map { it.id }.toSet())
+        }
+        // UC-003 BR-019: While a First Upload Matching is open, every Budget the Budget App lists is read; one Slussen holds no record of is stored as one it does not serve.
+        val budgets = if (firstUploadMatchingOpen) {
+            connections.keepListedBudgets(listed.map { it.toServe() }, clock.instant())
+            val listedReferences = listed.map { it.reference }.toSet()
+            connections.budgets().filter { it.id in mapped || it.id in namedBySends || it.budgetAppReference in listedReferences }
+        } else {
+            stored.filter { it.id in mapped || it.id in namedBySends }
         }
         val outcomes = mutableListOf<BudgetReadOutcome>()
         for (budget in budgets) {
@@ -149,9 +175,16 @@ class Comparison(
             outcomes += outcome
         }
         val read = outcomes.filterIsInstance<BudgetReadOutcome.Read>().map { it.budgetId }.toSet()
-        val changed = if (read.isEmpty() && !pendingBefore) 0 else concludeWith(read, pendingBefore).size
-        return noted(ComparisonReport.Compared(outcomes, changed))
+        // UC-003 BR-019: A Comparison that read every Budget the Budget App lists records that it ran; one in which a Budget could not be read records nothing.
+        val everyListedRead = firstUploadMatchingOpen && listed.all { listedBudget -> budgets.any { it.budgetAppReference == listedBudget.reference && it.id in read } }
+        val comparedAt = if (everyListedRead) clock.instant() else null
+        val changed = if (read.isEmpty() && !pendingBefore) 0 else concludeWith(read, pendingBefore, comparedAt).size
+        // The screens show the Budgets Slussen serves; one read only for a send or for First Upload Matching is not among them.
+        val served = budgets.filter { it.served }.map { it.id }.toSet()
+        return noted(ComparisonReport.Compared(outcomes.filter { it.budgetId in served }, changed))
     }
+
+    private fun BudgetRead.toServe() = BudgetToServe(reference, name, currency, budgetAccounts.map { BudgetAccountToStore(it.reference, it.name, it.balance) })
 
     /**
      * A1 step 2: notes, for the screens, the read of each Budget that failed with its time, and forgets it once a read of
@@ -237,10 +270,13 @@ class Comparison(
         return ComparisonReport.CredentialsRefused
     }
 
-    /** O-5 for the Budgets [read] now, and for every Budget read before when a Comparison was left pending (ADR-007 §3a). */
-    private suspend fun concludeWith(read: Set<Long>, pendingBefore: Boolean): List<StatusChange> {
+    /**
+     * O-5 for the Budgets [read] now, and for every Budget read before when a Comparison was left pending (ADR-007 §3a);
+     * [comparedAt] is given only by a Comparison that read every Budget the Budget App lists (UC-003 BR-019).
+     */
+    private suspend fun concludeWith(read: Set<Long>, pendingBefore: Boolean, comparedAt: Instant? = null): List<StatusChange> {
         val budgetIds = if (pendingBefore) read + connections.budgets().filter { it.lastReadAt != null }.map { it.id } else read
-        return conclude(budgetIds)
+        return conclude(budgetIds, comparedAt)
     }
 
     /**
@@ -260,24 +296,48 @@ class Comparison(
      * as it is (BR-016, ADR-007 §3a): the marker is still cleared, and the read of that Budget, which clears what it owes
      * in O-4 before this runs, gives it its statuses.
      */
-    private suspend fun conclude(budgetIds: Set<Long>): List<StatusChange> {
+    private suspend fun conclude(budgetIds: Set<Long>, comparedAt: Instant? = null): List<StatusChange> {
         val windows = ComparisonWindows.of(settings.current(), plugins.budgetApp.profile.matchingDateWindowDays, today())
         // The other writes of statuses from stored data, the Review Decisions and Transfer Decisions, are refused on such a Budget (UC-004 A12, UC-005 A11; `ReviewDecisions`, `TransferDecisions`, checked again in O-13's transaction), so this holds for every path.
         // UC-003 BR-016: Until the read of its read period, no conclusion from stored data changes the Transaction Statuses of a Budget that owes it; they stay as the latest Comparison that read it left them.
         val owing = connections.budgets().filter { copies.periodReadOwed(it.id) }
         val owingAccounts = owing.flatMap { it.budgetAccounts }.map { it.id }.toSet()
         var dropped = emptyList<DroppedTransferDecision>()
-        val changes = comparisons.applyComparison(budgetIds - owing.map { it.id }.toSet()) { data ->
+        var settled = emptyList<Pair<SentRecordSettled, Long>>()
+        // UC-003 BR-019: compared_at is filled in the same commit, only when this Comparison read every Budget the Budget App lists; a conclusion from stored data passes none (W4-07).
+        val changes = comparisons.applyComparison(budgetIds - owing.map { it.id }.toSet(), comparedAt) { data ->
             // A Transfer Leg judged with a Transfer of another Budget keeps its status while its own Budget owes the read.
             val keptAsTheyAre = data.bankTransactions.filter { transaction ->
                 data.bankAccounts.firstOrNull { it.id == transaction.bankAccountId }?.mapping?.budgetAccountId in owingAccounts
             }.map { it.id }.toSet()
+            val bankAccountOf = data.bankTransactions.associate { it.id to it.bankAccountId }
             ComparisonRules.conclude(data, windows)
                 .let { it.copy(statuses = it.statuses - keptAsTheyAre) }
-                .also { dropped = it.dropped }
+                .also { conclusions ->
+                    dropped = conclusions.dropped
+                    settled = conclusions.settled.mapNotNull { one -> bankAccountOf[one.record.storedBankTransaction]?.let { one to it } }
+                }
         }
         journalChanges(changes, dropped)
+        journalSettled(settled)
         return changes
+    }
+
+    // UC-003 BR-017: What the Budget App reported for each transaction Slussen sent is recorded in the Decision Journal (step 6).
+    /** Step 6: one Budget App Outcome entry for each Sent Record a read settled, naming its Bank Account and its Import Identifier, never a payee or memo. */
+    private suspend fun journalSettled(settled: List<Pair<SentRecordSettled, Long>>) {
+        if (settled.isEmpty()) return
+        val bankAccountNames = connections.bankAccounts().associate { it.id to it.name }
+        settled.forEach { (one, bankAccountId) ->
+            val name = bankAccountNames[bankAccountId] ?: return@forEach
+            val identifier = one.record.importIdentifier ?: return@forEach
+            journal.record(
+                JournalEventKind.BudgetAppOutcome,
+                "Sent Record settled by a read of the Budget App: outcome ${one.record.outcome.text} became ${one.outcome.text}, the Budget App holds it under its Import Identifier",
+                identifier,
+                name,
+            )
+        }
     }
 
     // UC-011 BR-001: Every change of the Transaction Status Slussen gave a Bank Transaction is recorded, naming its Bank Account and its Import Identifier.

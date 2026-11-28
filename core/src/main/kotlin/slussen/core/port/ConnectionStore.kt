@@ -176,6 +176,13 @@ interface ConnectionStore {
     suspend fun serveBudgets(listed: List<BudgetToServe>, chosen: Set<String>, readAt: Instant): ServeOutcome
 
     /**
+     * UC-003 BR-019 (S-B-83): stores each Budget of [listed] that Slussen holds no record of as one it does not serve,
+     * with its Budget Accounts and their balances read at [readAt], in one transaction; a Budget Slussen holds is left as
+     * it is. Returns how many were stored.
+     */
+    suspend fun keepListedBudgets(listed: List<BudgetToServe>, readAt: Instant): Int
+
+    /**
      * O-15 Add: the new `bank_account` with its name, Bank Account type, Bank (stored first when it is a new one) and
      * Start Date, and its `account_mapping`, in one transaction, deleting the `left_out_bank_account` of the Offered Bank
      * Account chosen for a File Format's balance (UC-013 BR-006); refused, storing nothing, when the Budget Account
@@ -244,13 +251,17 @@ data class SentThrough(val sent: Int, val rejected: Int) {
          * Account [budgetAccountId] its Account Mapping names, as a move or a removal states it. With null, every Budget
          * Account it sent to counts: what a new identification states, mapped or not, so that it is never stored
          * without the confirmation while something the Bank Account sent was written anywhere (the conservative reading
-         * of BR-007 the orchestrator chose after the review of build-out phase B5).
+         * of BR-007 the orchestrator chose after the review of build-out phase B5). [linked] are the Sent Records of
+         * Transfer Legs of other Bank Accounts sent as linked transfers whose Transfer names the Budget Account of this
+         * Bank Account's Account Mapping for the other side (S-B-71 as amended, W4-08).
          */
-        fun of(records: List<StoredSentRecord>, budgetAccountId: Long?): SentThrough {
+        fun of(records: List<StoredSentRecord>, budgetAccountId: Long?, linked: List<StoredSentRecord> = emptyList()): SentThrough {
             val byTransaction = records.groupBy { it.storedBankTransaction }
-            val sent = byTransaction.filterValues { sends ->
+            val sentOwn = byTransaction.filterValues { sends ->
                 sends.any { it.outcome != SentRecordOutcome.Rejected && (budgetAccountId == null || it.budgetAccountId == budgetAccountId) }
             }.keys
+            // UC-009 BR-003: A Transfer Leg that Slussen sent as a linked transfer through another Bank Account counts as a transaction sent through the Account Mapping whose Budget Account its Transfer names for the other side, with the outcome of its Sent Record when it is not Rejected, whether or not its Transfer Counterpart is recorded.
+            val sent = sentOwn + linked.filter { it.sentAsTransfer && it.outcome != SentRecordOutcome.Rejected }.map { it.storedBankTransaction }
             val rejected = byTransaction.filter { (transaction, sends) -> transaction !in sent && sends.any { it.outcome == SentRecordOutcome.Rejected } }
             return SentThrough(sent.size, rejected.size)
         }
