@@ -171,8 +171,8 @@ class UC002ImportTransactionFileWithTheRealFileFormatTest {
         val later = import(harbor, export(listOf(L3_AFTER_CAFE, CAFE, L1), "11/27/2026 9:15 am"))
 
         assertEquals(StableReferenceKind.Derived, identities().last().referenceKind)
-        assertEquals(listOf(TransactionStatus.New, TransactionStatus.New), later.takenIn.map { it.status })
-        assertEquals(5, identities().size)
+        assertEquals(listOf(TransactionStatus.New), later.takenIn.map { it.status })
+        assertEquals(4, identities().size)
     }
 
     private object SilentLog : SlussenLog {
