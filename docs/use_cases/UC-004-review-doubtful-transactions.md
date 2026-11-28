@@ -58,7 +58,7 @@
 **Flow:**
 
 1. Slussen shows the Bank Transaction with the reason it Needs Review and the choices Import Anyway and Defer. When it differs from a Bank Transaction of the same Bank Account that Slussen already sent only in its payee or memo, or only in its date by no more than the Budget App's Matching Date Window, Slussen says so and shows that one, since a Source that gives no Stable Reference may have delivered the same transaction again with a changed text or date.
-2. Use case continues at step 3, where the Operator chooses one of these two.
+2. Use case continues at step 3, where the Operator chooses one of these two, or Already Present where BR-001 offers it, which continues at step 4 with the Transfer Counterparts it could be in place of the Imports.
 
 ### A5: Re-upload a Deleted Transaction
 
@@ -131,6 +131,15 @@
 2. Slussen shows the reason and offers to read the Budget App again, which gives the Bank Transaction its Transaction Status (UC-003).
 3. Use case ends.
 
+### A13: Unknown Outcome That Cannot Be Retried
+
+**Trigger:** Operator selects a Bank Transaction with the status Outcome Unknown whose send cannot be retried, because the Budget of its Sent Record's Budget Account is not served or the Budget App no longer lists that Budget Account (UC-006 BR-007) (step 1)  
+**Flow:**
+
+1. Slussen shows the Bank Transaction with the Budget Account it was sent to, states that the Budget App never confirmed whether it arrived, that Slussen cannot send it there again, and that the Operator looks in the Budget App before deciding, and offers "It is in the Budget App" and "It is not".
+2. Operator chooses "It is in the Budget App": Slussen records the Sent Record as Already Present, so that the Bank Transaction is Already In Budget App and is never sent again; or "It is not": Slussen stores the Review Decision Re-upload, which sends it once under the next occurrence to the Budget Account of its current Account Mapping (BR-003, ADR-007 §4).
+3. Use case continues at step 7.
+
 ## Postconditions
 
 ### Success Postconditions
@@ -149,7 +158,7 @@
 
 ### BR-001: Choices per Transaction Status
 
-Possible Import By Other Path offers Already Present, Import Anyway and Defer. Decision No Longer Holds offers Already Present, Import Anyway, Defer and Re-upload. Needs Review and Transfer Counterpart Changed offer Import Anyway and Defer. Deleted In Budget App and Merged In Budget App offer Re-upload. Outcome Unknown, when it waits for a decision, offers Import Anyway and Defer (BR-008). An Unreadable Transaction offers Defer only (BR-007). Deferred offers clearing the decision, and changing it as far as the next sentence gives a choice. A Bank Transaction that already has a Review Decision offers the choices of the Transaction Status it has without that decision (BR-006) and clearing the decision; when that status offers no choice, it offers clearing only. Decision No Longer Holds keeps the choices stated for it above. A Transfer Leg of a Transfer that the Operator holds back offers no Re-upload (BR-009).
+Possible Import By Other Path offers Already Present, Import Anyway and Defer. Decision No Longer Holds offers Already Present, Import Anyway, Defer and Re-upload. Needs Review and Transfer Counterpart Changed offer Import Anyway and Defer; Needs Review because the Bank Transaction could be a side not settled of a Transfer (UC-005 BR-010) offers Already Present too, choosing among the Transfer Counterparts it could be, which names that one as its other side and settles it. Deleted In Budget App and Merged In Budget App offer Re-upload. Outcome Unknown, when it waits for a decision, offers Import Anyway and Defer (BR-008); when it cannot be retried, because the Budget of its Sent Record's Budget Account is not served or the Budget App no longer lists that Budget Account, it offers "It is in the Budget App" and "It is not" (A13). An Unreadable Transaction offers Defer only (BR-007). Deferred offers clearing the decision, and changing it as far as the next sentence gives a choice. A Bank Transaction that already has a Review Decision offers the choices of the Transaction Status it has without that decision (BR-006) and clearing the decision; when that status offers no choice, it offers clearing only. Decision No Longer Holds keeps the choices stated for it above. A Transfer Leg of a Transfer that the Operator holds back offers no Re-upload (BR-009).
 
 ### BR-002: Already Present Names the Transaction
 
@@ -157,7 +166,7 @@ An Already Present decision always names one specific Budget App Transaction. Wh
 
 ### BR-003: Re-upload Is Deliberate
 
-Re-upload is chosen per Bank Transaction and is off by default. A re-uploaded transaction is sent as a new transaction under a new Import Identifier derived from its own one and the number of earlier re-uploads (UC-003 BR-002), and only while it lies inside the Upload Window (UC-003 BR-011); once uploaded, it counts as Already In Budget App. A Re-upload decision covers only the send it caused: once that send has the outcome Written or Already Present, the decision is used up and counts as no Review Decision any more. When the Budget App later deletes or merges that transaction too, the Bank Transaction is Deleted In Budget App or Merged In Budget App again, Re-upload is off again, and only a new choice of the Operator sends it once more (UC-003 BR-001).
+Re-upload is chosen per Bank Transaction and is off by default. A re-uploaded transaction is sent as a new transaction under a new Import Identifier derived from its own one and the number of earlier re-uploads (UC-003 BR-002), and only while it lies inside the Upload Window (UC-003 BR-011); once uploaded, it counts as Already In Budget App. A Re-upload decision covers only the send it caused: once that send has the outcome Written or Already Present, or the Budget App is found to hold the Import Identifier of a Re-upload of the Bank Transaction (one made before a restore whose Sent Record the restored data lacks, UC-003 BR-001), the decision is used up and counts as no Review Decision any more, and the Bank Transaction is Already In Budget App. When the Budget App later deletes or merges that transaction too, the Bank Transaction is Deleted In Budget App or Merged In Budget App again, Re-upload is off again, and only a new choice of the Operator sends it once more (UC-003 BR-001).
 
 ### BR-004: Decisions Change Until Upload
 

@@ -621,7 +621,7 @@ A Budget App plug-in qualifies only when it provides all of these; there is no s
 | ID | Capability | Why |
 |---|---|---|
 | F-1 | Stores the Import Identifier sent with a created transaction and returns it on every read of that transaction | UC-003 BR-003, BR-017, FR-074 |
-| F-2 | Answers a write per item: `Created(reference)`, `AlreadyPresent(reference?)`, `Rejected(reason)` or `Unknown`; a refusal because the Import Identifier is already held is `AlreadyPresent`, never `Rejected` | UC-006 steps 8-9, A8, A9; BR-007 |
+| F-2 | Answers a write per item: `Created(reference)`, `AlreadyPresent(reference?)`, `Rejected(reason)`, `NotSent(reason)` for an item the plug-in certainly did not send in any request, or `Unknown`; a refusal because the Import Identifier is already held is `AlreadyPresent`, never `Rejected` | UC-006 steps 8-9, A8, A9; BR-007 |
 | F-3 | Reads all changes of a Budget since an opaque cursor, including deletions and merges, and returns the next cursor; reading again from the same cursor returns at least the same changes, so applying them twice changes nothing. Also reads one transaction by its reference (`readTransaction`), with the same fields | UC-003 BR-016; ADR-002 §3 O-4; ADR-007 §6 step 8 |
 | F-4 | Reports for each read transaction its entry kind, its link to the other side when it is one side of a linked transfer, and whether it is Cleared and approved (§4.2.3) | UC-003 BR-004, BR-005, BR-008; UC-005 BR-009, BR-010; UC-006 BR-010, BR-011 |
 | F-5 | Creates every transaction waiting for the Operator's approval | UC-006 BR-008, FR-044 |
@@ -702,8 +702,9 @@ data class BudgetAppTransactionRead(
   Decision Journal or a log in the default mode, nor stored. `Rejected` is answered only for an item the Budget App
   refused by itself; an item of a list the Budget App refused as a whole is never `Rejected` because of that list's
   answer, since the plug-in cannot know from it what was stored (§4.2.5 says how the YNAB part settles it), and an item
-  the plug-in cannot settle is `Unknown`. An item refused because its Budget Account is not in the Budget the call names
-  is `Unknown`, never `Rejected`, so that it never follows a moved Account Mapping into another Budget; the core plans
+  the plug-in cannot settle is `Unknown`. `NotSent(reason)` is answered only for an item that was in no request the plug-in sent, because a check the
+  plug-in makes before sending refused it (§4.2.5); the core then knows that the Budget App cannot hold it. An item the
+  Budget App refuses because its Budget Account is not in the Budget the call names is `Unknown`, never `Rejected`, so that it never follows a moved Account Mapping into another Budget; the core plans
   no such item (UC-006 BR-007), so the case cannot arise from a plan. `CredentialsRefused` and `StoppedByGate` are answered only when nothing of
   the call was written; once one item of the call was sent, a later refusal makes every item not answered yet
   `Unknown`. The plug-in never sends an item again after an answer that leaves it `Unknown`.
@@ -749,14 +750,15 @@ a YNAB plan, a Budget Account a YNAB `Account` (OpenAPI); amounts are YNAB's mil
   or `403`; it holds for the reads built before this section too.
 - **The Budget Accounts of the Budget (S-B-79).** Before it sends anything of a `create` call, the part sends one
   `GET /plans/{plan_id}/accounts`. An item whose Budget Account is missing from the answer or `deleted` is not sent and
-  is `Unknown`, never `Rejected`, so that the rule of §4.2.4 for a Budget Account that is not in the Budget named does
-  not rest on an answer of YNAB, which documents none for it; the other items are sent. When that read gets no usable
-  answer, every item of the call is `Unknown` and nothing is sent. A refusal of the token to that read is
+  is `NotSent` with that reason (W4-R1), never `Rejected`, so that the rule of §4.2.4 for a Budget Account that is not in the Budget named does
+  not rest on an answer of YNAB, which documents none for it; the other items are sent. When that read gets no usable answer, nothing is sent and every item of the call is `NotSent` with that
+  reason. A refusal of the token to that read is
   `CredentialsRefused` and a refusal by the gate `StoppedByGate`, with nothing written.
 - **The transfer payee.** YNAB links a transfer when the sent transaction's `payee_id` is the `transfer_payee_id` of
   the other Budget Account (OpenAPI, `payee_id`, `Account.transfer_payee_id`), read from the same answer. An item whose
-  other Budget Account is missing from the answer, `deleted`, `closed` or without a `transfer_payee_id` is `Rejected`
-  with that reason and not sent, as §4.2.2 says of a Budget App that cannot link it.
+  other Budget Account is missing from the answer, `deleted`, `closed` or without a `transfer_payee_id` is not sent and
+  is `NotSent` with that reason, never `Rejected`, so that a retry is never recorded as refused on a check that sent
+  nothing (§4.2.2's "cannot link" is a Budget App's own answer to a write).
 - **Creating a list.** The items of one Budget Account are sent in one `POST /plans/{plan_id}/transactions` with a
   `transactions` array, each with `account_id`, `date`, `amount`, `memo` (or null), `cleared` `cleared` or
   `uncleared` as the item says, `approved` false (YNAB's default too: "If not supplied, transaction will be
@@ -814,8 +816,8 @@ a YNAB plan, a Budget Account a YNAB `Account` (OpenAPI); amounts are YNAB's mil
   request beyond it with `429`. The gate counts nothing for the Budget App (§4.0); a `429` is `Unknown` for a write,
   `Unknown` for a clearing and a failed read (UC-003 A1) for a read, and nothing is retried. One Upload costs, for
   its Budget: the read before the plan (UC-006 step 2), the read of the check before writing (ADR-007 §6 step 4), for
-  each Budget Account one read of the Budget Accounts and one write and, after a refused list, one write per item, one
-  read and one write per Transfer Counterpart cleared, and the read of the Comparison after.
+  each Budget Account one read of the Budget Accounts and one write and, after a refused list, one write per item, for each Transfer Counterpart cleared in the same Upload two reads (the created leg and its counterpart,
+  ADR-007 §6 step 8) and one write, for each one cleared later one write, and the read of the Comparison after.
 
 #### 4.3 File Pre-processor (`slussen.pluginapi.fileformat`)
 
@@ -1408,3 +1410,4 @@ or the Budget App, or writes, runs through the coordinator in `:core` `operation
   named is `Unknown`), §4.2.5 (the writer on the paths the reads use; only a refusal of the token is refused
   credentials, the other `403` kinds with their reason; a single send's `import_id` checked; `404` to a single send
   `Unknown`).
+- Build-out, the second review R1 of the Upload protocol (2026-11-28): S-B-85: §4.2.1 F-2, §4.2.4 and §4.2.5 (`NotSent` for an item in no request: the writer's own checks, the read of the Budget Accounts failing, an unusable transfer payee); S-B-87: §4.2.5 (the read of the counterpart in the cost list).

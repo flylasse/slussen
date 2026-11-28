@@ -170,7 +170,10 @@ collision that still occurs is detected, as NFR-020 and UC-003 BR-002 require:
   Transaction plus one; a Bank Transaction that has no Sent Record yet (a Re-upload decided for Decision No Longer
   Holds, UC-004 A5) takes occurrence 1, the first of kind `U`, as the constraints of `SENT_RECORD` say. If the Import
   Identifier of that occurrence is already held in the Budget Account, by a Sent Record or by a Budget App Transaction
-  in Slussen's stored copy, that occurrence is skipped and the next one is tried. The occurrence that is used is stored
+  in Slussen's stored copy that is deleted or merged, that occurrence is skipped and the next one is tried. One that a
+  present Budget App Transaction of the stored copy holds is never skipped: it is evidence that the Re-upload was made
+  already (by data a restore lost), so nothing is sent, the Bank Transaction is Already In Budget App and the Re-upload
+  is used up (UC-004 BR-003, UC-003 BR-001). The occurrence that is used is stored
   with the Sent Record at confirmation and is never given to another send; skipped occurrences are never used later.
 - **Occurrence numbers.** `occurrence_number` of a transaction without a Stable Reference is allocated inside the same
   storage operation that stores it: the number of stored identical transactions of the Bank Account plus one, in the
@@ -319,3 +322,4 @@ field(the Bank's reference as the Data Provider delivers it, empty when it names
   Matching): Consequences renamed; the table `recovery_check` in §7 keeps its name (ADR-002 §2).
 - Build-out, phase W2-0 (2026-11-26): S-B-14: §5 (a Re-upload of a Bank Transaction that was never sent takes the
   first Re-upload occurrence, kind `U`, never the Bank Transaction's own Import Identifier).
+- Build-out, the second review R1 of the Upload protocol (2026-11-28): S-B-82: §5 (a Re-upload identifier a present Budget App Transaction holds is evidence, never skipped).

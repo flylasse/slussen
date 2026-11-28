@@ -72,7 +72,7 @@ One single-currency workspace in the Budget App that holds Budget Accounts and i
 
 #### Constraints
 
-- Only a Budget whose `served` is true is read, compared and shown; it stops being served only when no Bank Account is mapped into it.
+- Only a Budget whose `served` is true is compared and shown, and read except as UC-003 step 1 reads one that is not served (an unsettled or unconfirmed Sent Record, a First Upload Matching); it stops being served only when no Bank Account is mapped into it.
 
 ### BUDGET_ACCOUNT
 
@@ -542,7 +542,7 @@ The Operator's current choice for one doubtful Bank Transaction, which can be ch
 - The decision cannot be changed or cleared while the Bank Transaction has a Sent Record with `outcome` Written or Already Present and its `status` is Already In Budget App. A sent Bank Transaction whose `status` is Deleted In Budget App or Merged In Budget App can be decided again with Re-upload, and one whose `status` is Outcome Unknown can be decided while it waits for a decision (UC-004 BR-004).
 - That the decision of its `TRANSFER` cannot be changed does not lock the decision of a Transfer Leg by itself: it cannot be changed or cleared only while that Transfer Leg's own `status` is Already In Budget App through such a Sent Record, or Arrived As Transfer Counterpart. A Transfer Leg of a Transfer whose `decision` is Split that has no Sent Record is never locked (UC-004 BR-004).
 - While the `decision` of its `TRANSFER` is Held, a Transfer Leg cannot be decided Re-upload, and a decision Re-upload it already has gives it no `status` New (UC-004 BR-009, UC-005 BR-007).
-- A decision Re-upload covers only the send it caused: it applies until a Sent Record of the Bank Transaction for a Re-upload sent after `decided_at` has `outcome` Written or Already Present, and counts as no decision after that; when the Budget App deletes or merges that transaction too, the `status` is Deleted In Budget App or Merged In Budget App again, and only a new choice of the Operator, which sets `decided_at`, sends the Bank Transaction once more (UC-004 BR-003).
+- A decision Re-upload covers only the send it caused: it applies until a Sent Record of the Bank Transaction for a Re-upload sent after `decided_at` has `outcome` Written or Already Present, or a present Budget App Transaction holds the Import Identifier of the occurrence it would send (ADR-008 §5), and counts as no decision after that; when the Budget App deletes or merges that transaction too, the `status` is Deleted In Budget App or Merged In Budget App again, and only a new choice of the Operator, which sets `decided_at`, sends the Bank Transaction once more (UC-004 BR-003).
 - The decision is kept while a rule that stands before it in the order of the Comparison gives the Bank Transaction its `status` (Before Start Date, Too Old or In The Future), and applies again when that rule no longer does (UC-004 BR-006).
 
 ### TRANSFER
@@ -684,7 +684,7 @@ The check Slussen requires before any Upload after it started from data that may
 | id           | Unique identifier                                                                                    | Long      | 19               | Primary Key, Sequence |
 | cause        | What Slussen started from, which decides the reason Slussen shows for First Upload Matching (UC-008 BR-009) | String    | 30               | Not Null, Values: Last Good Copy, Restored Backup, New Installation |
 | opened_at    | Time Slussen started from that data and opened First Upload Matching                                 | DateTime  | -                | Not Null              |
-| compared_at  | Time a Comparison that read every Budget with a mapped Bank Account first completed after First Upload Matching opened, empty until then | DateTime  | -                | Optional              |
+| compared_at  | Time a Comparison that read every Budget the Budget App lists (UC-003 BR-019) first completed after First Upload Matching opened, empty until then | DateTime  | -                | Optional              |
 | confirmed_at | Time the Operator confirmed First Upload Matching, empty until then                                   | DateTime  | -                | Optional              |
 
 #### Constraints

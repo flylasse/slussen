@@ -188,13 +188,14 @@ Which send each Eligible Transaction becomes (this is what makes a retry possibl
 | Not Yet Known or Unknown, and the Budget App refuses a reused Import Identifier | a retry of that Sent Record (UC-006 BR-007) |
 | Not Yet Known or Unknown, the Budget App does not refuse a reused Import Identifier, and the Review Decision is Import Anyway | a retry of that Sent Record (UC-004 BR-008) |
 | Not Yet Known or Unknown otherwise | not eligible; the Bank Transaction waits for the Operator's Review Decision |
-| Written or Already Present, with a Re-upload decision | a new send with the next free occurrence and its Import Identifier (ADR-008 §5) |
+| Written or Already Present, with a Re-upload decision; or Not Yet Known or Unknown that cannot be retried, with the Operator's "it is not" of UC-004 A13 | a new send with the next free occurrence and its Import Identifier (ADR-008 §5), to the Budget Account of the current Account Mapping |
 | Written or Already Present otherwise | not eligible (UC-006 BR-006) |
 
 A retry of a Sent Record whose outcome is Not Yet Known or Unknown uses the Budget Account recorded in its Sent Record,
 also when the Operator has moved the Account Mapping since (UC-009 BR-003: a Sent Record whose outcome is unknown at
 the move keeps its Budget Account, and any later send of it goes there), because the Budget App may already hold it
-there and only that Budget Account refuses its reused Import Identifier. Such a retry is an item only of a plan of
+there and only that Budget Account refuses its reused Import Identifier; the Budget App's refusal of it leaves it
+Unknown, never Rejected (§6 step 7, UC-006 BR-020). Such a retry is an item only of a plan of
 that Budget Account's Budget, also when its Bank Account is now mapped into another Budget, into none, or the plan is
 of the whole Budget while its Bank Account lies elsewhere; every other plan holds no item for it, whichever row of the
 table applies, and the Bank Transaction stays Outcome Unknown (UC-006 BR-007). A plan of a Budget that is not served
@@ -284,8 +285,8 @@ Confirmation runs as one operation in this order; any failure before step 6 writ
    BR-018), and steps 2 to 4 are the only other checks before writing (BR-004).
 6. **Sent Record before send.** One storage operation (O-7, ADR-002 §4), for the transaction-send items only: inserts
    a Sent Record with outcome Not Yet Known for every new send; for every retry, updates the reused Sent Record
-   (outcome Not Yet Known, `upload_plan_id` of this plan, `sent_at`, date and amount sent, and the Budget Account of
-   the item, which differs from the stored one only for a retry of a Rejected send after a move, §4) only if its
+   (outcome Not Yet Known, `upload_plan_id` of this plan, `sent_at`, date and amount sent, how it is sent
+   (`sent_as_transfer`), and the Budget Account of the item, which differs from the stored one only for a retry of a Rejected send after a move, §4) only if its
    outcome is still the one captured at preparation; records the first send through each Account Mapping that a new
    send or a retry of a Rejected send goes through (`first_sent_at`, UC-009 BR-003); sets the plan to Confirmed; and sets
    the mode to Uploading. Clearing items get no Sent Record and change none (B-02). All or nothing. A failure is
@@ -294,7 +295,11 @@ Confirmation runs as one operation in this order; any failure before step 6 writ
    Budget Account (UC-006 BR-012), through the write permit of §7. Each reported result is stored per Budget Account
    (O-8): Created and Already Present become Written and Already Present with the Budget App reference; Rejected keeps
    the transaction available for a retry, which goes to its current Account Mapping (A9, BR-020); a timeout, a lost connection or a cancelled request becomes Unknown (A8,
-   NFR-016). When a call answers `CredentialsRefused` or `StoppedByGate`, every item of that call is recorded Unknown
+   NFR-016). An item answered `NotSent` was certainly not sent: the Sent Record of a new send is deleted, so that it is
+   eligible again as a first send, a retry's stays unsettled (Unknown), and the reason is shown with the outcome (O-8).
+   A retry of a send that was not settled that the Budget App refuses is recorded Unknown with the reason shown, never
+   Rejected, since its earlier request may have been stored (UC-006 BR-020). When a call answers `CredentialsRefused`
+   or `StoppedByGate`, every item of that call is recorded Unknown
    (never Rejected, which would let it follow a moved Account Mapping), a refusal of the credentials is recorded as
    UC-014 BR-005 says, and nothing more is sent in this Upload: the items of the Budget Accounts not sent yet are
    recorded Unknown too, step 8 sends nothing, and the Comparison of step 9 is UC-006 A12 when it cannot read. Each
@@ -302,7 +307,8 @@ Confirmation runs as one operation in this order; any failure before step 6 writ
 8. **Clear (UC-006 step 10, BR-009, BR-010, A11; B-01, B-02).** Only what the confirmed plan states is cleared:
    - For each `LinkedTransfer` item whose `clear_counterpart` is true and whose result in step 7 was Created, the
      counterpart is resolved by one defined read: `BudgetAppReader.readTransaction(budgetReference, legReference)`
-     (ADR-001 §4.2.1 F-3) returns the created leg with its `transferLink`. The counterpart is cleared only when that
+     (ADR-001 §4.2.1 F-3) returns the created leg with its `transferLink`, and a second `readTransaction` of the transaction it names gives
+     that one's Budget Account and amount. The counterpart is cleared only when that
      link names a transaction in the item's other Budget Account whose amount is the opposite of the leg's; then
      `markCleared` is sent through the write permit.
    - For each `ClearCounterpart` item, `markCleared` is sent for the Transfer Counterpart it names.
@@ -486,3 +492,4 @@ is listed in ADR-005 §7.
   stored data after the decision's conclusions), §8 (the mode handled before a pending Comparison).
 - Build-out, the review of phase W4-0 (2026-11-28): §4 (a send that is not settled is retried only by a plan of its
   Budget Account's Budget, UC-006 BR-007), §6 step 4 (what is stored with and without a change, in two sentences).
+- Build-out, the second review R1 of the Upload protocol (2026-11-28): S-B-81: §6 step 6; S-B-85, S-B-86: §4 (the retry table, a refusal of a retry Unknown), §6 step 7 (`NotSent`); S-B-87: §6 step 8 (the counterpart read).
