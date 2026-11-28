@@ -248,13 +248,22 @@ class UC004ReviewDecisionsWithSentRecordsTest {
         val outcome = slice.review.decideUnknownOutcome(bought, inTheBudgetApp = true)
 
         assertTrue(outcome is ReviewOutcome.Stored, "$outcome")
-        assertEquals(SentRecordOutcome.AlreadyPresent, slice.copyStore.sentRecords.single { it.id == record.id }.outcome)
-        assertNotEquals(TransactionStatus.New, status(bought))
+        assertEquals(SentRecordOutcome.OperatorConfirmed, slice.copyStore.sentRecords.single { it.id == record.id }.outcome)
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, status(bought))
         assertEquals(0, eligible(transaction(bought).bankAccountId))
         val entry = slice.journalRecorder.entries.drop(journaled).single { it.eventKind == JournalEventKind.OperatorDecision }
         assertTrue(entry.details.contains("It is in the Budget App"), entry.details)
+        // Review C3 item 2 (S-B-88): the Operator's word counts by its Sent Record whatever a later read shows; nothing that would write it is offered.
+        // A First Upload Matching makes the next Comparison read Household, which holds nothing of the send.
+        slice.firstUploadMatchingStore.open(slussen.core.port.FirstUploadMatchingCause.LastGoodCopy, slice.clock.instant())
+        slice.clock.advance(Duration.ofMinutes(5))
+        val reads = slice.budgetApp.reader.changeReads.count { it.budgetReference == "budget-household" }
         compare()
-        assertNotEquals(TransactionStatus.New, status(bought))
+        assertEquals(reads + 1, slice.budgetApp.reader.changeReads.count { it.budgetReference == "budget-household" })
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, status(bought))
+        val shown = sheet(bought)
+        assertTrue(shown.locked)
+        assertTrue(shown.choices.isEmpty())
     }
 
     @Test
@@ -297,6 +306,58 @@ class UC004ReviewDecisionsWithSentRecordsTest {
         val shown = sheet(bought)
         assertTrue(shown.cannotBeRetried)
         assertEquals("Checking", shown.sentToBudgetAccountName)
+    }
+
+    @Test
+    @UseCase(id = "UC-004", scenario = "A10: Unknown Outcome Waits for a Decision", businessRules = ["BR-001", "BR-008"])
+    @DisplayName("BR-001 (review C3 items 7, 10): deciding takes the same knowledge of Budget Accounts not listed as the sheet: with a Budget App that does not refuse a reused Import Identifier, Import Anyway on an unknown send to a Budget Account no longer listed is not offered and stores nothing")
+    fun decidingKnowsTheBudgetAccountsNotListed() = runTest {
+        ready()
+        val checking = bankAccount("Kestrel Checking", "Checking")
+        val bought = stored(checking, "TX-1", oct12, amount(-20))
+        sent(bought, "Checking", SentRecordOutcome.Unknown)
+        slice.budgetApp.reader.readBudgetsAnswer = ReadResult.Answered(
+            ExampleData.budgetsRead().map { budget ->
+                if (budget.reference == "budget-household") budget.copy(budgetAccounts = budget.budgetAccounts.filterNot { it.reference == "ba-checking" }) else budget
+            },
+        )
+        compare()
+        val knowing = ReviewDecisions(
+            slice.connectionStore, slice.copyStore, slice.copyStore, slice.coordinator, slice.settings, slice.journal, slice.clock,
+            ExampleData.MATCHING_DATE_WINDOW_DAYS, budgetAppRefusesReusedImportIdentifier = false, notListed = { slice.comparisonNotices.budgetAccountsNotListed() },
+        )
+        assertTrue(sheet(bought, knowing).choices.isEmpty())
+
+        assertTrue(knowing.decide(bought, ReviewChoice.ImportAnyway) is ReviewOutcome.NotOffered)
+        assertTrue(slice.copyStore.reviewDecisions.isEmpty())
+    }
+
+    @Test
+    @UseCase(id = "UC-004", scenario = "A13: Unknown Outcome That Cannot Be Retried", businessRules = ["BR-001"])
+    @DisplayName("A13, UC-005 BR-009 (S-B-88, review C3 item 5): a linked send the Operator set aside with \"It is not\" counts for no Transfer Counterpart: its other side, Arrived As Transfer Counterpart before, is Transfer Counterpart Changed and can be decided")
+    fun aLinkedSendSetAsideCountsForNoCounterpart() = runTest {
+        ready()
+        val checking = bankAccount("Kestrel Checking", "Checking", transferPartner = "Reserve Savings")
+        val reserve = bankAccount("Kestrel Reserve", "Reserve Savings")
+        val leg = stored(checking, "TX-1", oct12, amount(-500), payee = "ONLINE TRANSFER TO RESERVE")
+        compare()
+        sent(leg, "Checking", SentRecordOutcome.Unknown, asTransfer = true, sentAt = slice.clock.instant())
+        val arrived = stored(reserve, "TX-2", oct13, amount(500))
+        slice.clock.advance(Duration.ofMinutes(1))
+        compare()
+        assertEquals(TransactionStatus.ArrivedAsTransferCounterpart, status(arrived))
+        slice.budgetApp.reader.readBudgetsAnswer = ReadResult.Answered(
+            ExampleData.budgetsRead().map { budget ->
+                if (budget.reference == "budget-household") budget.copy(budgetAccounts = budget.budgetAccounts.filterNot { it.reference == "ba-checking" }) else budget
+            },
+        )
+        compare()
+        assertTrue(sheet(leg).cannotBeRetried)
+
+        assertEquals(ReviewOutcome.Stored(ReviewChoice.ReUpload, TransactionStatus.New), slice.review.decideUnknownOutcome(leg, inTheBudgetApp = false))
+
+        assertEquals(TransactionStatus.TransferCounterpartChanged, status(arrived))
+        assertEquals(listOf(ReviewChoice.ImportAnyway, ReviewChoice.Defer), sheet(arrived).choices)
     }
 
     @Test

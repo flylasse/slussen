@@ -167,6 +167,8 @@ object ReviewDecisionTexts {
         NoLongerHolds.NoLongerThere -> "The chosen Budget App Transaction is no longer in $budgetAppName: it was deleted, merged into another one or is not read any more."
         NoLongerHolds.InAnotherBudgetAccount -> "The chosen Budget App Transaction is in another Budget Account now than when you chose it."
         NoLongerHolds.AnotherAmount -> "The chosen Budget App Transaction has another amount now than when you chose it."
+        NoLongerHolds.ReasonSinceTheDecision ->
+            "This decision was made before Slussen started from data that may lack what it recorded, and $budgetAppName now holds something that may be this transaction. Decide again."
     }
 
     private fun undecidable(reason: Undecidable, budgetAppName: String): String = when (reason) {

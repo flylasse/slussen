@@ -155,20 +155,25 @@ class Comparison(
             is ReadResult.StoppedByGate -> return noted(ComparisonReport.Compared(stored.filter { it.served && it.id in mapped + namedBySends }.map { notRead(it, null) }, statusesChanged = 0))
         }
         // UC-008 BR-006: A Budget Account the Budget App's latest list of its Budget no longer holds is noted for this process (G-45), for UC-004 A13.
+        val listedReferences = listed.map { it.reference }.toSet()
         stored.forEach { budget ->
-            val listedAccounts = listed.firstOrNull { it.reference == budget.budgetAppReference }?.budgetAccounts?.map { it.reference }?.toSet() ?: return@forEach
+            val listedBudget = listed.firstOrNull { it.reference == budget.budgetAppReference }
+            // UC-008 BR-006: A Budget the Budget App no longer lists counts with every Budget Account of it as not listed (S-B-88).
+            notices.noteBudgetListed(budget.id, listedBudget != null)
+            val listedAccounts = listedBudget?.budgetAccounts?.map { it.reference }?.toSet().orEmpty()
             val (present, missing) = budget.budgetAccounts.partition { it.budgetAppReference in listedAccounts }
             notices.noteListed(present.map { it.id }.toSet(), missing.map { it.id }.toSet())
         }
-        // UC-003 BR-019: While a First Upload Matching is open, every Budget the Budget App lists is read; one Slussen holds no record of is stored as one it does not serve.
-        val budgets = if (firstUploadMatchingOpen) {
+        // UC-003 BR-019: While a First Upload Matching is open, every Budget the Budget App lists is read; one Slussen holds no record of is stored as one it does not serve, and so is every Budget Account a listed Budget lists that Slussen holds no record of (S-B-88).
+        val named = if (firstUploadMatchingOpen) {
             connections.keepListedBudgets(listed.map { it.toServe() }, clock.instant())
-            val listedReferences = listed.map { it.reference }.toSet()
             connections.budgets().filter { it.id in mapped || it.id in namedBySends || it.budgetAppReference in listedReferences }
         } else {
             stored.filter { it.id in mapped || it.id in namedBySends }
         }
-        val outcomes = mutableListOf<BudgetReadOutcome>()
+        // UC-003 BR-017: A Budget the Budget App no longer lists is not read until it lists it again; its statuses are kept (A1).
+        val (budgets, notListed) = named.partition { it.budgetAppReference in listedReferences }
+        val outcomes: MutableList<BudgetReadOutcome> = notListed.map { notRead(it, null) }.toMutableList()
         for (budget in budgets) {
             val outcome = readOne(budget, listed, context)
             if (outcome == null) return refused(outcomes.filterIsInstance<BudgetReadOutcome.Read>().map { it.budgetId }.toSet(), pendingBefore)
@@ -180,7 +185,7 @@ class Comparison(
         val comparedAt = if (everyListedRead) clock.instant() else null
         val changed = if (read.isEmpty() && !pendingBefore) 0 else concludeWith(read, pendingBefore, comparedAt).size
         // The screens show the Budgets Slussen serves; one read only for a send or for First Upload Matching is not among them.
-        val served = budgets.filter { it.served }.map { it.id }.toSet()
+        val served = named.filter { it.served }.map { it.id }.toSet()
         return noted(ComparisonReport.Compared(outcomes.filter { it.budgetId in served }, changed))
     }
 

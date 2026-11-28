@@ -80,6 +80,8 @@ data class OwnStatus(
     val withoutReUpload: TransactionStatus? = null,
     val laterThanASide: Boolean = false,
     val decided: TransactionStatus? = null,
+    /** UC-003 A4 (S-B-88): its Import Anyway came with data older than the latest First Upload Matching, and holds only while no reason that says "never New" applies. */
+    val restoredImportAnyway: Boolean = false,
 )
 
 /**
@@ -120,26 +122,14 @@ object ComparisonRules {
      */
     fun conclude(data: ComparisonData, windows: ComparisonWindows): ComparisonConclusions {
         val ground = SentGround(data)
-        val statuses = mutableMapOf<Long, TransactionStatus>()
-        val transfers = mutableListOf<DetectedTransfer>()
-        val kept = mutableListOf<KeptTransfer>()
-        val dropped = mutableListOf<DroppedTransferDecision>()
-        data.budgets.forEach { budget ->
-            val concluded = concludeFor(budget, data, ground, windows) ?: return@forEach
-            statuses += concluded.statuses
-            transfers += concluded.detected.transfers
-            kept += concluded.kept.kept
-            dropped += concluded.kept.dropped
-        }
-        // A Transfer whose Transfer Leg lies in another Budget now is judged in both Budgets, with the same answer: it counts once.
-        val keptOnce = kept.distinctBy { it.transfer.id }
+        val all = concludeAll(data, ground, windows)
         return ComparisonConclusions(
-            statuses = statuses,
-            transfers = TransferDetection.toStore(transfers, data.transfers, keptOnce),
-            joins = keptOnce.mapNotNull { keeps -> keeps.joined?.let { TransferJoin(keeps.transfer.id, it.id) } },
-            dropped = dropped.distinctBy { it.transfer.id },
+            statuses = all.statuses,
+            transfers = TransferDetection.toStore(all.detected.values.flatMap { it.transfers }, data.transfers, all.kept.kept),
+            joins = all.kept.joins,
+            dropped = all.kept.dropped,
             settled = ground.settled,
-            counterparts = TransferCounterparts.toStore(ground, keptOnce),
+            counterparts = TransferCounterparts.toStore(ground, all.kept.kept),
         )
     }
 
@@ -148,39 +138,106 @@ object ComparisonRules {
      * with why each Guessed Transfer is guessed, by the same rules on the same stored data, for the screens that show
      * them (UC-005 step 1); nothing is stored. Empty when the Budget has not been read yet.
      */
-    fun transfersOf(budgetId: Long, data: ComparisonData, windows: ComparisonWindows): TransfersDetected {
-        val budget = data.budgets.firstOrNull { it.id == budgetId } ?: return TransfersDetected()
-        return concludeFor(budget, data, SentGround(data), windows)?.detected ?: TransfersDetected()
-    }
+    fun transfersOf(budgetId: Long, data: ComparisonData, windows: ComparisonWindows): TransfersDetected =
+        concludeAll(data, SentGround(data), windows).detected[budgetId] ?: TransfersDetected()
 
     /**
      * UC-005 BR-010, UC-004 BR-001: for each Bank Transaction of [data] that is Needs Review because it could be a side not
      * settled of a Transfer, the Transfer Counterparts the stored copy holds that it could be, by its id; empty when the
      * side's counterpart is not in the copy yet. The same rules as [conclude], on the same stored data.
      */
-    fun unsettledSidesOf(data: ComparisonData, windows: ComparisonWindows): Map<Long, List<StoredBudgetAppTransaction>> {
-        val ground = SentGround(data)
-        return data.budgets.mapNotNull { concludeFor(it, data, ground, windows)?.lateSides }.fold(emptyMap()) { all, one -> all + one }
-    }
+    fun unsettledSidesOf(data: ComparisonData, windows: ComparisonWindows): Map<Long, List<StoredBudgetAppTransaction>> =
+        concludeAll(data, SentGround(data), windows).lateSides
 
-    /** What the rules conclude for one Budget: the statuses, the Transfers detected, the stored Transfers kept or dropped, and the late sides of BR-010. */
+    /** The Bank Transactions one Budget compares, as Transfer candidates, with what the late side of BR-010 needs of them. */
+    private class Compared(
+        val budget: StoredBudget,
+        val accountIds: Set<Long>,
+        val bankAccounts: List<StoredBankAccount>,
+        val candidates: Map<Long, TransferCandidate>,
+        val laterThanASide: Set<Long>,
+        val restoredImportAnyway: Set<Long>,
+    )
+
+    /** What the rules conclude: the statuses, the Transfers detected in each Budget, the stored Transfers kept or dropped, and the late sides of BR-010. */
     private class Concluded(
         val statuses: Map<Long, TransactionStatus>,
-        val detected: TransfersDetected,
+        val detected: Map<Long, TransfersDetected>,
         val kept: TransfersKept,
         val lateSides: Map<Long, List<StoredBudgetAppTransaction>>,
     )
 
-    /** The statuses of [budget]'s compared Bank Transactions and the Transfers among them; null before its first read. */
-    private fun concludeFor(budget: StoredBudget, data: ComparisonData, ground: SentGround, windows: ComparisonWindows): Concluded? {
-        val lastReadAt = budget.lastReadAt ?: return null
+    /**
+     * The conclusions for every Budget of [data] that was read: each Bank Transaction's own status in its Budget, then each
+     * stored Transfer judged once over all of them, so that the judgment depends neither on the order of the Budgets nor
+     * on which Budget a Transfer Leg is compared in (review of phase C3, item 8), then the Transfers detected in each Budget.
+     */
+    private fun concludeAll(data: ComparisonData, ground: SentGround, windows: ComparisonWindows): Concluded {
         val decisions = data.reviewDecisions.associateBy { it.storedBankTransaction }
+        val parts = data.budgets.mapNotNull { comparedIn(it, data, ground, windows, decisions) }
         val statuses = mutableMapOf<Long, TransactionStatus>()
+        parts.forEach { part -> part.candidates.values.forEach { statuses[it.transaction.id] = it.own } }
+        val candidates = parts.flatMap { it.candidates.entries }.associate { it.key to it.value }
+        // UC-005 BR-015: A Transfer that has a Transfer Decision keeps its decision, its Transfer Legs and its two Budget Accounts whenever Slussen detects Transfers again.
+        val kept = TransferRules.keep(
+            transfers = keptAsStored(data, ground, candidates.keys, parts.flatMap { it.accountIds }.toSet()),
+            allTransactions = data.bankTransactions,
+            bankAccounts = data.bankAccounts,
+            sentRecords = ground.records,
+            compared = candidates,
+            sides = parts.map { TransferDetection.sidesOf(it.budget, it.bankAccounts) }.fold(emptyMap()) { all, one -> all + one },
+            pairingDays = windows.transferPairingDays,
+            counterpartOf = { transfer, legs -> TransferCounterparts.standingOf(ground, transfer, legs) },
+        )
+        val legsOfKept = kept.legIds
+        val detected = mutableMapOf<Long, TransfersDetected>()
+        val lateSides = mutableMapOf<Long, List<StoredBudgetAppTransaction>>()
+        parts.forEach { part ->
+            val free = part.candidates.values.filterNot { it.transaction.id in legsOfKept }
+            // UC-005 BR-005: A Bank Transaction that was uploaded as an ordinary transaction is no Transfer Leg and never the other side of a Transfer.
+            val (uploadedAsOrdinary, fresh) = free.partition { TransferRules.uploadedAsOrdinary(it.transaction.id, ground.records) }
+            // UC-005 BR-001: Slussen always detects Transfers; no setting switches detection off.
+            val found = TransferDetection.detect(
+                part.budget, part.bankAccounts, fresh, data.transferDescriptions,
+                windows.transferPairingDays, windows.lonelyTransferGraceDays, windows.today, uploadedAsOrdinary,
+            )
+            detected[part.budget.id] = found
+            // UC-003 BR-001: The first rule that applies gives the Transaction Status: a Transfer Leg follows its Transfer before a match for a Typed Entry, and keeps the status an earlier rule gave it.
+            statuses += found.statuses
+            val sides = TransferCounterparts.unsettledSides(ground, kept, found, part.accountIds, decisions, data.bankTransactions)
+            part.candidates.values.filter { it.transaction.id in part.laterThanASide || it.transaction.id in part.restoredImportAnyway }.forEach { candidate ->
+                val matching = sides.filter { it.budgetAccountId == candidate.bankAccount.mapping?.budgetAccountId && it.amount == candidate.transaction.amount.thousandths }
+                if (matching.isEmpty() || candidate.transaction.id in legsOfKept) return@forEach
+                // UC-003 BR-009: An Import Anyway that came with older data no longer holds once the Bank Transaction could be a side not settled of a Transfer (A4, S-B-88).
+                if (candidate.transaction.id in part.restoredImportAnyway) {
+                    statuses[candidate.transaction.id] = TransactionStatus.DecisionNoLongerHolds
+                    return@forEach
+                }
+                // UC-003 BR-001: One that could be a side not settled of a Transfer Slussen sent as a linked transfer, or of a Budget App Transaction entered as a Transfer Counterpart, and is no Transfer Leg of that Transfer, is Needs Review, whether or not a Transfer Counterpart or a Sent Record is recorded (UC-005 BR-010).
+                statuses[candidate.transaction.id] = TransactionStatus.NeedsReview
+                lateSides[candidate.transaction.id] = matching.mapNotNull { it.counterpart }.distinctBy { it.id }
+            }
+        }
+        // UC-005 BR-010: A Transfer Leg of a Transfer that has a Transfer Decision gets its status from that decision; after Split it keeps its status as an ordinary Bank Transaction, and Slussen forms no other Transfer from it.
+        statuses += kept.statuses.filterKeys { it in candidates }
+        return Concluded(statuses, detected, kept, lateSides)
+    }
+
+    /** The Bank Transactions [budget] compares, with their own statuses; null before its first read. */
+    private fun comparedIn(
+        budget: StoredBudget,
+        data: ComparisonData,
+        ground: SentGround,
+        windows: ComparisonWindows,
+        decisions: Map<Long, StoredReviewDecision>,
+    ): Compared? {
+        val lastReadAt = budget.lastReadAt ?: return null
         val accountIds = budget.budgetAccounts.map { it.id }.toSet()
         // UC-003 BR-014: The Bank Transactions of a Retired Account are not compared.
         val bankAccounts = data.bankAccounts.filter { !it.retired && it.mapping?.budgetAccountId in accountIds }
         val compared = linkedMapOf<Long, TransferCandidate>()
         val laterThanASide = mutableSetOf<Long>()
+        val restored = mutableSetOf<Long>()
         val byBankAccount = data.bankAccounts.associateBy { it.id }
         data.bankTransactions
             // UC-003 BR-021: A Bank Transaction with a Sent Record is compared in the Budget of its Sent Record's Budget Account when the Budget it is mapped into has not been read, or it is mapped into none.
@@ -191,49 +248,15 @@ object ComparisonRules {
                 val bankAccount = byBankAccount.getValue(transaction.bankAccountId)
                 val mappedInto = ground.budgetOf(bankAccount.mapping?.budgetAccountId) ?: budget
                 val own = ownStatusOf(transaction, bankAccount, mappedInto, windows, decisions[transaction.id], ground)
-                statuses[transaction.id] = own.status
                 if (own.laterThanASide) laterThanASide += transaction.id
+                if (own.restoredImportAnyway) restored += transaction.id
                 // UC-005 BR-002: Whether two Bank Transactions form a Transfer does not depend on the Upload Window or on any other rule that gives a Bank Transaction its Transaction Status.
                 compared[transaction.id] = TransferCandidate(
                     transaction, bankAccount, earlier = own.status.takeIf { own.beforeTransferLeg }, givesOtherLegs = own.givesOtherLegs,
-                    withoutReUpload = own.withoutReUpload, decided = own.decided,
+                    withoutReUpload = own.withoutReUpload, decided = own.decided, own = own.status,
                 )
             }
-        // UC-005 BR-015: A Transfer that has a Transfer Decision keeps its decision, its Transfer Legs and its two Budget Accounts whenever Slussen detects Transfers again.
-        val kept = TransferRules.keep(
-            transfers = keptAsStored(data, ground, compared.keys, accountIds),
-            allTransactions = data.bankTransactions,
-            bankAccounts = data.bankAccounts,
-            sentRecords = ground.records,
-            compared = compared,
-            sides = TransferDetection.sidesOf(budget, bankAccounts),
-            pairingDays = windows.transferPairingDays,
-            counterpartOf = { transfer, legs -> TransferCounterparts.standingOf(ground, transfer, legs) },
-        )
-        val legsOfKept = kept.legIds
-        val free = compared.values.filterNot { it.transaction.id in legsOfKept }
-        // UC-005 BR-005: A Bank Transaction that was uploaded as an ordinary transaction is no Transfer Leg and never the other side of a Transfer.
-        val (uploadedAsOrdinary, candidates) = free.partition { TransferRules.uploadedAsOrdinary(it.transaction.id, ground.records) }
-        // UC-005 BR-001: Slussen always detects Transfers; no setting switches detection off.
-        val detected = TransferDetection.detect(
-            budget, bankAccounts, candidates, data.transferDescriptions,
-            windows.transferPairingDays, windows.lonelyTransferGraceDays, windows.today, uploadedAsOrdinary,
-        )
-        // UC-003 BR-001: The first rule that applies gives the Transaction Status: a Transfer Leg follows its Transfer before a match for a Typed Entry, and keeps the status an earlier rule gave it.
-        statuses += detected.statuses
-        // UC-005 BR-010: A Transfer Leg of a Transfer that has a Transfer Decision gets its status from that decision; after Split it keeps its status as an ordinary Bank Transaction, and Slussen forms no other Transfer from it.
-        statuses += kept.statuses
-        val lateSides = mutableMapOf<Long, List<StoredBudgetAppTransaction>>()
-        val sides = TransferCounterparts.unsettledSides(ground, kept, detected, accountIds, decisions, data.bankTransactions)
-        compared.values.filter { it.transaction.id in laterThanASide }.forEach { candidate ->
-            val matching = sides.filter { it.budgetAccountId == candidate.bankAccount.mapping?.budgetAccountId && it.amount == candidate.transaction.amount.thousandths }
-            // UC-003 BR-001: One that could be a side not settled of a Transfer Slussen sent as a linked transfer, or of a Budget App Transaction entered as a Transfer Counterpart, and is no Transfer Leg of that Transfer, is Needs Review, whether or not a Transfer Counterpart or a Sent Record is recorded (UC-005 BR-010).
-            if (matching.isNotEmpty() && candidate.transaction.id !in legsOfKept) {
-                statuses[candidate.transaction.id] = TransactionStatus.NeedsReview
-                lateSides[candidate.transaction.id] = matching.mapNotNull { it.counterpart }.distinctBy { it.id }
-            }
-        }
-        return Concluded(statuses, detected, kept, lateSides)
+        return Compared(budget, accountIds, bankAccounts, compared, laterThanASide, restored)
     }
 
     /**
@@ -241,9 +264,13 @@ object ComparisonRules {
      * ([TransferRules.keep]): each with a Transfer Decision or an uploaded Transfer Leg, of which a Bank Transaction among
      * [compared] is a Transfer Leg or whose inflow side is one of the Budget's [accountIds].
      */
-    private fun keptAsStored(data: ComparisonData, ground: SentGround, compared: Set<Long>, accountIds: Set<Long>): List<StoredTransfer> = data.transfers.filter { transfer ->
-        val legs = data.bankTransactions.filter { it.transferId == transfer.id }
-        (transfer.decision != TransferDecision.Proposed || TransferRules.locked(transfer, legs, ground.records)) &&
+    private fun keptAsStored(data: ComparisonData, ground: SentGround, compared: Set<Long>, accountIds: Set<Long>): List<StoredTransfer> {
+        val legsOf = data.bankTransactions.filter { it.transferId != null }.groupBy { it.transferId }
+        return data.transfers.filter { transfer -> keptAsStored(transfer, legsOf[transfer.id].orEmpty(), ground, compared, accountIds) }
+    }
+
+    private fun keptAsStored(transfer: StoredTransfer, legs: List<StoredBankTransaction>, ground: SentGround, compared: Set<Long>, accountIds: Set<Long>): Boolean {
+        return (transfer.decision != TransferDecision.Proposed || TransferRules.locked(transfer, legs, ground.records)) &&
             (transfer.inflowBudgetAccountId in accountIds || legs.any { it.id in compared })
     }
 
@@ -285,6 +312,8 @@ object ComparisonRules {
         if (inOwn.any { it.state == BudgetAppTransactionState.Present }) return before(TransactionStatus.AlreadyInBudgetApp)
         // UC-003 BR-004: Until a read of its Budget made after the send, a Written or Already Present send counts by its Sent Record: Already In Budget App.
         if (records.any { it.outcome in SENT && !ground.readAfter(it) }) return before(TransactionStatus.AlreadyInBudgetApp)
+        // UC-004 BR-001: A send the Operator said is in the Budget App (A13) counts by its Sent Record whatever a read shows: Already In Budget App, never sent again.
+        if (records.any { it.outcome == SentRecordOutcome.OperatorConfirmed }) return before(TransactionStatus.AlreadyInBudgetApp)
         val reUploads = ground.reUploadApplies(transaction, storedDecision)
         // UC-004 BR-003: A Re-upload decision covers only the send it caused; once used up it counts as no Review Decision any more.
         val decision = storedDecision?.takeUnless { it.choice == ReviewChoice.ReUpload && !reUploads }
@@ -311,6 +340,12 @@ object ComparisonRules {
         if (transaction.bookedDate.isAfter(windows.today)) return before(TransactionStatus.InTheFuture)
         if (transaction.bookedDate.isBefore(uploadWindowStart(bankAccount, windows))) return before(TransactionStatus.TooOld)
         val copy = ground.copy
+        val held = ground.copyOf(bankAccount.mapping?.budgetAccountId)
+        val resembling = resembling(transaction, held, windows)
+        val ofBankAccount = ground.transactionsOf(bankAccount.id)
+        // UC-003 BR-008: Slussen's own Imports in a supported form whose Import Identifier no Bank Transaction of a Bank Account mapped to its Budget Account and no Sent Record holds (S-B-67).
+        fun resemblesAnUnknownOwnImport() = bankAccount.currency == budget.currency &&
+            resembling.any { it.enteredBy == EnteredBy.Slussen && it.importIdentifier?.let { id -> ground.known(id, ofBankAccount) } != true }
         when (decision?.choice) {
             // UC-003 BR-009: A Review Decision Already Present holds only while the chosen Budget App Transaction exists, is in the Budget Account recorded with the decision and has the amount recorded with it; otherwise the Bank Transaction is Decision No Longer Holds.
             ReviewChoice.AlreadyPresent -> return if (alreadyPresentHolds(decision, copy)) {
@@ -320,8 +355,13 @@ object ComparisonRules {
             }
             // UC-003 BR-010: A Bank Transaction with the Review Decision Defer stays Deferred, also when the resembling Import disappears.
             ReviewChoice.Defer -> return OwnStatus(TransactionStatus.Deferred, beforeTransferLeg = true, givesOtherLegs = TransactionStatus.Deferred)
-            // UC-004 BR-006: Import Anyway gives the status New, except that on a Transfer Leg it lets the Transfer Leg rejoin its Transfer.
-            ReviewChoice.ImportAnyway -> return OwnStatus(TransactionStatus.New, beforeTransferLeg = false, decided = TransactionStatus.New)
+            ReviewChoice.ImportAnyway -> {
+                val restored = ground.restored(decision)
+                // UC-003 BR-009: An Import Anyway that came with older data no longer holds when a reason that says "never New" applies that it was not taken on: held only in another Budget Account (BR-003), or resembling Slussen's own Import that nothing holds (BR-008); the late side of a Transfer is judged with the Transfers (A4, S-B-88).
+                if (restored && (underIt.isNotEmpty() || resemblesAnUnknownOwnImport())) return before(TransactionStatus.DecisionNoLongerHolds)
+                // UC-004 BR-006: Import Anyway gives the status New, except that on a Transfer Leg it lets the Transfer Leg rejoin its Transfer.
+                return OwnStatus(TransactionStatus.New, beforeTransferLeg = false, decided = TransactionStatus.New, restoredImportAnyway = restored)
+            }
             // UC-004 BR-009: A Transfer Leg that Slussen sent and that was deleted or merged in the Budget App is re-uploaded as a new transaction of its own, not as a linked transfer, and so is one whose unknown send cannot be retried (A13); a Re-upload of one never sent lets it rejoin its Transfer as Import Anyway does.
             ReviewChoice.ReUpload -> return OwnStatus(
                 TransactionStatus.New, beforeTransferLeg = sentAndGone || unknown.isNotEmpty(),
@@ -341,15 +381,10 @@ object ComparisonRules {
         if (underIt.isNotEmpty()) return before(TransactionStatus.NeedsReview)
         // UC-003 BR-013: No amount is ever converted: a Bank Account in another currency than its Budget's is compared by nothing that compares amounts.
         if (bankAccount.currency != budget.currency) return OwnStatus(TransactionStatus.New, beforeTransferLeg = false)
-        val held = ground.copyOf(bankAccount.mapping?.budgetAccountId)
-        val resembling = resembling(transaction, held, windows)
         // UC-003 BR-008: A Bank Transaction resembling an Import of Slussen in a form it does not support is Needs Review.
         if (resembling.any { it.enteredBy == EnteredBy.SlussenUnsupportedFormat }) return before(TransactionStatus.NeedsReview)
-        val ofBankAccount = ground.data.bankTransactions.filter { it.bankAccountId == bankAccount.id }
         // UC-003 BR-008: So is one resembling an Import of Slussen's own whose Import Identifier no Bank Transaction of a Bank Account mapped to its Budget Account and no Sent Record holds (S-B-67).
-        if (resembling.any { it.enteredBy == EnteredBy.Slussen && it.importIdentifier?.let { id -> ground.known(id, ofBankAccount) } != true }) {
-            return before(TransactionStatus.NeedsReview)
-        }
+        if (resemblesAnUnknownOwnImport()) return before(TransactionStatus.NeedsReview)
         // UC-003 BR-007: A Bank Transaction resembling an Import by an Other Import Path is Possible Import By Other Path.
         if (resembling.any { it.enteredBy == EnteredBy.OtherImportPath }) return OwnStatus(TransactionStatus.PossibleImportByOtherPath, beforeTransferLeg = true, laterThanASide = true)
         // UC-003 BR-006: A Bank Transaction for which its Budget Account holds a Typed Entry of the same amount within the Matching Date Window is Match For Typed Entry; while a First Upload Matching is open, Needs Review instead.

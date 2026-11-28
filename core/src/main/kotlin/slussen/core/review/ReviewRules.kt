@@ -206,7 +206,9 @@ object ReviewRules {
         choice == ReviewChoice.ReUpload && transfer?.decision == TransferDecision.Held
 
     /** UC-003 BR-009, A4: why the Already Present [decision] does not hold against [copy], or null while it holds. */
-    fun whyNoLongerHolds(decision: StoredReviewDecision, copy: List<StoredBudgetAppTransaction>): NoLongerHolds? {
+    fun whyNoLongerHolds(decision: StoredReviewDecision, copy: List<StoredBudgetAppTransaction>, noLongerHolds: Boolean = false): NoLongerHolds? {
+        // UC-003 BR-009: An Import Anyway that came with older data no longer holds once a reason that says "never New" applies (A4, S-B-88).
+        if (decision.choice == ReviewChoice.ImportAnyway) return NoLongerHolds.ReasonSinceTheDecision.takeIf { noLongerHolds }
         if (decision.choice != ReviewChoice.AlreadyPresent || ComparisonRules.alreadyPresentHolds(decision, copy)) return null
         val stored = ComparisonRules.chosenOf(decision, copy)
         return when {
@@ -228,8 +230,10 @@ object ReviewRules {
         windows: ComparisonWindows,
         budgetAppRefusesReusedImportIdentifier: Boolean,
         now: Instant,
+        /** The Budget Accounts the Budget App's latest list lacked, as the sheet that showed the choices knows them (UC-004 A13). */
+        notListed: Set<Long> = emptySet(),
     ): Pair<ReviewDecisionWrite?, RuledOutcome> {
-        val standing = when (val ruled = standingOf(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier)) {
+        val standing = when (val ruled = standingOf(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed)) {
             is Ruled.Stands -> ruled.standing
             is Ruled.Cannot -> return null to RuledOutcome(ReviewOutcome.NotDecidable(ruled.reason))
             Ruled.NoSuchTransaction -> return null to RuledOutcome(ReviewOutcome.NotFound)
@@ -282,7 +286,7 @@ object ReviewRules {
         // UC-004 BR-001: "It is in the Budget App" records the Sent Record Already Present, so that the Bank Transaction is never sent again.
         val decision = standing.decision?.takeUnless { it.choice == ReviewChoice.ReUpload }
         val after = withDecision(data, storedBankTransaction, decision).let { withChoice ->
-            withChoice.copy(sentRecords = withChoice.sentRecords.map { if (it == send) it.copy(outcome = SentRecordOutcome.AlreadyPresent) else it })
+            withChoice.copy(sentRecords = withChoice.sentRecords.map { if (it == send) it.copy(outcome = SentRecordOutcome.OperatorConfirmed) else it })
         }
         val conclusions = ComparisonRules.conclude(after, windows)
         val status = conclusions.statuses.getValue(storedBankTransaction)
@@ -322,8 +326,9 @@ object ReviewRules {
         data: ComparisonData,
         windows: ComparisonWindows,
         budgetAppRefusesReusedImportIdentifier: Boolean,
+        notListed: Set<Long> = emptySet(),
     ): Pair<ReviewDecisionWrite?, RuledOutcome> {
-        val standing = when (val ruled = standingOf(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier)) {
+        val standing = when (val ruled = standingOf(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed)) {
             is Ruled.Stands -> ruled.standing
             is Ruled.Cannot -> return null to RuledOutcome(ReviewOutcome.NotDecidable(ruled.reason))
             Ruled.NoSuchTransaction -> return null to RuledOutcome(ReviewOutcome.NotFound)

@@ -35,6 +35,8 @@ data class TransferCandidate(
     val givesOtherLegs: TransactionStatus? = null,
     val withoutReUpload: TransactionStatus? = null,
     val decided: TransactionStatus? = null,
+    /** The status the rules of UC-003 BR-001 give it by itself, before any Transfer (defaults to [earlier], then New). */
+    val own: TransactionStatus = earlier ?: TransactionStatus.New,
 )
 
 /** Why detection could not settle a Transfer for certain, so that it is a Guessed Transfer (UC-005 BR-002, BR-003, A8). */

@@ -36,6 +36,12 @@ enum class NoLongerHolds {
 
     /** It has another amount than the one recorded with the decision. */
     AnotherAmount,
+
+    /**
+     * UC-003 A4 (S-B-88): an Import Anyway decided before Slussen last started from data that may lack what it recorded;
+     * the Bank Transaction now has a reason to stay out that the decision may not have seen.
+     */
+    ReasonSinceTheDecision,
 }
 
 /**

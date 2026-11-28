@@ -66,11 +66,22 @@ class SentGround(val data: ComparisonData) {
     private val sentIdentifiers: Set<String> = records.mapNotNull(::identifierOf).toSet()
     private val identifiers = mutableMapOf<Long, List<String>>()
 
+    private val copyByAccount: Map<Long, List<StoredBudgetAppTransaction>> = copy.groupBy { it.budgetAccountId }
+    private val transactionsByBankAccount: Map<Long, List<StoredBankTransaction>> = data.bankTransactions.groupBy { it.bankAccountId }
+
+    /** The stored Bank Transactions of one Bank Account among the data. */
+    fun transactionsOf(bankAccountId: Long): List<StoredBankTransaction> = transactionsByBankAccount[bankAccountId].orEmpty()
+
+    // UC-003 BR-009: A Review Decision decided before the latest start that opened a First Upload Matching came with data that may lack what Slussen recorded since.
+    /** Whether [decision] was decided before the latest First Upload Matching opened (S-B-88). */
+    fun restored(decision: StoredReviewDecision): Boolean =
+        data.firstUploadMatchingOpenedAt?.let { openedAt -> !decision.decidedAt.isAfter(openedAt) } == true
+
     /** The Budget a Budget Account lies in, among every stored one. */
     fun budgetOf(budgetAccountId: Long?): StoredBudget? = budgetAccountId?.let(budgetOfAccount::get)
 
     /** The stored copy of one Budget Account. */
-    fun copyOf(budgetAccountId: Long?): List<StoredBudgetAppTransaction> = copy.filter { it.budgetAccountId == budgetAccountId }
+    fun copyOf(budgetAccountId: Long?): List<StoredBudgetAppTransaction> = budgetAccountId?.let(copyByAccount::get).orEmpty()
 
     /** The Budget App Transaction the Budget App gave [reference], as the copy holds it. */
     fun byReference(reference: String?): StoredBudgetAppTransaction? = reference?.let(byReference::get)
@@ -94,7 +105,8 @@ class SentGround(val data: ComparisonData) {
             SentRecordOutcome.NotYetKnown, SentRecordOutcome.Unknown, SentRecordOutcome.Rejected ->
                 SentRecordSettled(record, SentRecordOutcome.Written, held.budgetAppReference)
             SentRecordOutcome.AlreadyPresent -> if (record.budgetAppReference == null) SentRecordSettled(record, SentRecordOutcome.AlreadyPresent, held.budgetAppReference) else null
-            SentRecordOutcome.Written -> null
+            // UC-004 BR-001: The Operator's word (A13) is kept as it is; a read neither confirms nor overturns it.
+            SentRecordOutcome.Written, SentRecordOutcome.OperatorConfirmed -> null
         }
     }
 
@@ -129,7 +141,8 @@ class SentGround(val data: ComparisonData) {
     fun reUploadApplies(transaction: StoredBankTransaction, decision: StoredReviewDecision?): Boolean {
         if (decision?.choice != ReviewChoice.ReUpload) return false
         val usedBySend = recordsOf(transaction.id).any { record ->
-            record.occurrence >= 1 && (record.outcome == SentRecordOutcome.Written || record.outcome == SentRecordOutcome.AlreadyPresent) &&
+            record.occurrence >= 1 &&
+                (record.outcome == SentRecordOutcome.Written || record.outcome == SentRecordOutcome.AlreadyPresent || record.outcome == SentRecordOutcome.OperatorConfirmed) &&
                 (record.sentAt == null || !record.sentAt.isBefore(decision.decidedAt))
         }
         return !usedBySend && nextReUpload(transaction) != ReUploadOccurrence.UsedUp
@@ -227,8 +240,8 @@ object SentRecords {
         return records.mapNotNull { record ->
             val budget = budgetOfAccount[record.budgetAccountId] ?: return@mapNotNull null
             val unsettled = record.outcome == SentRecordOutcome.NotYetKnown || record.outcome == SentRecordOutcome.Unknown
-            // UC-003 BR-004: until a read of its Budget made after the send, that Budget is read at the next Comparison.
-            val notConfirmed = record.sentAt?.let { sentAt -> budget.lastReadAt?.isAfter(sentAt) != true } ?: true
+            // UC-003 BR-004: until a read of its Budget made after the send, that Budget is read at the next Comparison; the Operator's word (UC-004 A13) needs no read.
+            val notConfirmed = record.outcome != SentRecordOutcome.OperatorConfirmed && record.sentAt?.let { sentAt -> budget.lastReadAt?.isAfter(sentAt) != true } ?: true
             budget.id.takeIf { unsettled || notConfirmed }
         }.toSet()
     }

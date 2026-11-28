@@ -83,6 +83,15 @@ class ComparisonNotices {
      */
     fun budgetAccountsNotListed(): Set<Long> = notListed.toSet()
 
+    private val budgetsNotListed = ConcurrentHashMap.newKeySet<Long>()
+
+    /** UC-008 BR-006 (S-B-88): whether the Budget App's latest list of Budgets lacked the stored Budget [budgetId], for this process. */
+    fun budgetNotListed(budgetId: Long): Boolean = budgetId in budgetsNotListed
+
+    internal fun noteBudgetListed(budgetId: Long, listed: Boolean) {
+        if (listed) budgetsNotListed -= budgetId else budgetsNotListed += budgetId
+    }
+
     /** The list of one Budget's Budget Accounts holds [present] and lacks [missing]. */
     internal fun noteListed(present: Set<Long>, missing: Set<Long>) {
         notListed -= present

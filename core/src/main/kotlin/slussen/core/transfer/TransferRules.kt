@@ -177,8 +177,11 @@ object TransferRules {
         val kept = mutableListOf<KeptTransfer>()
         val joinable = mutableListOf<KeptTransfer>()
         val uploadedLonely = mutableSetOf<Long>()
+        // The lookups of one conclusion, built once (review of phase C3, item 9).
+        val legsOf = allTransactions.filter { it.transferId != null }.groupBy { it.transferId }
+        val sentOf = sentRecords.groupBy { it.storedBankTransaction }
         transfers.forEach { transfer ->
-            val legs = allTransactions.filter { it.transferId == transfer.id }
+            val legs = legsOf[transfer.id].orEmpty()
             // UC-005 BR-015: A Transfer one of whose Transfer Legs has been uploaded is never dissolved or changed.
             if (locked(transfer, legs, sentRecords)) {
                 // UC-005 BR-010: The Bank Transaction that arrives for the side of an uploaded Lonely Transfer joins it and settles that side.
@@ -217,8 +220,8 @@ object TransferRules {
             val otherSide = sides[sidesNotArrived(lonely.transfer, lonely.legs).single()] ?: return@flatMap emptyList()
             compared.values
                 .filter { it.bankAccount.id == otherSide.id && couldBeOtherSide(arrived, it.transaction, pairingDays) }
-                .filter { it.transaction.id !in legsOfKept && !uploaded(it.transaction.id, sentRecords) }
-                .filterNot { candidate -> hasUploadedLeg(legsOfItsTransfer(candidate.transaction, allTransactions), sentRecords) }
+                .filter { it.transaction.id !in legsOfKept && !uploaded(it.transaction.id, sentOf[it.transaction.id].orEmpty()) }
+                .filterNot { candidate -> legsOf[candidate.transaction.transferId].orEmpty().any { uploaded(it.id, sentOf[it.id].orEmpty()) } }
                 .map { Joining(lonely, arrived, it) }
         }
         // UC-005 BR-005: Of several Bank Transactions the one with the nearest booked date joins, then the one Slussen received first; a Bank Transaction that could join more than one Lonely Transfer joins the one whose arrived Transfer Leg has the nearest booked date, then the one the Operator decided on first.
@@ -268,10 +271,6 @@ object TransferRules {
     /** UC-005 BR-015: whether [transfer] has a Transfer Decision that no change of its ground drops: Split or Held. */
     private fun neverDissolved(transfer: StoredTransfer): Boolean =
         transfer.decision == TransferDecision.Split || transfer.decision == TransferDecision.Held
-
-    /** The stored Transfer Legs of the Transfer [transaction] is a Transfer Leg of; none when it is in no Transfer. */
-    private fun legsOfItsTransfer(transaction: StoredBankTransaction, allTransactions: List<StoredBankTransaction>): List<StoredBankTransaction> =
-        transaction.transferId?.let { transferId -> allTransactions.filter { it.transferId == transferId } }.orEmpty()
 
     // UC-005 BR-005: A Lonely Transfer with the Transfer Decision Confirmed, Held or Budget Account Chosen is joined by its arriving other side; after Split nothing joins.
     /**

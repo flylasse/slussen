@@ -120,7 +120,7 @@ class ReviewDecisions(
                 DecisionShown(
                     decision.choice, decision.decidedAt,
                     chosen = ComparisonRules.chosenOf(decision, data.budgetAppTransactions)?.let(::entry),
-                    noLongerHolds = ReviewRules.whyNoLongerHolds(decision, data.budgetAppTransactions),
+                    noLongerHolds = ReviewRules.whyNoLongerHolds(decision, data.budgetAppTransactions, standing.noLongerHolds),
                 )
             },
             locked = standing.locked,
@@ -183,7 +183,7 @@ class ReviewDecisions(
      */
     suspend fun decide(storedBankTransaction: Long, choice: ReviewChoice, chosenBudgetAppReference: String? = null): ReviewOutcome =
         change(storedBankTransaction) { data, windows ->
-            ReviewRules.decide(storedBankTransaction, choice, chosenBudgetAppReference, data, windows, budgetAppRefusesReusedImportIdentifier, clock.instant())
+            ReviewRules.decide(storedBankTransaction, choice, chosenBudgetAppReference, data, windows, budgetAppRefusesReusedImportIdentifier, clock.instant(), notListed())
         }
 
     /**
@@ -199,7 +199,7 @@ class ReviewDecisions(
 
     /** A6: the Operator clears the Review Decision of the Bank Transaction [storedBankTransaction]. */
     suspend fun clear(storedBankTransaction: Long): ReviewOutcome =
-        change(storedBankTransaction) { data, windows -> ReviewRules.clear(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier) }
+        change(storedBankTransaction) { data, windows -> ReviewRules.clear(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed()) }
 
     /**
      * One Review Decision, change or clearing as one operation: admitted by the coordinator, ruled and stored by O-13 all

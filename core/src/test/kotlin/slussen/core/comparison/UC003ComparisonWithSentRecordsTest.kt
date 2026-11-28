@@ -1073,6 +1073,199 @@ class UC003ComparisonWithSentRecordsTest {
         assertEquals(1, slice.copyStore.transfers.size)
     }
 
+    // ---- The review of phase C3 ---------------------------------------------------------------------------------------
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-003", "BR-019"])
+    @DisplayName("BR-019 (S-B-88, review C3 item 1): while a First Upload Matching is open, a Budget Account the Budget App lists in a Budget Slussen holds, which the stored data lacks, is stored, not mapped: a transaction written into it after the backup is found, and the Bank Transaction a restore mapped back to an older Budget Account is not New")
+    fun aFirstUploadMatchingStoresTheBudgetAccountsTheStoredDataLacks() = runTest {
+        ready()
+        val checking = checking()
+        val bought = stored(checking, "TX-1", oct12, amount(-20))
+        slice.firstUploadMatchingStore.open(FirstUploadMatchingCause.RestoredBackup, now.minus(Duration.ofHours(3)))
+        slice.budgetApp.reader.readBudgetsAnswer = ReadResult.Answered(
+            ExampleData.budgetsRead().map { budget ->
+                if (budget.reference == "budget-household") budget.copy(budgetAccounts = budget.budgetAccounts + BudgetAccountRead("ba-new", "New Checking", amount(0))) else budget
+            },
+        )
+        household(read("ynab-1", oct12, amount(-20), account = "ba-new", importIdentifier = identifier("TX-1")))
+
+        compare()
+
+        assertNotEquals(TransactionStatus.New, status(bought))
+        assertEquals(0, eligible(checking))
+        val stored = budget("Household")
+        assertTrue(stored.served)
+        assertTrue(stored.budgetAccounts.any { it.budgetAppReference == "ba-new" })
+        assertTrue(slice.connectionStore.bankAccountList.none { it.mapping?.budgetAccountId == budgetAccountId("New Checking") })
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "A4: Already-Present Decision No Longer Holds", businessRules = ["BR-003", "BR-009"])
+    @DisplayName("A4 (S-B-88, review C3 item 3): an Import Anyway restored with data older than the start that opened a First Upload Matching no longer holds once the Bank Transaction's Import Identifier is held only in another Budget Account: Decision No Longer Holds, never New")
+    fun aRestoredImportAnywayNoLongerHoldsAgainstAnIdentifierHeldElsewhere() = runTest {
+        ready()
+        val checking = checking()
+        val bought = stored(checking, "TX-1", oct12, amount(-20))
+        slice.copyStore.reviewDecisions += StoredReviewDecision(bought, ReviewChoice.ImportAnyway, null, now.minus(Duration.ofDays(2)))
+        slice.firstUploadMatchingStore.open(FirstUploadMatchingCause.RestoredBackup, now.minus(Duration.ofDays(1)))
+        household(read("ynab-1", oct12, amount(-20), account = "ba-reserve", importIdentifier = identifier("TX-1")))
+
+        compare()
+
+        assertEquals(TransactionStatus.DecisionNoLongerHolds, status(bought))
+        assertEquals(0, eligible(checking))
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "A4: Already-Present Decision No Longer Holds", businessRules = ["BR-008"])
+    @DisplayName("A4 (review C3 item 3): an Import Anyway taken on this data, after the First Upload Matching opened, on S-B-67's own reason still holds: New")
+    fun anImportAnywayTakenOnTheReasonItselfHolds() = runTest {
+        ready()
+        val checking = checking()
+        val bought = stored(checking, "TX-1", oct12, amount(-20))
+        slice.firstUploadMatchingStore.open(FirstUploadMatchingCause.NewInstallation, now.minus(Duration.ofDays(1)))
+        household(read("ynab-1", oct13, amount(-20), importIdentifier = identifier("EARLIER-INSTALLATION-1")))
+        compare()
+        assertEquals(TransactionStatus.NeedsReview, status(bought))
+
+        slice.review.decide(bought, ReviewChoice.ImportAnyway)
+        compare()
+
+        assertEquals(TransactionStatus.New, status(bought))
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "A4: Already-Present Decision No Longer Holds", businessRules = ["BR-001"])
+    @DisplayName("A4 (review C3 item 3): a restored Import Anyway no longer holds once the Bank Transaction could be the late other side of an uploaded Transfer")
+    fun aRestoredImportAnywayNoLongerHoldsAgainstALateSide() = runTest {
+        uploadedLonelyTransfer()
+        val reserve = slice.connectionStore.bankAccountList.single { it.name == "Kestrel Reserve" }.id
+        slice.clock.advance(Duration.ofDays(40))
+        val late = stored(reserve, "TX-2", LocalDate.of(2026, 11, 22), amount(500), firstSeenAt = slice.clock.instant().minus(Duration.ofMinutes(5)))
+        slice.copyStore.reviewDecisions += StoredReviewDecision(late, ReviewChoice.ImportAnyway, null, slice.clock.instant().minus(Duration.ofDays(2)))
+        slice.firstUploadMatchingStore.open(FirstUploadMatchingCause.LastGoodCopy, slice.clock.instant().minus(Duration.ofDays(1)))
+
+        compare()
+
+        assertEquals(TransactionStatus.DecisionNoLongerHolds, status(late))
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-004"])
+    @DisplayName("BR-004 (review C3 item 10): a Written send whose sent_at is empty is never taken as confirmed by a read: Already In Budget App, never Deleted, and its Budget is read at every Comparison")
+    fun aSendWithoutSentAtIsNeverConfirmed() = runTest {
+        ready()
+        val checking = checking()
+        val bought = stored(checking, "TX-1", oct12, amount(-20))
+        slice.copyStore.sentRecords += StoredSentRecord(bought, budgetAccountId("Checking"), sentAsTransfer = false, outcome = SentRecordOutcome.Written, id = 900)
+        slice.mappings.remove(checking, confirmed = SentThrough(1, 0))
+        slice.clock.advance(Duration.ofMinutes(1))
+
+        compare()
+        compare()
+
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, status(bought))
+        assertEquals(2, readsOf("budget-household"))
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "A1: Budget App Cannot Be Read", businessRules = ["BR-017"])
+    @DisplayName("Step 1, UC-008 BR-006 (S-B-88, review C3 item 6): a stored Budget the Budget App no longer lists is not read; its Budget Accounts count as not listed, so an unsettled send in it cannot be retried (UC-004 A13); the import status says that the Budget is no longer in the Budget App")
+    fun aBudgetNoLongerListedIsNotReadAndItsSendsCannotBeRetried() = runTest {
+        ready()
+        val checking = checking()
+        val bought = stored(checking, "TX-1", oct12, amount(-20))
+        sent(bought, "Checking", SentRecordOutcome.Unknown)
+        compare()
+        slice.budgetApp.reader.readBudgetsAnswer = ReadResult.Answered(ExampleData.budgetsRead().filterNot { it.reference == "budget-household" })
+
+        compare()
+
+        assertEquals(1, readsOf("budget-household"))
+        assertTrue(slice.review.sheet(bought)!!.cannotBeRetried)
+        val blocked = slice.status.workspace(budget("Household").id).summary.blocked
+        assertTrue(blocked.any { it.reason == slussen.core.status.BlockedReason.BudgetNoLongerInBudgetApp }, "$blocked")
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-001"])
+    @DisplayName("UC-005 BR-005, BR-010 (review C3 item 8, item 10): the judgment of a Transfer does not depend on the order of the Budgets a conclusion covers: the other side joins the uploaded Lonely Transfer whose leg is now compared in another Budget, in either order")
+    fun theJudgmentOfATransferDoesNotDependOnTheOrderOfBudgets() = runTest {
+        val (leg, _) = uploadedLonelyTransfer()
+        val checking = transaction(leg).bankAccountId
+        assertEquals(MoveOutcome.Stored(statusesGiven = true), slice.mappings.move(checking, budgetAccountId("Health Savings"), confirmed = SentThrough(1, 0)))
+        compare()
+        val reserve = slice.connectionStore.bankAccountList.single { it.name == "Kestrel Reserve" }.id
+        val arrived = stored(reserve, "TX-2", oct13, amount(500), firstSeenAt = slice.clock.instant().minus(Duration.ofMinutes(5)))
+        slice.clock.advance(Duration.ofMinutes(1))
+        compare()
+        // The stored data as it is before a conclusion joins the arrived side, which the Comparison above did.
+        slice.importStatusStore.bankTransactions.replaceAll { if (it.id == arrived) it.copy(transferId = null) else it }
+        val ids = slice.connectionStore.budgets().filter { it.lastReadAt != null }.map { it.id }.toSet()
+        val data = slice.copyStore.comparisonDataOf(ids)
+        val windows = ComparisonWindows.of(slice.settings.current(), ExampleData.MATCHING_DATE_WINDOW_DAYS, LocalDate.of(2026, 10, 15))
+
+        val forwards = ComparisonRules.conclude(data, windows)
+        val backwards = ComparisonRules.conclude(data.copy(budgets = data.budgets.reversed()), windows)
+
+        assertEquals(forwards.statuses, backwards.statuses)
+        assertEquals(forwards.joins, backwards.joins)
+        assertEquals(forwards.transfers, backwards.transfers)
+        assertEquals(TransactionStatus.ArrivedAsTransferCounterpart, forwards.statuses[arrived])
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-001", "BR-004", "BR-019", "BR-021"])
+    @DisplayName("ADR-007 §3a (review C3 item 8): statuses given again from stored data equal the Comparison's for every rule with a Sent Record: a send not confirmed by a read, a moved mapping, a Transfer Counterpart and the side it settles, a late side, a Re-upload, and a First Upload Matching open")
+    fun statusesGivenAgainEqualTheComparisonsForEveryRule() = runTest {
+        val (leg, _) = uploadedLonelyTransfer()
+        slice.clock.advance(Duration.ofDays(20))
+        val nov1 = oct12.plusDays(20)
+        val reserve = slice.connectionStore.bankAccountList.single { it.name == "Kestrel Reserve" }.id
+        val late = stored(reserve, "TX-3", nov1, amount(500), firstSeenAt = slice.clock.instant().minus(Duration.ofMinutes(5)))
+        val joint = bankAccount("Kestrel Joint", "Rewards Card")
+        val unconfirmed = stored(joint, "TX-4", nov1, amount(-30), firstSeenAt = slice.clock.instant().minus(Duration.ofMinutes(5)))
+        val deleted = stored(joint, "TX-5", nov1, amount(-31), firstSeenAt = slice.clock.instant().minus(Duration.ofMinutes(5)))
+        val moved = stored(joint, "TX-6", nov1, amount(-32), firstSeenAt = slice.clock.instant().minus(Duration.ofMinutes(5)))
+        sent(unconfirmed, "Rewards Card", SentRecordOutcome.Written, sentAt = slice.clock.instant().plus(Duration.ofMinutes(30)))
+        sent(deleted, "Rewards Card", SentRecordOutcome.Written, sentAt = slice.clock.instant().minus(Duration.ofMinutes(4)))
+        sent(moved, "Health Savings", SentRecordOutcome.Unknown, sentAt = slice.clock.instant().minus(Duration.ofMinutes(4)))
+        slice.copyStore.reviewDecisions += StoredReviewDecision(deleted, ReviewChoice.ReUpload, null, slice.clock.instant())
+        // A Bank Account mapped nowhere whose unknown send names Care Fund, which is not served: compared there alone (BR-021).
+        val old = bankAccount("Kestrel Old", null)
+        val orphan = stored(old, "TX-7", nov1, amount(-33), firstSeenAt = slice.clock.instant().minus(Duration.ofMinutes(5)))
+        sent(orphan, "Health Savings", SentRecordOutcome.Unknown, sentAt = slice.clock.instant().minus(Duration.ofMinutes(4)))
+        slice.connectionStore.budgetList.replaceAll { if (it.name == "Care Fund") it.copy(served = false) else it }
+        slice.firstUploadMatchingStore.open(FirstUploadMatchingCause.NewInstallation, now.minus(Duration.ofDays(1)))
+        household(
+            read("ynab-l", oct12, amount(-500), importIdentifier = identifier("TX-1"), link = TransferLink("ynab-c", "ba-reserve")),
+            read("ynab-c", oct12, amount(500), account = "ba-reserve", entry = EntryKind.TransferSide, link = TransferLink("ynab-l", "ba-checking")),
+            read("ynab-5", nov1, amount(-31), account = "ba-rewards", importIdentifier = identifier("TX-5"), state = ReadState.Deleted),
+        )
+        slice.clock.advance(Duration.ofMinutes(1))
+        compare()
+        val ids = listOf(leg, late, unconfirmed, deleted, moved, orphan)
+        val compared = ids.associateWith { status(it) }
+        val records = slice.copyStore.sentRecords.toList()
+        val counterparts = slice.copyStore.transferCounterparts.toList()
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, compared[leg])
+        assertEquals(TransactionStatus.NeedsReview, compared[late])
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, compared[unconfirmed])
+        assertEquals(TransactionStatus.New, compared[deleted])
+        assertEquals(TransactionStatus.OutcomeUnknown, compared[moved])
+        assertEquals(TransactionStatus.OutcomeUnknown, compared[orphan])
+        assertEquals(1, counterparts.size)
+        // Every status from stored data alone, from none stored.
+        slice.importStatusStore.bankTransactions.replaceAll { it.copy(status = null) }
+
+        givenAgain()
+
+        assertEquals(compared, ids.associateWith { status(it) })
+        assertEquals(records, slice.copyStore.sentRecords.toList())
+        assertEquals(counterparts, slice.copyStore.transferCounterparts.toList())
+    }
+
     // ---- The one engine: the same status from the same stored data (ADR-007 §3a) --------------------------------------
 
     @Test

@@ -176,9 +176,10 @@ interface ConnectionStore {
     suspend fun serveBudgets(listed: List<BudgetToServe>, chosen: Set<String>, readAt: Instant): ServeOutcome
 
     /**
-     * UC-003 BR-019 (S-B-83): stores each Budget of [listed] that Slussen holds no record of as one it does not serve,
-     * with its Budget Accounts and their balances read at [readAt], in one transaction; a Budget Slussen holds is left as
-     * it is. Returns how many were stored.
+     * UC-003 BR-019 (S-B-83, S-B-88): stores each Budget of [listed] that Slussen holds no record of as one it does not
+     * serve, and each Budget Account a listed Budget lists that Slussen holds no record of, with their balances read at
+     * [readAt], none mapped, in one transaction; what Slussen holds is left as it is, a Budget not served stays so.
+     * Returns how many Budgets and Budget Accounts were stored.
      */
     suspend fun keepListedBudgets(listed: List<BudgetToServe>, readAt: Instant): Int
 

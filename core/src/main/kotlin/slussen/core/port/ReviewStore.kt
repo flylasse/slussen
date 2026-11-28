@@ -14,7 +14,7 @@ data class ReviewDecisionWrite(
     val conclusions: ComparisonConclusions,
     /**
      * UC-004 A13 "It is in the Budget App": the stored Sent Record of the Bank Transaction, not yet known or unknown,
-     * that O-13 records as Already Present, in place of a change of the Review Decision, which stays as it is.
+     * that O-13 records with the outcome Operator Confirmed (S-B-88), with the Review Decision of the write beside it.
      */
     val alreadyPresent: StoredSentRecord? = null,
 )
@@ -37,7 +37,7 @@ interface ReviewStore {
      * O-13, all or nothing: reads the [ComparisonData] of [budgetIds] from storage exactly as O-5 reads it, asks [rule]
      * (the core's rules, applied inside the transaction to what is stored) and, when it gives a [ReviewRuling.write],
      * stores or removes the Review Decision of its Bank Transaction, or records its [ReviewDecisionWrite.alreadyPresent]
-     * Sent Record Already Present (UC-004 A13), writes every Transaction Status of its conclusions
+     * Sent Record Operator Confirmed (UC-004 A13), writes every Transaction Status of its conclusions
      * that changed and their Transfers as O-5 does, and raises `coordinator_state.state_version` (ADR-007 §6 step 2).
      * `comparison_pending` is left as it is. When the rule gives no write, nothing is stored and nothing is raised.
      */

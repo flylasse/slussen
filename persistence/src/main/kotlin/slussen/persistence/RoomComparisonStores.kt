@@ -322,6 +322,7 @@ class RoomComparisonStore(
             elsewhereCopy = otherBudgets.flatMap { budget -> dao.copyOf(budget.id).map { it.stored() } },
             transferCounterparts = dao.transferCounterparts().map { it.stored() },
             firstUploadMatchingOpen = dao.firstUploadMatchingOpen(),
+            firstUploadMatchingOpenedAt = dao.firstUploadMatchingOpenedAt(),
         )
     }
 
@@ -381,7 +382,7 @@ class RoomReviewStore(
             check(alreadyPresent.outcome == SentRecordOutcome.NotYetKnown || alreadyPresent.outcome == SentRecordOutcome.Unknown) {
                 "Only a send whose outcome is not known is recorded Already Present by the Operator."
             }
-            val stored = db.budgetAppCopy().settleSentRecord(alreadyPresent.id, alreadyPresent.outcome.text, SentRecordOutcome.AlreadyPresent.text, null)
+            val stored = db.budgetAppCopy().settleSentRecord(alreadyPresent.id, alreadyPresent.outcome.text, SentRecordOutcome.OperatorConfirmed.text, null)
             check(stored == 1) { "The Sent Record is stored with the outcome the rule read." }
             db.uploads().raiseStateVersion()
         }

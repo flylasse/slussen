@@ -34,6 +34,12 @@ enum class SentRecordOutcome(val text: String) {
     AlreadyPresent("Already Present"),
     Rejected("Rejected"),
     Unknown("Unknown"),
+
+    /**
+     * UC-004 A13 (S-B-88): the Operator answered "It is in the Budget App" for a send whose outcome was not known; it
+     * counts by its Sent Record whatever a read of the Budget App shows, and is never sent again.
+     */
+    OperatorConfirmed("Operator Confirmed"),
 }
 
 /** The `Values:` of `TRANSFER_COUNTERPART.state`: where a Transfer Counterpart stands (UC-005, UC-006). */

@@ -385,6 +385,8 @@ object Texts {
         BlockedReason.NotDelivered -> "not delivered by ${dataProviderName ?: "the Data Provider"}"
         // A20 of UC-001: Slussen's own words, naming the Data Provider.
         BlockedReason.SignInNeeded -> "the Bank's sign-in at ${dataProviderName ?: "the Data Provider"} needs you"
+        // UC-008 BR-006: A Budget no longer in the Budget App, in generic words until the screens of Uploads word it (S-B-88).
+        BlockedReason.BudgetNoLongerInBudgetApp -> "Budget no longer in the Budget App"
     }
 
     /**

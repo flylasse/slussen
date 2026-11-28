@@ -31,10 +31,24 @@ object TransferCounterparts {
     private fun sideAcross(transfer: StoredTransfer, leg: StoredBankTransaction): Long? =
         if (leg.amount.thousandths < 0) transfer.inflowBudgetAccountId else transfer.outflowBudgetAccountId
 
+    // UC-004 BR-003: A send whose outcome is not known that the Operator declared not in the Budget App (A13 "It is not") is set aside by the Re-upload that decision stores, while it is not used up.
+    /** Whether [record], the linked send of [leg], is set aside by an A13 Re-upload decision of [leg]. */
+    private fun setAside(ground: SentGround, leg: StoredBankTransaction, record: StoredSentRecord): Boolean {
+        if (record.outcome != SentRecordOutcome.NotYetKnown && record.outcome != SentRecordOutcome.Unknown) return false
+        val decision = ground.data.reviewDecisions.firstOrNull { it.storedBankTransaction == leg.id && it.choice == ReviewChoice.ReUpload } ?: return false
+        return ground.reUploadApplies(leg, decision) && record.sentAt?.isBefore(decision.decidedAt) == true
+    }
+
     // UC-005 BR-010: The other Transfer Leg of an uploaded Transfer takes its status from the Transfer Counterpart that send created.
-    /** Where the counterpart of the linked send of [transfer], with its Transfer Legs [legs], stands; null when no Transfer Leg of it was sent as one. */
+    /**
+     * Where the counterpart of the linked send of [transfer], with its Transfer Legs [legs], stands; null when no Transfer
+     * Leg of it was sent as one. A send the Operator set aside (UC-004 A13) counts for no counterpart: Changed In Budget
+     * App, so that its other side is Transfer Counterpart Changed and can be decided (UC-005 BR-009, S-B-88).
+     */
     fun standingOf(ground: SentGround, transfer: StoredTransfer, legs: List<StoredBankTransaction>): CounterpartStanding? {
         val (leg, record) = linkedSendOf(ground, legs) ?: return null
+        // UC-005 BR-009: A Bank Transaction whose Transfer Counterpart was changed or unlinked is shown for review: so is the other side of a send the Operator set aside.
+        if (setAside(ground, leg, record)) return CounterpartStanding.ChangedInBudgetApp
         return ground.counterpartStanding(record, sideAcross(transfer, leg)).second
     }
 
@@ -63,6 +77,8 @@ object TransferCounterparts {
         val ofSentTransfers = mutableSetOf<String>()
         kept.kept.forEach { keeps ->
             val (leg, record) = linkedSendOf(ground, keeps.legs) ?: return@forEach
+            // UC-005 BR-010: A send the Operator set aside (UC-004 A13) counts for no side.
+            if (setAside(ground, leg, record)) return@forEach
             val side = sideAcross(keeps.transfer, leg) ?: return@forEach
             val counterpart = ground.counterpartStanding(record, side).first
             counterpart?.let { ofSentTransfers += it.budgetAppReference }

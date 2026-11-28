@@ -292,6 +292,8 @@ class ImportStatus(
             add(Blocked(BlockedReason.UploadsWaitForFirstUploadMatching, Remedy.StartFirstUploadMatching, open.openedAt, budget.name))
         }
         credentialBlocked(snapshot.credentials.getValue(ServiceKey.budgetApp), budgetAppName)?.let { add(it) }
+        // UC-008 BR-006: A Budget the Budget App's latest list no longer holds is blocked: nothing of it is read or sent until a Bank Account is mapped elsewhere or the Budget App lists it again (S-B-88).
+        if (comparisonNotices.budgetNotListed(budget.id)) add(Blocked(BlockedReason.BudgetNoLongerInBudgetApp, Remedy.MoveAccountMapping, null, budget.name))
     }
 
     // UC-014 BR-005: Refused or missing credentials are shown as a Blocked Reason with the action to enter them.

@@ -309,7 +309,7 @@ class InMemoryBudgetAppCopyStore(
         check(decision != null || write.alreadyPresent != null || reviewDecisions.any { it.storedBankTransaction == write.storedBankTransaction }) {
             "The rule clears only a Review Decision that is stored."
         }
-        write.alreadyPresent?.let { record -> sentRecords[sentRecords.indexOf(record)] = record.copy(outcome = SentRecordOutcome.AlreadyPresent) }
+        write.alreadyPresent?.let { record -> sentRecords[sentRecords.indexOf(record)] = record.copy(outcome = SentRecordOutcome.OperatorConfirmed) }
         val changes = store(data, write.conclusions)
         reviewDecisions.removeAll { it.storedBankTransaction == write.storedBankTransaction }
         decision?.let { reviewDecisions += it }
@@ -370,6 +370,7 @@ class InMemoryBudgetAppCopyStore(
             elsewhereCopy = copy.filter { it.budgetAccountId in elsewhereAccounts },
             transferCounterparts = transferCounterparts.toList(),
             firstUploadMatchingOpen = firstUploadMatching?.checks?.any { it.confirmedAt == null } == true,
+            firstUploadMatchingOpenedAt = firstUploadMatching?.checks?.maxOfOrNull { it.openedAt },
         )
     }
 

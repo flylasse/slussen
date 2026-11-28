@@ -661,23 +661,22 @@ class InMemoryConnectionStore(val stateVersion: InMemoryStateVersion = InMemoryS
 
     override suspend fun keepListedBudgets(listed: List<BudgetToServe>, readAt: Instant): Int {
         storing()
-        val unknown = listed.filter { read -> budgetList.none { it.budgetAppReference == read.budgetAppReference } }
-        unknown.forEach { read ->
-            val budgetId = nextId++
-            budgetList += StoredBudget(
-                id = budgetId,
-                budgetAppReference = read.budgetAppReference,
-                name = read.name,
-                currency = read.currency,
-                lastReadAt = null,
-                served = false,
-                budgetAccounts = read.budgetAccounts.map { account ->
-                    StoredBudgetAccount(nextId++, budgetId, account.budgetAppReference, account.name, manuallyKept = false, account.balance, readAt)
-                },
-            )
+        var stored = 0
+        listed.forEach { read ->
+            val index = budgetList.indexOfFirst { it.budgetAppReference == read.budgetAppReference }
+            val budget = budgetList.getOrNull(index) ?: StoredBudget(nextId++, read.budgetAppReference, read.name, read.currency, null, false, emptyList()).also {
+                budgetList += it
+                stored++
+            }
+            val known = budgetList.flatMap { it.budgetAccounts }.map { it.budgetAppReference }.toSet()
+            val added = read.budgetAccounts.filter { it.budgetAppReference !in known }.map { account ->
+                StoredBudgetAccount(nextId++, budget.id, account.budgetAppReference, account.name, manuallyKept = false, account.balance, readAt)
+            }
+            stored += added.size
+            budgetList.replaceAll { if (it.id == budget.id) it.copy(budgetAccounts = it.budgetAccounts + added) else it }
         }
-        if (unknown.isNotEmpty()) stateVersion.raise()
-        return unknown.size
+        if (stored > 0) stateVersion.raise()
+        return stored
     }
 
     override suspend fun addBankAccount(bankAccount: NewBankAccount): AddOutcome {

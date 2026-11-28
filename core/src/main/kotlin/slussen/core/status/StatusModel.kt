@@ -45,6 +45,9 @@ enum class BlockedReason {
 
     /** UC-001 A20: "the Bank's sign-in at the Data Provider needs you". */
     SignInNeeded,
+
+    /** UC-008 BR-006 (S-B-88): the Budget App's latest list of Budgets no longer holds this Budget; nothing of it is read or sent. */
+    BudgetNoLongerInBudgetApp,
 }
 
 /** The action that removes a Blocked Reason (UC-008 BR-006, A6). */

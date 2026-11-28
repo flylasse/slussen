@@ -705,13 +705,19 @@ abstract class ConnectionDao : StateVersionDao {
      */
     @Transaction
     open suspend fun keepListed(listed: List<ListedBudget>, readAt: Instant): Int {
-        val unknown = listed.filter { budgetByReference(it.budget.budgetAppReference) == null }
-        unknown.forEach { (budget, accounts) ->
-            val budgetId = insert(budget.copy(served = false, lastReadAt = null))
-            accounts.forEach { account -> if (budgetAccountByReference(account.budgetAppReference) == null) insert(account.copy(budgetId = budgetId, balanceReadAt = readAt)) }
+        var stored = 0
+        listed.forEach { (budget, accounts) ->
+            val budgetId = budgetByReference(budget.budgetAppReference)?.id ?: insert(budget.copy(served = false, lastReadAt = null)).also { stored++ }
+            // UC-003 BR-019: Every Budget Account a listed Budget lists is stored, not mapped, so that its transactions are kept in the copy (S-B-88).
+            accounts.forEach { account ->
+                if (budgetAccountByReference(account.budgetAppReference) == null) {
+                    insert(account.copy(budgetId = budgetId, balanceReadAt = readAt))
+                    stored++
+                }
+            }
         }
-        if (unknown.isNotEmpty()) raiseStateVersion()
-        return unknown.size
+        if (stored > 0) raiseStateVersion()
+        return stored
     }
 
     /** The outcome of [add]: the new Bank Account's id, or why it was refused. */
@@ -1183,6 +1189,10 @@ abstract class BudgetAppCopyDao {
     /** Whether a First Upload Matching is open (`recovery_check` without `confirmed_at`). */
     @Query("SELECT COUNT(*) > 0 FROM recovery_check WHERE confirmed_at IS NULL")
     abstract suspend fun firstUploadMatchingOpen(): Boolean
+
+    /** The latest time a First Upload Matching opened, open or confirmed; null when none ever did (UC-003 A4). */
+    @Query("SELECT MAX(opened_at) FROM recovery_check")
+    abstract suspend fun firstUploadMatchingOpenedAt(): Instant?
 
     @Query("SELECT * FROM transfer WHERE id = :id")
     abstract suspend fun transfer(id: Long): TransferEntity?

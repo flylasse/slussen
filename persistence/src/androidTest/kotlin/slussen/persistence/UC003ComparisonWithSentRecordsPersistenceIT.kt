@@ -231,16 +231,16 @@ class UC003ComparisonWithSentRecordsPersistenceIT {
 
     @Test
     @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-019"])
-    @DisplayName("BR-019 (S-B-83): a listed Budget slussen.db holds no record of is stored as not served with its Budget Accounts, once; a stored Budget is left as it is")
+    @DisplayName("BR-019 (S-B-83, S-B-88): a listed Budget slussen.db holds no record of is stored as not served with its Budget Accounts, and a Budget Account a stored Budget gained is stored, not mapped, once; what is stored is left as it is")
     fun aListedBudgetIsStoredAsNotServed() = runBlocking {
         val storage = SlussenStorage.open(DeviceFiles.context, clock)
         household(storage)
         val listed = listOf(
-            BudgetToServe("budget-household", "Household", usd, listOf(BudgetAccountToStore("ba-checking", "Checking", Amount(1)))),
+            BudgetToServe("budget-household", "Household", usd, listOf(BudgetAccountToStore("ba-checking", "Checking", Amount(1)), BudgetAccountToStore("ba-new", "New Checking", Amount(0)))),
             BudgetToServe("budget-old", "Old Household", usd, listOf(BudgetAccountToStore("ba-old", "Old Checking", Amount(0)))),
         )
 
-        assertEquals(1, storage.connections.keepListedBudgets(listed, now))
+        assertEquals(3, storage.connections.keepListedBudgets(listed, now))
         assertEquals(0, storage.connections.keepListedBudgets(listed, now))
 
         val budgets = storage.connections.budgets().associateBy { it.name }
@@ -248,6 +248,8 @@ class UC003ComparisonWithSentRecordsPersistenceIT {
         assertEquals(listOf("Old Checking"), budgets.getValue("Old Household").budgetAccounts.map { it.name })
         assertEquals(true, budgets.getValue("Household").served)
         assertEquals(Amount(4140050), budgets.getValue("Household").budgetAccounts.single { it.name == "Checking" }.balance)
+        assertTrue(budgets.getValue("Household").budgetAccounts.any { it.name == "New Checking" })
+        assertTrue(storage.connections.bankAccounts().none { it.mapping?.budgetAccountId == budgets.getValue("Household").budgetAccounts.single { a -> a.name == "New Checking" }.id })
         storage.close()
     }
 
@@ -268,7 +270,7 @@ class UC003ComparisonWithSentRecordsPersistenceIT {
         storage.close()
 
         val restarted = SlussenStorage.open(DeviceFiles.context, clock)
-        assertEquals(SentRecordOutcome.AlreadyPresent.text, restarted.main.uploads().sentRecord(record)!!.outcome)
+        assertEquals(SentRecordOutcome.OperatorConfirmed.text, restarted.main.uploads().sentRecord(record)!!.outcome)
         assertNull(restarted.main.reviewDecisions().of(transaction))
         restarted.close()
     }
