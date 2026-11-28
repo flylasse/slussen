@@ -8,6 +8,8 @@
 
 ## 0. Resume here (state as of 2026-11-26)
 
+**A new orchestrator starts with `docs/reviews/build_out_prompts/_orchestrator.md`**: how to take over (what may be in flight, how to tell), the loop for each phase with the gate's commands, and the rules. The line "Next:" at the end of this section says what comes next.
+
 - The transactions plan is built up to Phase 7b (PR #36 merged). Its Phase 7c (the screens) is Wave 1 here; its acceptance (Phase 8) and close (Phase 9) fold into this plan's end.
 - Device run by the operator on `main` (2026-11-26, Galaxy, Android 17): `:persistence` 49 of 49; `:app` 22 of 22 after two stale tests were fixed (24235f0).
 - Five surveys done (`docs/reviews/build_out_sweep_*.md`).
