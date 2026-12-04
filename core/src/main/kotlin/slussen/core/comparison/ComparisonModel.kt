@@ -3,6 +3,7 @@ package slussen.core.comparison
 import slussen.core.operation.OperationRefusal
 import slussen.pluginapi.request.FailureKind
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 
 /** What the read of one Budget came to in a Comparison (UC-003 step 1, A1). */
 sealed interface BudgetReadOutcome {
@@ -50,3 +51,59 @@ sealed interface ComparisonStart {
     /** Precondition (UC-006 BR-005): an Upload Plan awaits confirmation or an Upload is written. */
     data class Unavailable(val reason: OperationRefusal) : ComparisonStart
 }
+
+/** A1: the read of one Budget that failed at [failedAt], with what the Budget App did ([kind], null when it was not sent). */
+data class BudgetReadFailure(val failedAt: Instant, val kind: FailureKind?)
+
+/**
+ * UC-003 A1 step 2: the read of each Budget that failed since its last successful read, kept in memory while the app runs.
+ * The entity model keeps only the time of a Budget's last successful read (`BUDGET.last_read_at`), so a failed read is
+ * shown until a later read of that Budget succeeds, or the app restarts; its statuses are shown as of the last successful
+ * read either way.
+ */
+class ComparisonNotices {
+    private val failures = ConcurrentHashMap<Long, BudgetReadFailure>()
+
+    /** The read of [budgetId] that failed since its last successful read, or null. */
+    fun failedRead(budgetId: Long): BudgetReadFailure? = failures[budgetId]
+
+    internal fun noteRead(budgetId: Long) {
+        failures.remove(budgetId)
+    }
+
+    internal fun noteFailed(budgetId: Long, failure: BudgetReadFailure) {
+        failures[budgetId] = failure
+    }
+
+    private val notListed = ConcurrentHashMap.newKeySet<Long>()
+
+    /**
+     * UC-004 A13, UC-008 BR-006 (G-45): the stored Budget Accounts that the Budget App's latest list of their Budget's
+     * Budget Accounts lacked, known only to the process that read the list, since `slussen.db` keeps no mark of them.
+     */
+    fun budgetAccountsNotListed(): Set<Long> = notListed.toSet()
+
+    private val budgetsNotListed = ConcurrentHashMap.newKeySet<Long>()
+
+    /** UC-008 BR-006 (S-B-88): whether the Budget App's latest list of Budgets lacked the stored Budget [budgetId], for this process. */
+    fun budgetNotListed(budgetId: Long): Boolean = budgetId in budgetsNotListed
+
+    internal fun noteBudgetListed(budgetId: Long, listed: Boolean) {
+        if (listed) budgetsNotListed -= budgetId else budgetsNotListed += budgetId
+    }
+
+    /** The list of one Budget's Budget Accounts holds [present] and lacks [missing]. */
+    internal fun noteListed(present: Set<Long>, missing: Set<Long>) {
+        notListed -= present
+        notListed += missing
+    }
+}
+
+/**
+ * What [Comparison.statusesAgainAfter] did (UC-009 BR-015, ADR-007 §3a): [change] is what the change answered, and
+ * [statusesGiven] says that no Comparison is pending now: the change left no marker, or the conclusions from stored data
+ * followed within the operation. False means that the marker is still set, or could not be read: the Transaction
+ * Statuses are those from before the change, no Upload Plan is prepared from them, and the conclusions follow at the
+ * next start, or with the next Comparison.
+ */
+data class StatusesAgain<out T>(val change: T, val statusesGiven: Boolean)

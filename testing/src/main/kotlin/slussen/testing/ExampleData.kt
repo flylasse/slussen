@@ -14,6 +14,9 @@ import java.time.Instant
  * that a test can show that a planted value never reaches a log, the Decision Journal or a screen.
  */
 object ExampleData {
+    /** The Matching Date Window the fake Budget App's part declares, in days (`BudgetAppProfile.matchingDateWindowDays`). */
+    const val MATCHING_DATE_WINDOW_DAYS = 10
+
     val USD = CurrencyCode("USD")
     val EUR = CurrencyCode("EUR")
 
@@ -21,6 +24,9 @@ object ExampleData {
     const val BUDGET_APP_TOKEN = "PLANTED-BUDGET-APP-TOKEN-7f3a9c"
     const val SETUP_KEY = "PLANTED-SETUP-KEY-51d0e2"
     const val EXCHANGED_ACCESS_CREDENTIAL = "PLANTED-ACCESS-CREDENTIAL-88b4f1"
+
+    /** The application's own return address of an invented application id, `<application id>://consent` (UC-007 BR-011). */
+    const val CONSENT_RETURN_ADDRESS = "example.slussen.test://consent"
 
     /** Where the invented Data Provider Kestrel Feeds publishes its Request Limit. */
     const val FEEDS_LIMIT_SOURCE = "Kestrel Feeds developer guide, an invented source"
