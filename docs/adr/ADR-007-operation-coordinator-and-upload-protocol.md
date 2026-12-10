@@ -185,10 +185,10 @@ Which send each Eligible Transaction becomes (this is what makes a retry possibl
 |---|---|
 | none | a new send: `occurrence` 0, the Bank Transaction's own Import Identifier, the Budget Account of its current Account Mapping |
 | Rejected (UC-006 A9) | a retry of that Sent Record: same Import Identifier, the Budget Account of its current Account Mapping (UC-006 BR-020) |
-| Not Yet Known or Unknown, and the Budget App refuses a reused Import Identifier | a retry of that Sent Record (UC-006 BR-007) |
+| Not Yet Known or Unknown, and the Budget App refuses a reused Import Identifier | a retry of that Sent Record (UC-006 BR-007), whatever the Upload Window and the Start Date (UC-006 A8), sent as the record was (`sent_as_transfer`, to the same other Budget Account) |
 | Not Yet Known or Unknown, the Budget App does not refuse a reused Import Identifier, and the Review Decision is Import Anyway | a retry of that Sent Record (UC-004 BR-008) |
 | Not Yet Known or Unknown otherwise | not eligible; the Bank Transaction waits for the Operator's Review Decision |
-| Written or Already Present, with a Re-upload decision; or Not Yet Known or Unknown that cannot be retried, with the Operator's "it is not" of UC-004 A13 | a new send with the next free occurrence and its Import Identifier (ADR-008 §5), to the Budget Account of the current Account Mapping |
+| Written, Already Present or Operator Confirmed, with a Re-upload decision; or Operator Set Aside (the Operator's "it is not" of UC-004 A13) with its Re-upload decision, sent as an ordinary transaction | a new send with the next free occurrence and its Import Identifier (ADR-008 §5), to the Budget Account of the current Account Mapping |
 | Written or Already Present otherwise | not eligible (UC-006 BR-006) |
 
 A retry of a Sent Record whose outcome is Not Yet Known or Unknown uses the Budget Account recorded in its Sent Record,
@@ -216,6 +216,11 @@ never asks (UC-009 A6-A8, A11, BR-003, BR-007; ADR-002 §3). A
 transaction with a Sent Record whose outcome is Written or Already Present never becomes a new send because of a move
 (UC-003 BR-021); only a Re-upload decision sends it again, to the current Budget Account under a new Import
 Identifier.
+
+One plan never holds an ordinary item of a Bank Transaction that is, for this plan, the side not settled of one of its
+`LinkedTransfer` items (in the other Budget Account that item names, with the amount of that side): it yields no item,
+and after the Upload it is Needs Review by UC-005 BR-010, so that the linked transfer and an ordinary create never
+write the same money into one Budget Account.
 
 Budget App capabilities are resolved here, never while writing (A-10):
 
@@ -295,8 +300,11 @@ Confirmation runs as one operation in this order; any failure before step 6 writ
    Budget Account (UC-006 BR-012), through the write permit of §7. Each reported result is stored per Budget Account
    (O-8): Created and Already Present become Written and Already Present with the Budget App reference; Rejected keeps
    the transaction available for a retry, which goes to its current Account Mapping (A9, BR-020); a timeout, a lost connection or a cancelled request becomes Unknown (A8,
-   NFR-016). An item answered `NotSent` was certainly not sent: the Sent Record of a new send is deleted, so that it is
-   eligible again as a first send, a retry's stays unsettled (Unknown), and the reason is shown with the outcome (O-8).
+   NFR-016). An item answered `NotSent` was certainly not sent: its Sent Record is restored to what it was before this
+   plan's O-7 (a new send's is deleted, so that it is eligible again as a first send; a retry of a Rejected send is
+   Rejected again, with the Budget Account O-7 gave it, the current mapping's, which a Rejected send follows anyway; a
+   retry of an unsettled send is Unknown again), and the reason is shown with the outcome (O-8).
+
    A retry of a send that was not settled that the Budget App refuses is recorded Unknown with the reason shown, never
    Rejected, since its earlier request may have been stored (UC-006 BR-020). When a call answers `CredentialsRefused`
    or `StoppedByGate`, every item of that call is recorded Unknown

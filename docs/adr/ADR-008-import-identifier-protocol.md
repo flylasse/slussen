@@ -119,6 +119,50 @@ The same normalised equality (Form C, absent equals empty) decides which transac
 "identical in date, amount, payee and memo" for `occurrence_number` (UC-002 BR-003), so the identity and the
 occurrence count can never disagree.
 
+### 2a. Version 2: the Bank Account's identifier key (S-B-100)
+
+The first version of the recipe holds no Bank Account: two Bank Accounts of one Source give one Import Identifier to identical transactions
+without a Stable Reference (two health savings accounts with the same contribution), and Upload rules look Import
+Identifiers up in every Budget Account. Version 2 adds the Bank Account's identifier key and is otherwise version 1:
+the same 31 characters with `SLS2-` in place of `SLS1-`, the same digest and alphabet, and the canonical input
+
+```text
+field("slussen-import-identifier") field("2") field(kind) field(identifier key) <fields of the kind>
+```
+
+for kinds `R` and `F`; kind `U` keeps its fields (the Bank Transaction's own Import Identifier, which carries the key,
+and the occurrence) with `field("2")`. A Re-upload has the version of its Bank Transaction's own Import Identifier.
+
+**The identifier key** (`BANK_ACCOUNT.import_identifier_key`) is set once, in the storage operation that adds the Bank
+Account (ADR-002 §3 O-15), and never changed afterwards: not when the Bank Account is identified again (UC-009 A6,
+A7, BR-007), not when its Bank Consent or Bank Session is renewed or its Data Provider gives it another reference, not
+when it is retired, restored or mapped again. It is, at that moment, the first of these that applies:
+
+1. `N:` and the `bank_account_fingerprint` of the Offered Bank Account it is added from (§8), when its Data Provider
+   delivers a number;
+2. otherwise `P:` and the `provider_reference` it is identified with, when its Data Provider identifies it with
+   certainty;
+3. otherwise, and for a Bank Account of a File Format, `G:` and its `generated_identifier` (§7).
+
+A key that another Bank Account already holds is replaced by the third form, so that no two Bank Accounts share one.
+The first two forms are derived from what the Source delivers, scoped by the Source and the Bank (§8), so that the same
+Bank Account added again on a new installation, after Start Over, or on another device from the same Source gets the
+same key and therefore the same Import Identifiers, and First Upload Matching finds Slussen's earlier Uploads by them
+(UC-003 BR-003). A restore and a start from the last good copy keep the stored key. Where the key cannot be derived
+again (a Bank Account of a File Format, one whose Data Provider delivers neither, or one added again from another
+Source or with another number), the Import Identifiers differ: the earlier Uploads are then Imports of Slussen's own
+that no Bank Transaction and no Sent Record holds, and a Bank Transaction that resembles one is Needs Review, never New
+(UC-003 BR-008), or Needs Review because its Import Identifier is held in another Budget Account (UC-003 BR-003).
+Because the key never changes once stored, a reconnect, a new Bank Consent or a new identification never makes a Bank
+Transaction upload a second time.
+
+**Which version a Bank Account produces.** A Bank Account with an `import_identifier_key` produces version 2; one
+without produces version 1 for every Bank Transaction, its Re-uploads included, for ever. The Migration to
+`slussen.db` version 7 (ADR-002 §7) gives every Bank Account its key and rewrites every stored Import Identifier from
+version 1 to version 2, all or nothing, only while no `sent_record` exists; once one exists, Import Identifiers have
+been sent and are permanent, so the Migration gives no key and rewrites nothing, and those Bank Accounts stay on
+version 1 while every Bank Account added later gets a key and version 2.
+
 ### 3. Test vectors
 
 `:core` holds the test vectors as a committed resource, `core/src/test/resources/import-identifier-v1.vectors`, and a
@@ -143,6 +187,21 @@ The canonical input of the first vector, for an implementer to check the encodin
 The first slice that computes Import Identifiers adds vectors for a negative and a positive amount, a payee with characters outside the Basic Multilingual
 Plane, and a Stable Reference with spaces at its ends (kept as they are).
 
+Version 2 (§2a), with invented keys; the version 1 vectors above stay and are still produced for a Bank Account
+without a key:
+
+| Kind | Inputs | Import Identifier |
+|---|---|---|
+| `R` | key `N:3f2a9c0e5b7d4168a2c4e6f8091b3d5f7a9c1e3b5d7f9a2c4e6081b3d5f7a9c1`; Source Key `example-provider`; Stable Reference `TX-0001` | `SLS2-j6h24pewyfrvqhiyuqhgfa4vjk` |
+| `R` | the same with key `P:ACC-EXAMPLE-7` | `SLS2-5ir7qmjk7pfxsy4csqgprc4zhl` |
+| `F` | key `G:0f8c2b6e-9a41-4d3c-8e57-2b9d6a1c4f80`; `example-format`; 2026-03-05; -12.500; payee `Example Bakery`; memo absent; occurrence 1 | `SLS2-w4wkjeoiekrjxjt3rkzdgwfaie` |
+| `F` | the same with occurrence 2 | `SLS2-i4pq5s7g6ihd4xd4w7t7rbb32n` |
+| `F` | the same as the first `F` with key `G:7d1e4a90-3b62-4c58-9f0d-5e8a2b7c1d36`: another Bank Account, another identifier | `SLS2-m3gsnfc56yxetwyfukcxqvvjaj` |
+| `U` | base `SLS2-j6h24pewyfrvqhiyuqhgfa4vjk`; occurrence 1 | `SLS2-pl6pxs56ovf77v4xhdvuvvbsf2` |
+
+The canonical input of the first version 2 vector:
+`25:slussen-import-identifier1:21:R66:N:3f2a9c0e5b7d4168a2c4e6f8091b3d5f7a9c1e3b5d7f9a2c4e6081b3d5f7a9c116:example-provider7:TX-0001`.
+
 ### 4. Where it is computed and stored
 
 - One function in `:core`, `slussen.core.identity.ImportIdentifierProtocol`, computes every Import Identifier. No
@@ -151,7 +210,8 @@ Plane, and a Stable Reference with spaces at its ends (kept as they are).
 - The identifier is computed once, when a Bank Transaction is first stored (ADR-002 §3, operations O-1 and O-3), and
   stored in `BANK_TRANSACTION.import_identifier`. A Re-upload identifier is computed when the Upload Plan that carries
   it is prepared (ADR-007 §4) and stored in `SENT_RECORD.import_identifier` when the plan is confirmed.
-- A stored Import Identifier is never recomputed, rewritten or migrated (ADR-002 §7). A later change of the stored
+- A stored Import Identifier is never recomputed, rewritten or migrated (ADR-002 §7), except once, by the Migration
+  to `slussen.db` version 7, from version 1 to version 2, while no Sent Record exists (§2a). A later change of the stored
   payee or memo of a transaction with a Stable Reference does not change its Import Identifier, because kind `R` does
   not use them.
 
@@ -186,11 +246,11 @@ collision that still occurs is detected, as NFR-020 and UC-003 BR-002 require:
 ### 6. The length the Budget App accepts, and later versions
 
 - A Budget App plug-in declares `importIdentifierMaxLength` with its source (ADR-001 §4.2; YNAB: 36, C-009). The core
-  checks at composition that it is at least the length of every protocol version this build produces (31 for
-  version 1). When it is not, the Budget App's contract test fails before release, and at run time the app refuses
+  checks at composition that it is at least the length of every protocol version this build produces (31 for versions 1 and 2). When it is not, the Budget App's contract test fails before release, and at run time the app refuses
   every Upload and shows why. An Import Identifier is never shortened to fit, because a shortened identifier is a
   different identifier.
-- Version 1 is frozen. A new version is made only by amending this ADR, together with a specification change that
+- Versions 1 and 2 are frozen (version 2 by S-B-100, which says in §2a how Bank Transactions already under version 1
+  are kept). A further version is made only by amending this ADR, together with a specification change that
   says how Bank Transactions already sent under version 1 are recognised. A build always recognises every version it
   ever produced (§1), and never recomputes a stored identifier under a newer version.
 - A Budget App that accepts fewer characters than version 1 produces therefore needs such an amendment before it can
