@@ -209,7 +209,7 @@ One of the Operator's or a household member's Bank Accounts at a Bank, as expose
 - `funded_by_budget_account_id` is filled only when `bank_account_type` is Credit Card; `transfer_partner_budget_account_id` is filled only when `bank_account_type` is not Credit Card.
 - Neither has a default; both start empty and every change is recorded in the Decision Journal.
 - A Retired Account keeps its identification, Account Mapping and history and can be restored.
-- `import_identifier_key` never changes once stored, also when the Bank Account is identified again, its Bank Consent is renewed or its `provider_reference` or `bank_account_fingerprint` changes; two Bank Accounts never have the same one (ADR-008 §2a).
+- `import_identifier_key` never changes once stored, also when the Bank Account is identified again, its Bank Consent is renewed or its `provider_reference` or `bank_account_fingerprint` changes; two Bank Accounts of the same Source (Data Provider or File Format) never have the same one (ADR-008 §2a); their Import Identifiers differ across Sources by the Source Key they carry.
 - `generated_identifier` never changes once stored; `name` never identifies the Bank Account (UC-009 BR-011).
 - A Bank Account without an Account Mapping keeps its identification and history and is neither compared nor offered for Upload until the Operator maps it again (UC-009).
 

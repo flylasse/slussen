@@ -510,8 +510,11 @@ stored data, and none deletes it.
 - **`slussen.db` version 7 (S-B-101).** The Migration from version 6 adds one column,
   `bank_account.import_identifier_key` (TEXT, nullable; the entity model's length), and, in the same transaction, all
   or nothing: when `sent_record` holds no row, it gives every `bank_account`, in the order of its `id`, its key in the forms of ADR-008 §2a (from its stored
-  `bank_account_fingerprint`, else its Data Provider's Source Key and `provider_reference`, else its
-  `generated_identifier`, a key an earlier Bank Account already took replaced by the last form); a restored backup of
+  `bank_account_fingerprint`, else its Data Provider's Source Key and `provider_reference`, else, for a Bank Account
+  of a File Format with its balance from a Data Provider, that Data Provider's Source Key and its
+  `balance_provider_reference` (the form `B:`, amended after the review of G-47, so that the Migration and O-15 give
+  such a Bank Account the same key), else its `generated_identifier`, a key an earlier Bank Account of the same Source
+  already took replaced by the last form); a restored backup of
   version 6 gets its keys from its own data at the start that migrates it and rewrites every `bank_transaction.import_identifier` from version 1
   to version 2, recomputing it from the stored row (ADR-008 §2, §2a). Before it writes, it checks that no two Bank
   Transactions of one Bank Account would get the same new Import Identifier; when two would, or when `sent_record`

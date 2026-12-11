@@ -139,17 +139,22 @@ A7, BR-007), not when its Bank Consent or Bank Session is renewed or its Data Pr
 when it is retired, restored or mapped again. It is, at that moment, the first of these that applies:
 
 1. `N:` and the `bank_account_fingerprint` (§8) of the Offered Bank Account it is added from, when its Data Provider
-   delivers a number, or, for a Bank Account of a File Format added with its balance from a Data Provider (UC-013 A4),
-   of the Offered Bank Account chosen for its balance, as a Bank Account fetched from it would get;
+   delivers a number;
 2. otherwise `P:` followed by `field(Source Key)` and `field(provider_reference)` in the encoding of §2, for the
    `provider_reference` it is identified with, when its Data Provider identifies it with certainty;
-3. otherwise, and for a Bank Account of a File Format without such a balance, `G:` and its `generated_identifier` (§7).
+3. for a Bank Account of a File Format added with its balance from a Data Provider (UC-013 A4), `B:` followed by
+   `field(Source Key of that Data Provider)` and `field(balance_provider_reference)` in the encoding of §2, the
+   reference of the Offered Bank Account chosen for its balance, which `slussen.db` keeps (amended after the review of
+   G-47: both O-15 and the Migration of ADR-002 §7 hold these, while the fingerprint of that Offered Bank Account lives
+   only in `device.db`);
+4. otherwise, and for a Bank Account of a File Format without such a balance, `G:` and its `generated_identifier` (§7).
 
-A key that another Bank Account already holds is replaced by the third form, so that no two Bank Accounts share one;
-since the first two forms are scoped by the Source, this happens only within one Source. The Migration of ADR-002 §7
-gives the keys in the order of the Bank Accounts' `id`, so that of two that would share one, the older keeps it. The
-fingerprint is written in lower-case hexadecimal.
-The first two forms are derived from what the Source delivers, scoped by the Source and the Bank (§8), so that the same
+A key that another Bank Account of the same Source (its Data Provider, or its File Format) already holds is replaced by
+the last form, so that no two Bank Accounts of one Source share one; the key never depends on the Bank Accounts of
+another Source or on the order in which they were added. The Migration of ADR-002 §7 gives the keys in the order of
+the Bank Accounts' `id`, so that of two of one Source that would share one, the older keeps it. The fingerprint is
+written in lower-case hexadecimal.
+The first three forms are derived from what the Source delivers, scoped by the Source and the Bank (§8), so that the same
 Bank Account added again on a new installation, after Start Over, or on another device from the same Source gets the
 same key and therefore the same Import Identifiers, and First Upload Matching finds Slussen's earlier Uploads by them
 (UC-003 BR-003). A restore and a start from the last good copy keep the stored key. A restore of a backup made before `slussen.db` version 7 is migrated at that start, and its keys come from the
@@ -207,6 +212,7 @@ without a key:
 | `F` | key `G:0f8c2b6e-9a41-4d3c-8e57-2b9d6a1c4f80`; `example-format`; 2026-03-05; -12.500; payee `Example Bakery`; memo absent; occurrence 1 | `SLS2-w4wkjeoiekrjxjt3rkzdgwfaie` |
 | `F` | the same with occurrence 2 | `SLS2-i4pq5s7g6ihd4xd4w7t7rbb32n` |
 | `F` | the same as the first `F` with key `G:7d1e4a90-3b62-4c58-9f0d-5e8a2b7c1d36`: another Bank Account, another identifier | `SLS2-m3gsnfc56yxetwyfukcxqvvjaj` |
+| `F` | the same as the first `F` with key `B:16:example-provider13:ACC-BALANCE-3`: a Bank Account of a File Format with its balance from `example-provider`, reference `ACC-BALANCE-3` (added after the review of G-47) | `SLS2-4xnoydckme7fb4xmg46yw6jook` |
 | `U` | base `SLS2-j6h24pewyfrvqhiyuqhgfa4vjk`; occurrence 1 | `SLS2-pl6pxs56ovf77v4xhdvuvvbsf2` |
 
 The canonical input of the first version 2 vector:
