@@ -13,11 +13,15 @@ data class ReviewDecisionWrite(
     val decision: StoredReviewDecision?,
     val conclusions: ComparisonConclusions,
     /**
-     * UC-004 A13 "It is in the Budget App": the stored Sent Record of the Bank Transaction, not yet known or unknown,
-     * that O-13 records with the outcome Operator Confirmed (S-B-88), with the Review Decision of the write beside it.
+     * UC-004 A13: the stored Sent Record of the Bank Transaction and the outcome O-13 records for it in the same
+     * transaction: Operator Confirmed or Operator Set Aside for an unknown send, or Unknown again when the Operator
+     * withdraws his answer; the Review Decision of the write is stored beside it.
      */
-    val alreadyPresent: StoredSentRecord? = null,
+    val sentRecordChange: SentRecordChange? = null,
 )
+
+/** UC-004 A13: the stored Sent Record [record] whose outcome O-13 sets to [outcome], only from the outcome it has. */
+data class SentRecordChange(val record: StoredSentRecord, val outcome: SentRecordOutcome)
 
 /**
  * What the core's rule answers inside O-13: [write] is what is stored, null when the rule refuses and nothing is stored;
@@ -37,7 +41,7 @@ interface ReviewStore {
      * O-13, all or nothing: reads the [ComparisonData] of [budgetIds] from storage exactly as O-5 reads it, asks [rule]
      * (the core's rules, applied inside the transaction to what is stored) and, when it gives a [ReviewRuling.write],
      * stores or removes the Review Decision of its Bank Transaction, or records its [ReviewDecisionWrite.alreadyPresent]
-     * Sent Record Operator Confirmed (UC-004 A13), writes every Transaction Status of its conclusions
+     * Sent Record's [ReviewDecisionWrite.sentRecordChange] (UC-004 A13), writes every Transaction Status of its conclusions
      * that changed and their Transfers as O-5 does, and raises `coordinator_state.state_version` (ADR-007 §6 step 2).
      * `comparison_pending` is left as it is. When the rule gives no write, nothing is stored and nothing is raised.
      */

@@ -40,6 +40,12 @@ enum class SentRecordOutcome(val text: String) {
      * counts by its Sent Record whatever a read of the Budget App shows, and is never sent again.
      */
     OperatorConfirmed("Operator Confirmed"),
+
+    /**
+     * UC-004 A13 (S-B-91): the Operator answered "It is not" for a send whose outcome was not known: settled, read no
+     * more, counted in no lock and for no Transfer Counterpart; the Bank Transaction counts it as no send.
+     */
+    OperatorSetAside("Operator Set Aside"),
 }
 
 /** The `Values:` of `TRANSFER_COUNTERPART.state`: where a Transfer Counterpart stands (UC-005, UC-006). */
@@ -66,6 +72,11 @@ data class StoredReviewDecision(
     val chosen: ChosenBudgetAppTransaction?,
     /** The time the Operator made or last changed the decision. */
     val decidedAt: Instant,
+    /**
+     * UC-004 BR-006 (S-B-89): for an Import Anyway decided against a reason that says never New, the Budget App
+     * Transaction that reason rested on (`chosen_budget_app_reference`); null otherwise.
+     */
+    val ruledOn: String? = null,
 )
 
 /**
@@ -114,7 +125,13 @@ data class StoredTransferCounterpart(
  * becomes Written (it was not yet known, unknown or Rejected), or stays Already Present, with the Budget App's
  * identifier [budgetAppReference] of the transaction its Budget Account holds under its Import Identifier.
  */
-data class SentRecordSettled(val record: StoredSentRecord, val outcome: SentRecordOutcome, val budgetAppReference: String)
+data class SentRecordSettled(
+    val record: StoredSentRecord,
+    val outcome: SentRecordOutcome,
+    val budgetAppReference: String,
+    /** UC-003 BR-017 (S-B-90): the Budget Account a present transaction holding its Import Identifier lies in, when not the record's own; null otherwise. */
+    val budgetAccountId: Long? = null,
+)
 
 /**
  * A Transfer Counterpart as O-5 reconciles it from the stored links (ADR-001 §4.2.3, ADR-002 §3 O-5, UC-003 BR-017,

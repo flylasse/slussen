@@ -1046,7 +1046,7 @@ class UC003CompareWithTheBudgetAppTest {
     }
 
     @Test
-    @UseCase(id = "UC-003", scenario = "A4: Already-Present Decision No Longer Holds", businessRules = ["BR-009", "BR-014"])
+    @UseCase(id = "UC-003", scenario = "A4: Review Decision No Longer Holds", businessRules = ["BR-009", "BR-014"])
     @DisplayName("A4, BR-009: an Already Present decision holds while the chosen Budget App Transaction exists, is in the Budget Account recorded with the decision and has the amount recorded with it: the Bank Transaction is Already In Budget App; when it was deleted, is in another Budget Account or has another amount, the Bank Transaction is Decision No Longer Holds, waits for the Operator again, is never eligible, and the change is journaled")
     fun alreadyPresentIsRecheckedAtEveryComparison() = runTest {
         ready()

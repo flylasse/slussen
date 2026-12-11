@@ -48,6 +48,9 @@ enum class BlockedReason {
 
     /** UC-008 BR-006 (S-B-88): the Budget App's latest list of Budgets no longer holds this Budget; nothing of it is read or sent. */
     BudgetNoLongerInBudgetApp,
+
+    /** UC-008 BR-006 (S-B-100): the Bank Account has no identifier key, so nothing of it is uploaded. */
+    NoImportIdentifierKey,
 }
 
 /** The action that removes a Blocked Reason (UC-008 BR-006, A6). */
@@ -75,6 +78,9 @@ enum class Remedy {
 
     /** UC-001 A20: sign in to the Bank again at the Data Provider, then fetch again. */
     SignInAtDataProvider,
+
+    /** UC-008 BR-006, UC-010 A12: Start Over, which gives every Bank Account an identifier key. */
+    StartOver,
 }
 
 /**

@@ -164,10 +164,10 @@ data class ComparisonData(
     /** Whether a First Upload Matching is open (`recovery_check` without `confirmed_at`, UC-003 BR-006, BR-019). */
     val firstUploadMatchingOpen: Boolean = false,
     /**
-     * The latest `recovery_check.opened_at`, open or confirmed, null when none was ever opened: a Review Decision decided
-     * before it came with data that may lack what Slussen recorded since (UC-003 A4, S-B-88).
+     * Whether a First Upload Matching is open whose Comparison has not run (`compared_at` empty): no Review Decision is
+     * taken then (UC-004 A12, S-B-89).
      */
-    val firstUploadMatchingOpenedAt: Instant? = null,
+    val firstUploadMatchingAwaitsComparison: Boolean = false,
 )
 
 /**

@@ -56,7 +56,7 @@
 2. Slussen shows the Blocked Reason "currency mismatch" for the Bank Account.
 3. Use case continues at step 2 for the other Bank Accounts.
 
-### A4: Already-Present Decision No Longer Holds
+### A4: Review Decision No Longer Holds
 
 **Trigger:** The Budget App Transaction that the Operator chose as already present was deleted, is now in another Budget Account, or has another amount, or an Import Anyway, or a Re-upload not yet sent, no longer holds against a reason that says never New (UC-004 BR-006) (step 3)    
 **Flow:**

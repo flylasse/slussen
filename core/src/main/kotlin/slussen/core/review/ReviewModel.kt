@@ -86,6 +86,9 @@ enum class Undecidable {
      * transactions of it; no Review Decision is taken until the Budget App is read.
      */
     PeriodReadOwed,
+
+    /** UC-004 A12 (S-B-89): a First Upload Matching is open whose Comparison has not run, so the reasons to decide on are not shown yet. */
+    FirstUploadMatchingNotCompared,
 }
 
 /**

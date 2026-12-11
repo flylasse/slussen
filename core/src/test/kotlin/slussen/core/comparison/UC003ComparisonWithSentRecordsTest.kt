@@ -1101,7 +1101,7 @@ class UC003ComparisonWithSentRecordsTest {
     }
 
     @Test
-    @UseCase(id = "UC-003", scenario = "A4: Already-Present Decision No Longer Holds", businessRules = ["BR-003", "BR-009"])
+    @UseCase(id = "UC-003", scenario = "A4: Review Decision No Longer Holds", businessRules = ["BR-003", "BR-009"])
     @DisplayName("A4 (S-B-88, review C3 item 3): an Import Anyway restored with data older than the start that opened a First Upload Matching no longer holds once the Bank Transaction's Import Identifier is held only in another Budget Account: Decision No Longer Holds, never New")
     fun aRestoredImportAnywayNoLongerHoldsAgainstAnIdentifierHeldElsewhere() = runTest {
         ready()
@@ -1118,7 +1118,7 @@ class UC003ComparisonWithSentRecordsTest {
     }
 
     @Test
-    @UseCase(id = "UC-003", scenario = "A4: Already-Present Decision No Longer Holds", businessRules = ["BR-008"])
+    @UseCase(id = "UC-003", scenario = "A4: Review Decision No Longer Holds", businessRules = ["BR-008"])
     @DisplayName("A4 (review C3 item 3): an Import Anyway taken on this data, after the First Upload Matching opened, on S-B-67's own reason still holds: New")
     fun anImportAnywayTakenOnTheReasonItselfHolds() = runTest {
         ready()
@@ -1136,7 +1136,7 @@ class UC003ComparisonWithSentRecordsTest {
     }
 
     @Test
-    @UseCase(id = "UC-003", scenario = "A4: Already-Present Decision No Longer Holds", businessRules = ["BR-001"])
+    @UseCase(id = "UC-003", scenario = "A4: Review Decision No Longer Holds", businessRules = ["BR-001"])
     @DisplayName("A4 (review C3 item 3): a restored Import Anyway no longer holds once the Bank Transaction could be the late other side of an uploaded Transfer")
     fun aRestoredImportAnywayNoLongerHoldsAgainstALateSide() = runTest {
         uploadedLonelyTransfer()
