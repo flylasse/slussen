@@ -8,7 +8,7 @@ For the merge of draft PR #37 (branch `build-out`). Drawn from `docs/build_out_p
 
 - **Approve or refuse** each specification change in section 2. A refusal means rework before the merge (plan §2, point 3).
 - **Answer** the questions in section 3, the first table first. Where you give no answer, what is built stays.
-- **Before the first real Upload, run the plan's §7 in order A to G.** First the strongest model's new audit of C3, C5a and C5b as they now stand (row A1), then every E-10 live case on a throwaway Budget (part F). Section 4 points to the other rows.
+- **Before the first real Upload, run the plan's §7 in the order you decided on 2026-12-11:** the Windows gate (part B), then every E-10 live case on a throwaway Budget (part F), so the live results firm up the specification; then the strongest model's audit of C3, C5a and C5b, once, on the result (row A1); the first real Upload (part G) last.
 
 ## 2. Specification changes to approve (S-B-nn)
 
@@ -318,7 +318,7 @@ The plan's G table has no column of its own for a question. Each row records a g
 - C2, W4-R1, the audit of Wave 4, S-B-99: the live cases → §7 part F (cases 1 to 30).
 
 **Owed to you:**
-- **The new audit by the strongest model** of C3 (round 4 was not reviewed on its own), C5a and C5b → §7 row A1. Row A1's text still describes the earlier, wider audit; read it as this one.
+- **The new audit by the strongest model** of C3 (round 4 was not reviewed on its own), C5a and C5b → §7 row A1.
 - **After real data:** whether to trust a Bank's own references (Q-05, issue #7), and G-35, G-42 and G-39 (3) from section 3.
 - **The HSA file's first overlapping export** (§7 Wave 5, item 1). A line the Bank moves outside the later export's dates still comes in New (W4-R2, S-B-96 kept narrow). Watch for one.
 - **G-52 (C4's assumption, now in §6):** Read Period Lengthened opens a First Upload Matching only if one was confirmed before. Confirm it, or ask for another rule.
