@@ -10,7 +10,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,8 +28,6 @@ import slussen.app.ui.theme.SlussenColors
 class UploadActions(
     val onBack: () -> Unit = {},
     val onConfirm: () -> Unit = {},
-    val onWrite: () -> Unit = {},
-    val onNotNow: () -> Unit = {},
     val onCancel: () -> Unit = {},
     /** UC-006 A3: a transaction waiting for a decision opens its Review Decision or Transfer Decision on top of the plan. */
     val onDecide: (WaitingLineUi) -> Unit = {},
@@ -136,15 +133,11 @@ private fun Plan(stage: UploadStage.Awaiting, actions: UploadActions) {
         item {
             Muted(plan.footer)
             stage.answer?.let { Text(it, color = SlussenColors.Amber, fontSize = 12.sp) }
-            val write = stage.write
-            if (write == null) {
-                Button(onClick = actions.onConfirm, enabled = stage.confirm.enabled) { Text(stage.confirm.text) }
-            } else {
-                // Step 4: the second, distinct control; one slip of the finger on Confirm writes nothing.
-                Button(onClick = actions.onWrite, enabled = write.enabled) { Text(write.text) }
-                TextButton(onClick = actions.onNotNow) { Text(UploadTexts.NOT_NOW) }
+            // Step 4 (`#awaiting`): one Confirm Upload Plan beside Cancel; the plan with its sums above is what it confirms.
+            Row {
+                Button(onClick = actions.onConfirm, enabled = stage.confirm.enabled, modifier = Modifier.padding(end = 8.dp)) { Text(stage.confirm.text) }
+                OutlinedButton(onClick = actions.onCancel, enabled = stage.cancel.enabled) { Text(stage.cancel.text) }
             }
-            OutlinedButton(onClick = actions.onCancel, enabled = stage.cancel.enabled) { Text(stage.cancel.text) }
         }
     }
 }
@@ -164,7 +157,10 @@ private fun Outcome(outcome: OutcomeUi, actions: UploadActions) {
         }
         items(outcome.groups + listOfNotNull(outcome.counterparts)) { group ->
             SlussenCard {
-                Text(group.name, color = SlussenColors.Text, fontWeight = FontWeight.SemiBold)
+                Row(Modifier.fillMaxWidth()) {
+                    Text(group.name, color = SlussenColors.Text, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    group.net?.let { Text(it, color = SlussenColors.Text, fontWeight = FontWeight.SemiBold) }
+                }
                 Muted(group.tallies.joinToString(" · "))
                 group.items.forEach { item ->
                     Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {

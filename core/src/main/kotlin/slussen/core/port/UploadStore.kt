@@ -259,6 +259,13 @@ interface UploadStore {
     suspend fun bankAccountsOf(bankTransactionIds: Set<Long>): Map<Long, Long>
 
     /**
+     * The other Budget Account each Sent Record sent as a linked transfer named, by the record's `id`, from the plan that
+     * sent it (`sent_record.upload_plan_id`): the source O-6 reads as [UploadPlanGround.linkedTo], which the Review
+     * Decision sheet uses too, so a send it says can be retried is one a plan sends again as it was sent (UC-004 A13).
+     */
+    suspend fun linkedSends(): Map<Long, Long>
+
+    /**
      * The latest confirmed Upload Plan of Budget [budgetId] with what it wrote, read back (S-B-74), or null when there is
      * none or a later plan of the Budget was prepared since.
      */

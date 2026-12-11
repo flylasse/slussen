@@ -32,7 +32,7 @@ import slussen.pluginapi.testfixtures.UseCase
 
 /**
  * The Upload screens on a device (UC-006; `upload-plan.html`, `upload-outcome.html`): the plan with money first and the
- * confirmation in two distinct controls, the writing without Back, the outcome in words that are true, and the entry on
+ * one Confirm Upload Plan beside Cancel, the writing without Back, the outcome in words that are true, and the entry on
  * the Budget tab. Invented data only (C-005).
  */
 @OptIn(ExperimentalTestApi::class)
@@ -64,40 +64,38 @@ class UC006UploadToTheBudgetAppScreenIT {
         footer = "In 0.00 · Out −42.50",
     )
 
-    private fun awaiting(write: UploadButtonUi?) = UploadUi(
+    private fun awaiting(confirm: UploadButtonUi = UploadButtonUi(UploadTexts.CONFIRM, enabled = true)) = UploadUi(
         1, null, "Household",
-        UploadStage.Awaiting(plan(), UploadButtonUi(UploadTexts.CONFIRM, enabled = write == null), write, UploadButtonUi(UploadTexts.CANCEL, enabled = true), null),
+        UploadStage.Awaiting(plan(), confirm, UploadButtonUi(UploadTexts.CANCEL, enabled = true), null),
     )
 
     @Test
     @UseCase(id = "UC-006", scenario = "Main Success Scenario", businessRules = ["BR-002"])
-    @DisplayName("Steps 3-4 (#awaiting): the plan shows money first with its expiry; Confirm only arms, and the write is a second, distinct control")
-    fun confirmingTakesTwoDistinctControls() = compose.use {
+    @DisplayName("Steps 3-4 (#awaiting): the plan shows money first with its expiry; one Confirm Upload Plan beside Cancel confirms it, with no second control")
+    fun oneConfirmBesideCancel() = compose.use {
         var confirmed = 0
-        var written = 0
-        setContent { SlussenTheme { UploadScreen(awaiting(write = null), UploadActions(onConfirm = { confirmed++ }, onWrite = { written++ })) } }
+        var cancelled = 0
+        setContent { SlussenTheme { UploadScreen(awaiting(), UploadActions(onConfirm = { confirmed++ }, onCancel = { cancelled++ })) } }
 
         onNodeWithText("Out −42.50").assertExists()
         onNodeWithText("Expiry 14:10", substring = true).assertExists()
+        onNodeWithText(UploadTexts.CANCEL).assertIsEnabled()
         onNodeWithText(UploadTexts.CONFIRM).performClick()
         assertEquals(1, confirmed)
-        assertEquals(0, written)
+        assertEquals(0, cancelled)
         onNodeWithText("Write 1 transaction", substring = true).assertDoesNotExist()
     }
 
     @Test
     @UseCase(id = "UC-006", scenario = "Main Success Scenario", businessRules = ["BR-001"])
-    @DisplayName("Step 4: once armed, Confirm is no longer pressable, the write control and Not now are shown")
-    fun anArmedConfirmationShowsTheWrite() = compose.use {
-        var written = 0
-        setContent {
-            SlussenTheme { UploadScreen(awaiting(UploadButtonUi("Write 1 transaction to $app", enabled = true)), UploadActions(onWrite = { written++ })) }
-        }
+    @DisplayName("Step 4: a Confirm that is not pressable, as after a refusal at the expiry, calls nothing")
+    fun aConfirmNotPressableCallsNothing() = compose.use {
+        var confirmed = 0
+        setContent { SlussenTheme { UploadScreen(awaiting(UploadButtonUi(UploadTexts.CONFIRM, enabled = false)), UploadActions(onConfirm = { confirmed++ })) } }
 
         onNodeWithText(UploadTexts.CONFIRM).assertIsNotEnabled()
-        onNodeWithText(UploadTexts.NOT_NOW).assertIsEnabled()
-        onNodeWithText("Write 1 transaction to $app").performClick()
-        assertEquals(1, written)
+        onNodeWithText(UploadTexts.CONFIRM).performClick()
+        assertEquals(0, confirmed)
     }
 
     @Test
@@ -105,7 +103,7 @@ class UC006UploadToTheBudgetAppScreenIT {
     @DisplayName("Steps 5-12 (#writing): while it writes the screen says leaving changes nothing, and offers no Back")
     fun theWritingCannotBeCancelledByLeaving() = compose.use {
         setContent {
-            SlussenTheme { UploadScreen(UploadUi(1, null, "Household", UploadStage.Writing(UploadTexts.writingSteps(app, 1), UploadTexts.WRITING_NOTE)), UploadActions()) }
+            SlussenTheme { UploadScreen(UploadUi(1, null, "Household", UploadStage.Writing(UploadTexts.writingSteps(app, 1, 0), UploadTexts.WRITING_NOTE)), UploadActions()) }
         }
 
         onNodeWithText(UploadTexts.WRITING_NOTE).assertExists()
@@ -120,12 +118,12 @@ class UC006UploadToTheBudgetAppScreenIT {
         val outcome = OutcomeUi(
             title = "Household", subtitle = null, writtenIn = null, writtenOut = null,
             groups = listOf(OutcomeGroupUi("Checking", listOf("Outcome Unknown 1"), listOf(OutcomeItemUi("Corner Grocer", "−42.50", "Outcome Unknown", null)))),
-            counterparts = null, notes = listOf(UploadTexts.unknown(app, 1)), actions = emptyList(), readBack = false,
+            counterparts = null, notes = listOf(UploadTexts.unknown(app, 1, refuses = true)), actions = emptyList(), readBack = false,
         )
         setContent { SlussenTheme { UploadScreen(UploadUi(1, null, "Household", UploadStage.Outcome(outcome)), UploadActions()) } }
 
         onNodeWithText("Outcome Unknown 1").assertExists()
-        onNodeWithText(UploadTexts.unknown(app, 1)).assertExists()
+        onNodeWithText(UploadTexts.unknown(app, 1, refuses = true)).assertExists()
         onNodeWithText("Written", substring = true).assertDoesNotExist()
     }
 

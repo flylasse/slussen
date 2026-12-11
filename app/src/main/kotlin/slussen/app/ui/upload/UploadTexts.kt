@@ -11,7 +11,6 @@ object UploadTexts {
     const val CONFIRM = "Confirm Upload Plan"
     const val CANCEL = "Cancel"
     const val CANCELLING = "Cancelling…"
-    const val NOT_NOW = "Not now"
     const val NOTHING_WRITTEN = "Nothing was written."
     const val CANCELLED = "Cancelled · nothing written"
     const val DISCARDED = "Upload Plan discarded · nothing written"
@@ -24,15 +23,15 @@ object UploadTexts {
 
     fun reading(app: String) = listOf("Reading $app", "Compare", "Upload Plan")
 
-    fun writingSteps(app: String, transactions: Int) = listOf("Checked", "Writing ${transactions(transactions)} to $app", "Counterparts Cleared", "Compare")
+    /** Steps 5 to 12 (`#writing`): what the confirmed plan writes, its transactions only, or its Transfer Counterparts alone. */
+    fun writingSteps(app: String, transactions: Int, counterparts: Int) = listOf("Checked", writing(app, transactions, counterparts), "Counterparts Cleared", "Compare")
+
+    private fun writing(app: String, transactions: Int, counterparts: Int): String = when {
+        transactions > 0 -> "Writing ${transactions(transactions)} to $app"
+        else -> "Marking ${if (counterparts == 1) "1 Transfer Counterpart" else "$counterparts Transfer Counterparts"} Cleared in $app"
+    }
 
     fun transactions(count: Int) = if (count == 1) "1 transaction" else "$count transactions"
-
-    /** Step 4: the second, distinct control that confirms what the plan writes. */
-    fun write(app: String, transactions: Int, counterparts: Int): String = when {
-        transactions > 0 -> "Write ${transactions(transactions)} to $app"
-        else -> "Mark ${if (counterparts == 1) "1 Transfer Counterpart" else "$counterparts Transfer Counterparts"} Cleared in $app"
-    }
 
     fun expiresAt(at: Instant, formats: Formats) = "Expiry ${formats.time(at)}"
 
@@ -72,15 +71,16 @@ object UploadTexts {
             UploadStage.NoPlan("No Upload Plan · credentials of $app missing", "$NOTHING_WRITTEN Enter the credentials of $app.", listOf(UploadAction.EnterCredentials))
         PreparationRefusal.FirstUploadMatchingOpen ->
             UploadStage.NoPlan("No Upload Plan · Uploads wait for First Upload Matching", null, listOf(UploadAction.StartFirstUploadMatching))
+        // A14 of UC-006: the Budget must be read first, and why; the read and its Comparison are offered here.
         PreparationRefusal.PeriodReadOwed -> UploadStage.NoPlan(
             "No Upload Plan · a read of the read period is owed",
-            "$NOTHING_WRITTEN Read $app again on the Budget tab; then review the Upload Plan again.",
-            listOf(UploadAction.TryAgain),
+            "$NOTHING_WRITTEN This Budget must be read from $app first: its read period grew, or it gained a Budget Account, since its last read.",
+            listOf(UploadAction.ReadAndCompare),
         )
         PreparationRefusal.ComparisonPending -> UploadStage.NoPlan(
             "No Upload Plan · a Comparison is not finished",
-            "$NOTHING_WRITTEN Read $app again on the Budget tab; then review the Upload Plan again.",
-            listOf(UploadAction.TryAgain),
+            "$NOTHING_WRITTEN The Comparison of this Budget must finish first; reading $app compares it again.",
+            listOf(UploadAction.ReadAndCompare),
         )
         PreparationRefusal.ConsentRequestUnanswered -> UploadStage.NoPlan(
             "No Upload Plan · a Bank Consent request waits for its answer",
@@ -144,24 +144,46 @@ object UploadTexts {
 
     fun rejectedReadBack(app: String) = "$app refused it; its reason was shown right after the Upload only."
 
-    /** A8 in this process: every unknown send left for the Budget App. */
-    fun unknown(app: String, count: Int) =
-        "Not confirmed: whether ${if (count == 1) "it" else "each"} reached $app is not known. ${afterUnknown(app)}"
+    /** A8 in this process: every unknown send left for the Budget App; [refuses] is what its part declares (BR-007). */
+    fun unknown(app: String, count: Int, refuses: Boolean) =
+        "Not confirmed: whether ${if (count == 1) "it" else "each"} reached $app is not known. ${afterUnknown(app, refuses)}"
 
     /** A8 read back: a send that left and one the Upload stopped before are no longer told apart (S-B-74). */
-    fun unknownReadBack(app: String) = "Not confirmed: whether each reached $app is not known, or it was not sent. ${afterUnknown(app)}"
+    fun unknownReadBack(app: String, refuses: Boolean) =
+        "Not confirmed: whether each reached $app is not known, or it was not sent. ${afterUnknown(app, refuses)}"
 
-    private fun afterUnknown(app: String) =
-        "Slussen checks at its next read of $app, resends it only to the same Budget Account, and sends it nowhere else before."
+    /**
+     * BR-007 and A13 of UC-004, true in each configuration: a resend only to the same Budget Account where it can be sent
+     * again as it was sent and the Budget App refuses a reused Import Identifier; otherwise a decision comes first.
+     */
+    private fun afterUnknown(app: String, refuses: Boolean) = "Slussen checks at its next read of $app and sends it nowhere before. ${sentAgain(app, refuses)}"
+
+    private fun sentAgain(app: String, refuses: Boolean) = if (refuses) {
+        "If it can then be sent again as it was sent, a later Upload Plan resends it only to the same Budget Account; if not, " +
+            "its Bank Transaction asks you whether it is in $app."
+    } else {
+        "$app does not refuse an Import Identifier sent again, so nothing is sent again before your decision on its Bank Transaction."
+    }
 
     /** UC-014 BR-005, S-B-85: the Upload stopped before a request left for these; never told as ones that may have arrived. */
-    fun notLeft(count: Int) =
+    fun notLeft(count: Int, app: String, refuses: Boolean) =
         "Not sent: the Upload stopped before ${if (count == 1) "this one was" else "these were"} sent. Each stays Outcome Unknown until " +
-            "the next read, and is sent again only to the same Budget Account."
+            "the next read of $app. ${sentAgain(app, refuses)}"
 
     fun retryRefused(app: String, reason: String) = "$app refused the resend: \"${bounded(reason)}\". The earlier send may have arrived."
 
     fun notStored(app: String) = "Its outcome could not be stored; it counts as Outcome Unknown until the next read of $app."
+
+    /** C5b `stored=false`: the Budget App wrote it, but its outcome is not stored. */
+    const val WRITTEN_NOT_STORED = "Written · not stored"
+
+    fun writtenNotStored(app: String) = "$app wrote it, but Slussen could not store that; it counts as Outcome Unknown until the next Comparison."
+
+    /** A10 (`upload-outcome.html#not-linked`): a Transfer Leg written as an ordinary transaction. */
+    const val WRITTEN_AS_ORDINARY = "Written as ordinary"
+
+    fun notLinked(app: String) =
+        "$app cannot link a Transfer; the other Transfer Leg stays an ordinary Bank Transaction and is uploaded too."
 
     fun stopped(app: String, credentials: Boolean) =
         if (credentials) "$app refused Slussen's credentials; nothing more was sent. Enter them again." else "The Upload stopped before it finished; nothing more was sent."
@@ -183,7 +205,11 @@ object UploadTexts {
     const val NO_OUTCOME_DETAIL = "No confirmed Upload Plan of this Budget is stored since its last plan was prepared."
     const val OUTCOME_NOT_READ = "The Upload outcome could not be read from storage. Open it again to see it."
 
-    fun prepared(at: String) = "Upload Plan prepared $at"
+    /** BR-019 (`#read-back`): when the plan was confirmed, from the `sent_at` of its Sent Records. */
+    fun confirmed(at: String) = "confirmed $at"
+
+    /** A plan of clearings alone stores no Sent Record: when it was prepared. */
+    fun prepared(at: String) = "prepared $at"
 
     /** UC-006 step 1 (`budget.html`): the entry of a Budget tab. */
     fun entry(eligible: Int, firstUploadMatching: Boolean): String = when {
@@ -199,4 +225,10 @@ object UploadTexts {
 
     /** UC-006 BR-005: shown on every other screen while the Upload is being written. */
     fun writingBanner(app: String) = "An Upload is being written to $app · setup is paused until the Upload is written"
+
+    /** BR-019: once written while the Operator was elsewhere, every other screen leads to its outcome until it is seen. */
+    fun writtenBanner(app: String) = "The Upload to $app is written · see its outcome"
+
+    /** BR-019: the confirmation ended without an outcome to show (A5 to A7, A3), seen on the Upload screen. */
+    fun endedBanner(app: String) = "The Upload to $app has ended · see what it came to"
 }

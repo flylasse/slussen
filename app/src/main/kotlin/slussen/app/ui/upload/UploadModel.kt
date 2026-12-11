@@ -20,6 +20,9 @@ enum class UploadAction(val title: String) {
     /** A15: ask again after a read that failed. */
     TryAgain("Try again"),
 
+    /** A14 and a Comparison not finished (ADR-007 §3a): the read of the Budget App and its Comparison, then the plan again. */
+    ReadAndCompare("Read and compare"),
+
     /** A6, A15, UC-014 BR-005: the Blocked Reason "credentials refused" or missing, removed by entering them again. */
     EnterCredentials("Enter credentials"),
 
@@ -96,13 +99,16 @@ data class PlanUi(
 /** The outcome of one transaction in its Budget Account (UC-006 step 13, A8, A9). */
 data class OutcomeItemUi(val text: String, val amount: String, val result: String, val reason: String?)
 
-/** One Budget Account of the outcome: its tallies in words that are true, and each transaction that was not written. */
-data class OutcomeGroupUi(val name: String, val tallies: List<String>, val items: List<OutcomeItemUi>)
+/**
+ * One Budget Account of the outcome: its tallies in words that are true, the net of what was written in it (null when
+ * nothing was), and each transaction that was not written or was written otherwise than planned (A10, not stored).
+ */
+data class OutcomeGroupUi(val name: String, val tallies: List<String>, val items: List<OutcomeItemUi>, val net: String? = null)
 
 /** What the Upload came to (UC-006 step 13; `upload-outcome.html`), in this process or read back from what is stored. */
 data class OutcomeUi(
     val title: String,
-    /** The read back's "confirmed 14:40"; null in the process that wrote it. */
+    /** The read back's "confirmed 14:40" ("prepared" for a plan of clearings alone); null in the process that wrote it. */
     val subtitle: String?,
     val writtenIn: String?,
     val writtenOut: String?,
@@ -129,13 +135,12 @@ sealed interface UploadStage {
     ) : UploadStage
 
     /**
-     * Steps 3 and 4: the plan awaits confirmation. [confirm] arms the confirmation; [write] is the second, distinct
-     * control that confirms, shown only once armed, so that one slip of the finger writes nothing.
+     * Steps 3 and 4: the plan awaits confirmation; [confirm] beside [cancel] confirms the plan with its sums as shown
+     * (`upload-plan.html#awaiting`). A second tap is stopped by the writing that the first starts.
      */
     data class Awaiting(
         val plan: PlanUi,
         val confirm: UploadButtonUi,
-        val write: UploadButtonUi?,
         val cancel: UploadButtonUi,
         val answer: String?,
     ) : UploadStage

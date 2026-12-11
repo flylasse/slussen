@@ -95,4 +95,8 @@ class UiServices(
      * this process; nothing of them is planned or sent until the Operator moves the Account Mapping (UC-009 A8).
      */
     val bankAccountsNotListed: suspend () -> Set<Long> = { emptySet() },
+    /** Whether the Budget App refuses a reused Import Identifier, declared by its part (UC-006 BR-007): what an unknown send waits for. */
+    val budgetAppRefusesReusedImportIdentifier: Boolean = true,
+    /** Whether the Budget App links transfers, declared by its part (UC-006 BR-009, A10). */
+    val budgetAppLinksTransfers: Boolean = true,
 )

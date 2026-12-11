@@ -43,6 +43,7 @@ import slussen.pluginapi.budgetapp.BudgetAppWriter
 import slussen.pluginapi.request.FailureKind
 import java.time.Clock
 import java.time.Duration
+import java.time.Instant
 
 /** What an Upload Plan covers (UC-006 BR-002): one Budget, or one Bank Account of a Budget. */
 sealed interface UploadScope {
@@ -206,6 +207,11 @@ data class UploadOutcome(
     val items: List<Pair<UploadPlanItem, ReadBackOutcome>>,
     /** Each clearing the plan states, and whether its Transfer Counterpart is stored as Cleared. */
     val clearings: List<Pair<UploadPlanItem, Boolean>>,
+    /**
+     * When the plan was confirmed: the `sent_at` O-7 stored on its Sent Records (ADR-007 §6 step 6); null for a plan of
+     * clearings alone, which stores none.
+     */
+    val confirmedAt: Instant? = null,
 )
 
 /**
@@ -788,7 +794,7 @@ class Uploads(
                 else -> null
             }
         }
-        return UploadOutcome(readBack.plan, items, clearings)
+        return UploadOutcome(readBack.plan, items, clearings, records.filter { it.uploadPlanId == readBack.plan.id }.mapNotNull { it.sentAt }.minOrNull())
     }
 
     /**

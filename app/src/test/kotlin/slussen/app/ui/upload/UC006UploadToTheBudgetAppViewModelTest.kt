@@ -15,6 +15,7 @@ import slussen.app.ui.bankaccount.DetailLine
 import slussen.app.ui.bankaccount.UnknownOutcomeUi
 import slussen.app.ui.budget.BudgetViewModel
 import slussen.core.status.TransactionKey
+import slussen.core.upload.Confirmation
 import slussen.pluginapi.budgetapp.BudgetAppTransactionRead
 import slussen.pluginapi.budgetapp.EntryKind
 import slussen.pluginapi.budgetapp.ReadState
@@ -50,7 +51,7 @@ import java.time.LocalDate
 
 /**
  * The Upload screens (UC-006; `upload-plan.html`, `upload-outcome.html`) on the fakes of `:testing`: the read before the
- * plan, the plan as the Operator confirms it, leaving and cancelling, the confirmation that one slip cannot make, the
+ * plan, the plan as the Operator confirms it, leaving and cancelling, the one confirmation that a second tap cannot repeat, the
  * writing that leaving does not cancel, the outcome in words that are true, and the outcome read back. Every action shows
  * its state at its own control before it sends anything, and a failure is an answer, never a crash (NFR-023). Invented
  * data only (C-005).
@@ -282,21 +283,26 @@ class UC006UploadToTheBudgetAppViewModelTest : UploadScreensFixture() {
 
     @Test
     @UseCase(id = "UC-006", scenario = "Main Success Scenario", businessRules = ["BR-001"])
-    @DisplayName("Step 4: Confirm only arms the confirmation; a second, distinct control writes, so that one slip of the finger sends nothing")
-    fun oneTapWritesNothing() {
+    @DisplayName("Step 4 (#awaiting): one Confirm Upload Plan beside Cancel confirms the plan as shown; a second tap, during the writing or after it, writes nothing again, and the core answers that the plan is no longer open")
+    fun oneConfirmBesideCancelWritesOnce() {
         grocer()
         val viewModel = screen().opened()
+        val awaiting = viewModel.awaiting()
+        assertEquals(UploadButtonUi("Confirm Upload Plan", enabled = true), awaiting.confirm)
+        assertEquals(UploadButtonUi("Cancel", enabled = true), awaiting.cancel)
+        var during: UploadStage? = null
+        slice.budgetApp.writer.beforeWrite = {
+            during = viewModel.stage()
+            viewModel.confirm()
+        }
 
         viewModel.confirm()
+        viewModel.confirm()
 
-        val armed = viewModel.awaiting()
-        assertEquals(UploadButtonUi("Write 1 transaction to $app", enabled = true), armed.write)
-        assertEquals(0, slice.budgetApp.writer.calls)
-        assertNotNull(openPlan())
-
-        viewModel.notNow()
-        assertNull(viewModel.awaiting().write)
-        assertEquals(0, slice.budgetApp.writer.calls)
+        assertEquals(listOf("Checked", "Writing 1 transaction to $app", "Counterparts Cleared", "Compare"), (during as UploadStage.Writing).steps)
+        assertEquals(1, slice.budgetApp.writer.written.size)
+        assertEquals(Confirmation.NotOpen, runBlocking { slice.uploads.confirm(awaiting.plan.planId) })
+        assertEquals(1, slice.budgetApp.writer.written.size)
     }
 
     @Test
@@ -305,20 +311,19 @@ class UC006UploadToTheBudgetAppViewModelTest : UploadScreensFixture() {
     fun writingSurvivesLeavingAndShowsTheOutcome() {
         grocer()
         val viewModel = screen().opened()
-        viewModel.confirm()
         var during: UploadStage? = null
         slice.budgetApp.writer.beforeWrite = {
             during = viewModel.stage()
             viewModel.left()
         }
 
-        viewModel.write()
+        viewModel.confirm()
 
         val writing = during as UploadStage.Writing
         assertEquals("You can leave this screen; the Upload finishes and its outcome is shown when you come back.", writing.note)
         assertEquals(1, slice.budgetApp.writer.written.size)
         val outcome = (viewModel.stage() as UploadStage.Outcome).outcome
-        assertEquals(listOf(OutcomeGroupUi("Checking", listOf("Written 1"), emptyList())), outcome.groups)
+        assertEquals(listOf(OutcomeGroupUi("Checking", listOf("Written 1"), emptyList(), net = "−42.50")), outcome.groups)
         assertEquals("−42.50", outcome.writtenOut)
         assertFalse(outcome.readBack)
         assertNull(openPlan())
@@ -331,9 +336,8 @@ class UC006UploadToTheBudgetAppViewModelTest : UploadScreensFixture() {
         grocer()
         slice.budgetApp.writer.script = { ScriptedBudgetAppWriter.Script.Answers(ItemOutcome.Unknown) }
         val viewModel = screen().opened()
-        viewModel.confirm()
 
-        viewModel.write()
+        viewModel.confirm()
 
         val outcome = (viewModel.stage() as UploadStage.Outcome).outcome
         val checking = outcome.groups.single()
@@ -350,10 +354,9 @@ class UC006UploadToTheBudgetAppViewModelTest : UploadScreensFixture() {
     fun whatNeverLeftIsNotShownAsMayHaveArrived() {
         grocer()
         val viewModel = screen().opened()
-        viewModel.confirm()
         slice.budgetApp.writer.callRefusal = ScriptedBudgetAppWriter.CallRefusal.CredentialsRefused
 
-        viewModel.write()
+        viewModel.confirm()
 
         val outcome = (viewModel.stage() as UploadStage.Outcome).outcome
         val item = outcome.groups.single().items.single()
@@ -369,9 +372,8 @@ class UC006UploadToTheBudgetAppViewModelTest : UploadScreensFixture() {
         grocer()
         slice.budgetApp.writer.script = { ScriptedBudgetAppWriter.Script.Answers(ItemOutcome.Rejected("the Budget Account is closed " + "x".repeat(400), null)) }
         val viewModel = screen().opened()
-        viewModel.confirm()
 
-        viewModel.write()
+        viewModel.confirm()
 
         val item = (viewModel.stage() as UploadStage.Outcome).outcome.groups.single().items.single()
         assertEquals("Not written", item.result)
@@ -390,10 +392,9 @@ class UC006UploadToTheBudgetAppViewModelTest : UploadScreensFixture() {
     fun aChangeWritesNothing() {
         grocer()
         val viewModel = screen().opened()
-        viewModel.confirm()
         slice.stateVersion.raise()
 
-        viewModel.write()
+        viewModel.confirm()
 
         val ended = viewModel.stage() as UploadStage.Ended
         assertTrue(ended.headline.startsWith("Not written · "), ended.headline)
@@ -407,10 +408,9 @@ class UC006UploadToTheBudgetAppViewModelTest : UploadScreensFixture() {
     fun refusedCredentialsAtTheCheckWriteNothing() {
         grocer()
         val viewModel = screen().opened()
-        viewModel.confirm()
         refusesCredentials = true
 
-        viewModel.write()
+        viewModel.confirm()
 
         assertEquals(UploadStage.Ended("Not written · credentials refused", "Nothing was written. Enter the credentials of $app again, then review the Upload Plan again.", listOf(UploadAction.EnterCredentials)), viewModel.stage())
         assertEquals(0, slice.budgetApp.writer.calls)
@@ -418,19 +418,19 @@ class UC006UploadToTheBudgetAppViewModelTest : UploadScreensFixture() {
 
     @Test
     @UseCase(id = "UC-006", scenario = "Main Success Scenario", businessRules = ["BR-019"])
-    @DisplayName("BR-019 (#read-back): the outcome is read back from what is stored when the Operator comes back, also by a new process, without the Budget App's reasons")
+    @DisplayName("BR-019 (#read-back): the outcome is read back from what is stored when the Operator comes back, also by a new process, without the Budget App's reasons, with the time it was confirmed")
     fun theOutcomeIsReadBack() {
         grocer()
         val viewModel = screen().opened()
+        slice.clock.advance(Duration.ofMinutes(2))
         viewModel.confirm()
-        viewModel.write()
 
         val readBack = screen().also { it.showOutcome(budgetId("Household"), "Household") }
 
         val outcome = (readBack.stage() as UploadStage.Outcome).outcome
         assertTrue(outcome.readBack)
-        assertEquals("Upload Plan prepared 14:00", outcome.subtitle)
-        assertEquals(listOf(OutcomeGroupUi("Checking", listOf("Written 1"), emptyList())), outcome.groups)
+        assertEquals("confirmed 14:02", outcome.subtitle)
+        assertEquals(listOf(OutcomeGroupUi("Checking", listOf("Written 1"), emptyList(), net = "−42.50")), outcome.groups)
     }
 
     // ---- Step 13 more: Unknown read back, a resend in the plan -----------------------------------------------------
@@ -441,7 +441,7 @@ class UC006UploadToTheBudgetAppViewModelTest : UploadScreensFixture() {
     fun anUnknownOutcomeReadBack() {
         grocer()
         slice.budgetApp.writer.script = { ScriptedBudgetAppWriter.Script.NotReceived }
-        screen().opened().also { it.confirm() }.write()
+        screen().opened().confirm()
 
         val outcome = (screen().also { it.showOutcome(budgetId("Household"), "Household") }.stage() as UploadStage.Outcome).outcome
 
@@ -449,8 +449,9 @@ class UC006UploadToTheBudgetAppViewModelTest : UploadScreensFixture() {
         assertNull(outcome.writtenOut)
         assertEquals(
             listOf(
-                "Not confirmed: whether each reached $app is not known, or it was not sent. Slussen checks at its next read of $app, " +
-                    "resends it only to the same Budget Account, and sends it nowhere else before.",
+                "Not confirmed: whether each reached $app is not known, or it was not sent. Slussen checks at its next read of $app and " +
+                    "sends it nowhere before. If it can then be sent again as it was sent, a later Upload Plan resends it only to the same " +
+                    "Budget Account; if not, its Bank Transaction asks you whether it is in $app.",
             ),
             outcome.notes,
         )
@@ -484,7 +485,7 @@ class UC006UploadToTheBudgetAppViewModelTest : UploadScreensFixture() {
         assertEquals("Review Upload Plan · Eligible 1", before.upload?.text)
         assertNull(before.lastUpload)
 
-        screen().opened().also { it.confirm() }.write()
+        screen().opened().confirm()
 
         assertEquals("Outcome of the last Upload ›", budgetTab().lastUpload)
     }

@@ -226,6 +226,8 @@ class CompositionRoot(private val log: SlussenLog, private val detailedLogging: 
                 notListed = { comparisonNotices.budgetAccountsNotListed() },
                 // A13 of UC-004: an unknown linked send is retried only by a Budget App that links transfers (ADR-001 §4.2.2).
                 budgetAppLinksTransfers = registered.budgetApp.profile.supportsLinkedTransfers,
+                // A13 of UC-004: the other Budget Account of a linked send comes from the plan that sent it, as the Upload Plan reads it.
+                linkedSends = { storage.uploads.linkedSends() },
             ),
             transferDecisions = TransferDecisions(
                 storage.connections, storage.transfers, storage.comparisons, comparison, storage.settings, journal, clock,
@@ -256,6 +258,8 @@ class CompositionRoot(private val log: SlussenLog, private val detailedLogging: 
                 val lacked = comparisonNotices.budgetAccountsNotListed()
                 if (lacked.isEmpty()) emptySet() else storage.connections.bankAccounts().filter { it.mapping?.budgetAccountId in lacked }.map { it.id }.toSet()
             },
+            budgetAppRefusesReusedImportIdentifier = registered.budgetApp.profile.refusesReusedImportIdentifier,
+            budgetAppLinksTransfers = registered.budgetApp.profile.supportsLinkedTransfers,
         )
     }
 

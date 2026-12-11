@@ -82,6 +82,8 @@ class UiFixture(
             val lacked = slice.comparisonNotices.budgetAccountsNotListed() + notListed
             slice.connectionStore.bankAccounts().filter { it.mapping?.budgetAccountId in lacked }.map { it.id }.toSet()
         },
+        budgetAppRefusesReusedImportIdentifier = slice.plugins.budgetApp.profile.refusesReusedImportIdentifier,
+        budgetAppLinksTransfers = slice.plugins.budgetApp.profile.supportsLinkedTransfers,
         restartForStartOver = { result ->
             if (restartFails) error("invented: the app could not be started again")
             restarted += result

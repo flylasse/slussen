@@ -195,11 +195,12 @@ fun SlussenScreens(services: UiServices, consentAnswers: ConsentAnswers, started
     val upload: UploadViewModel = viewModel(key = "upload") { UploadViewModel(services) }
     val uploadUi by upload.state.collectAsState()
     val leftNotice by upload.leftNotice.collectAsState()
+    val outcomeUnseen by upload.outcomeUnseen.collectAsState()
     // A12 step 4 of UC-010 (`settings.html#started-over`): after Start Over, Slussen opens on Settings with the card naming the Banks.
     val stack = remember {
         mutableStateListOf<Screen>(if (startedOver.card.value != null) Screen.Settings else Screen.Overview).also { stack ->
-            // UC-006 BR-019: putting Slussen in the background or turning the device is not leaving: a plan shown, or one being written, is shown again.
-            upload.state.value?.takeIf { it.stage is UploadStage.Reading || it.stage is UploadStage.Awaiting || it.stage is UploadStage.Writing }?.let {
+            // UC-006 BR-019: putting Slussen in the background or turning the device is not leaving: what the Upload screen showed is shown again.
+            upload.state.value?.takeIf { upload.restoresScreen() }?.let {
                 stack += Screen.Budget(it.budgetId, it.title)
                 stack += Screen.Upload(it.budgetId, it.title, it.bankAccountId)
             }
@@ -209,28 +210,27 @@ fun SlussenScreens(services: UiServices, consentAnswers: ConsentAnswers, started
     val current = stack.last()
     // Review B6 F7: the screen that back returned to, so that it shows again what was open on it; null after go and tab.
     var returnedTo by remember { mutableStateOf<Screen?>(null) }
-    // UC-006 BR-019: leaving the Upload screen, by back or to another screen, discards a plan not confirmed; once confirmed it changes nothing.
-    fun leaving() {
-        if (stack.lastOrNull() is Screen.Upload) upload.left()
-    }
+    // UC-006 BR-019: leaving the Upload screen discards a plan not confirmed; once confirmed it changes nothing.
     fun go(screen: Screen) {
-        leaving()
+        // Going forward from an outcome, a plan ended or no plan keeps it for Back (Enter credentials, A5, A6, A13 to A15).
+        if (stack.lastOrNull() is Screen.Upload) upload.left(forward = true)
         returnedTo = null
         stack.add(screen)
     }
     fun tab(screen: Screen) {
-        leaving()
+        if (stack.any { it is Screen.Upload }) upload.left()
         returnedTo = null
         stack.clear()
         stack.add(screen)
     }
     fun back() {
         if (stack.size > 1) {
-            leaving()
+            if (stack.last() is Screen.Upload) upload.left()
             stack.removeAt(stack.lastIndex)
             returnedTo = stack.last()
         }
     }
+    LaunchedEffect(current) { upload.screenShown(current is Screen.Upload) }
     BackHandler(enabled = stack.size > 1) { back() }
     // A6 of UC-008: a remedy starts its use case, on a service's page or in Account Mappings (UC-009).
     fun remedy(action: RemedyAction) {
@@ -327,11 +327,16 @@ fun SlussenScreens(services: UiServices, consentAnswers: ConsentAnswers, started
                 )
             }
             // UC-006 BR-005: while its Upload is being written, every other screen shows that setup is paused until it is written.
-            if (uploadUi?.stage is UploadStage.Writing && current !is Screen.Upload) {
-                uploadUi?.let { writing ->
-                    Box(Modifier.fillMaxWidth().clickable { go(Screen.Upload(writing.budgetId, writing.title, writing.bankAccountId)) }) {
-                        Banner(UploadTexts.writingBanner(services.budgetAppName), null)
-                    }
+            uploadUi?.takeIf { current !is Screen.Upload }?.let { shownUpload ->
+                val text = when {
+                    shownUpload.stage is UploadStage.Writing -> UploadTexts.writingBanner(services.budgetAppName)
+                    // UC-006 BR-019: once written, every other screen leads to its outcome until the Upload screen has shown it.
+                    outcomeUnseen && shownUpload.stage is UploadStage.Outcome -> UploadTexts.writtenBanner(services.budgetAppName)
+                    outcomeUnseen -> UploadTexts.endedBanner(services.budgetAppName)
+                    else -> null
+                }
+                text?.let {
+                    Box(Modifier.fillMaxWidth().clickable { go(Screen.Upload(shownUpload.budgetId, shownUpload.title, shownUpload.bankAccountId)) }) { Banner(it, null) }
                 }
             }
             when (current) {
@@ -487,13 +492,12 @@ fun SlussenScreens(services: UiServices, consentAnswers: ConsentAnswers, started
                                 UploadActions(
                                     onBack = ::back,
                                     onConfirm = upload::confirm,
-                                    onWrite = upload::write,
-                                    onNotNow = upload::notNow,
                                     onCancel = upload::cancel,
                                     onDecide = { deciding = it },
                                     onAction = { action ->
                                         when (action) {
                                             UploadAction.ReviewAgain, UploadAction.TryAgain -> upload.open(current.budgetId, current.name, current.bankAccountId)
+                                            UploadAction.ReadAndCompare -> upload.readAndCompare()
                                             UploadAction.ShowOutcome -> upload.showOutcome(current.budgetId, current.name)
                                             UploadAction.EnterCredentials -> go(Screen.Service(ServiceKey.budgetApp))
                                             UploadAction.StartFirstUploadMatching -> go(Screen.FirstUploadMatching)

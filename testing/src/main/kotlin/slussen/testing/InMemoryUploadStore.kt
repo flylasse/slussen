@@ -175,6 +175,8 @@ class InMemoryUploadStore(
 
     override suspend fun stateVersion(): Long = stateVersion.value
 
+    override suspend fun linkedSends(): Map<Long, Long> = linkedTo()
+
     override suspend fun bankAccountsOf(bankTransactionIds: Set<Long>): Map<Long, Long> =
         bankTransactions().filter { it.id in bankTransactionIds }.associate { it.id to it.bankAccountId }
 

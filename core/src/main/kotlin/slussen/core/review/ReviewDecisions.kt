@@ -62,6 +62,11 @@ class ReviewDecisions(
     private val notListed: () -> Set<Long> = { emptySet() },
     /** Whether the Budget App links transfers, declared by its part (ADR-001 §4.2.2): an unknown linked send is retried only then (UC-004 A13). */
     private val budgetAppLinksTransfers: Boolean = true,
+    /**
+     * UC-004 A13: the other Budget Account each linked send named, by Sent Record `id`, from the plan that sent it
+     * (`sent_record.upload_plan_id`): the same source the Upload Plan reads ([slussen.core.port.UploadStore.linkedSends]).
+     */
+    private val linkedSends: suspend () -> Map<Long, Long>? = { null },
 ) {
     private suspend fun windows(): ComparisonWindows =
         ComparisonWindows.of(settings.current(), matchingDateWindowDays, LocalDate.ofInstant(clock.instant(), clock.zone))
@@ -95,7 +100,7 @@ class ReviewDecisions(
         val budget = budgetOf(transaction) ?: return undecidable(transaction, bankAccount, Undecidable.BankAccountNotCompared)
         val windows = windows()
         val data = comparisons.comparisonDataOf(setOf(budget.id))
-        val standing = when (val ruled = ReviewRules.standingOf(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed(), budgetAppLinksTransfers)) {
+        val standing = when (val ruled = ReviewRules.standingOf(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed(), budgetAppLinksTransfers, linkedSends())) {
             is Ruled.Stands -> ruled.standing
             is Ruled.Cannot -> return undecidable(transaction, bankAccount, ruled.reason)
             Ruled.NoSuchTransaction -> return null
@@ -189,8 +194,8 @@ class ReviewDecisions(
      * [chosenBudgetAppReference] names the Budget App Transaction that is the same (step 5), for Already Present.
      */
     suspend fun decide(storedBankTransaction: Long, choice: ReviewChoice, chosenBudgetAppReference: String? = null): ReviewOutcome =
-        change(storedBankTransaction) { data, windows ->
-            ReviewRules.decide(storedBankTransaction, choice, chosenBudgetAppReference, data, windows, budgetAppRefusesReusedImportIdentifier, clock.instant(), notListed(), budgetAppLinksTransfers)
+        change(storedBankTransaction) { data, windows, linked ->
+            ReviewRules.decide(storedBankTransaction, choice, chosenBudgetAppReference, data, windows, budgetAppRefusesReusedImportIdentifier, clock.instant(), notListed(), budgetAppLinksTransfers, linked)
         }
 
     /**
@@ -198,21 +203,21 @@ class ReviewDecisions(
      * ([inTheBudgetApp]: its Sent Record is recorded Already Present) or that it is not (Re-upload is stored).
      */
     suspend fun decideUnknownOutcome(storedBankTransaction: Long, inTheBudgetApp: Boolean): ReviewOutcome =
-        change(storedBankTransaction) { data, windows ->
+        change(storedBankTransaction) { data, windows, linked ->
             ReviewRules.decideUnknownOutcome(
-                storedBankTransaction, inTheBudgetApp, data, windows, budgetAppRefusesReusedImportIdentifier, notListed(), budgetAppLinksTransfers, clock.instant(),
+                storedBankTransaction, inTheBudgetApp, data, windows, budgetAppRefusesReusedImportIdentifier, notListed(), budgetAppLinksTransfers, clock.instant(), linked,
             )
         }
 
     /** A13 step 3: the Operator withdraws his answer for the send of [storedBankTransaction]; it is Unknown again. */
     suspend fun withdrawUnknownOutcome(storedBankTransaction: Long): ReviewOutcome =
-        change(storedBankTransaction) { data, windows ->
-            ReviewRules.withdrawUnknownOutcome(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed(), budgetAppLinksTransfers)
+        change(storedBankTransaction) { data, windows, linked ->
+            ReviewRules.withdrawUnknownOutcome(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed(), budgetAppLinksTransfers, linked)
         }
 
     /** A6: the Operator clears the Review Decision of the Bank Transaction [storedBankTransaction]. */
     suspend fun clear(storedBankTransaction: Long): ReviewOutcome =
-        change(storedBankTransaction) { data, windows -> ReviewRules.clear(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed(), budgetAppLinksTransfers) }
+        change(storedBankTransaction) { data, windows, linked -> ReviewRules.clear(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed(), budgetAppLinksTransfers, linked) }
 
     /**
      * One Review Decision, change or clearing as one operation: admitted by the coordinator, ruled and stored by O-13 all
@@ -220,7 +225,7 @@ class ReviewDecisions(
      */
     private suspend fun change(
         storedBankTransaction: Long,
-        rule: (ComparisonData, ComparisonWindows) -> Pair<ReviewDecisionWrite?, RuledOutcome>,
+        rule: (ComparisonData, ComparisonWindows, Map<Long, Long>?) -> Pair<ReviewDecisionWrite?, RuledOutcome>,
     ): ReviewOutcome {
         // ADR-007 §2: admitted also while an Upload Plan awaits confirmation, refused while an Upload is written.
         val result = coordinator.run(OperationKind.ReviewDecision, StartedBy.Operator) {
@@ -233,6 +238,7 @@ class ReviewDecisions(
                 val windows = windows()
                 bankAccountNames = connections.bankAccounts().associate { it.id to it.name }
                 budgetAccountNames = budget.budgetAccounts.associate { it.id to it.name }
+                val linked = linkedSends()
                 reviews.decide(setOf(budget.id)) { data ->
                     // UC-003 BR-016: Until that read of the Budget no Review Decision is taken on its Bank Transactions (UC-004 A12): refused with its reason, nothing stored.
                     if (budget.id in data.periodReadOwed) return@decide ReviewRuling(null, RuledOutcome(ReviewOutcome.NotDecidable(Undecidable.PeriodReadOwed)))
@@ -240,7 +246,7 @@ class ReviewDecisions(
                     if (data.firstUploadMatchingAwaitsComparison) {
                         return@decide ReviewRuling(null, RuledOutcome(ReviewOutcome.NotDecidable(Undecidable.FirstUploadMatchingNotCompared)))
                     }
-                    val (write, ruled) = rule(data, windows)
+                    val (write, ruled) = rule(data, windows, linked)
                     ReviewRuling(write, ruled)
                 }
             } ?: return@run ReviewOutcome.NotStored

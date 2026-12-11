@@ -148,6 +148,8 @@ class TestSlice(
         connectionStore, copyStore, copyStore, coordinator, settings, journal, clock,
         plugins.budgetApp.profile.matchingDateWindowDays, plugins.budgetApp.profile.refusesReusedImportIdentifier,
         notListed = { comparisonNotices.budgetAccountsNotListed() },
+        budgetAppLinksTransfers = plugins.budgetApp.profile.supportsLinkedTransfers,
+        linkedSends = { uploadStore.linkedSends() },
     )
     /** UC-005: the Transfer Decisions, on the stored data the Comparison concludes from. */
     val transferDecisions = TransferDecisions(

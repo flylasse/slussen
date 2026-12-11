@@ -223,6 +223,8 @@ class RoomUploadStore(
 
     override suspend fun stateVersion(): Long = coordinator.stateVersion() ?: throw UnreadableStoredData(MAIN_PART)
 
+    override suspend fun linkedSends(): Map<Long, Long> = db.withTransaction { linkedTo() }
+
     override suspend fun bankAccountsOf(bankTransactionIds: Set<Long>): Map<Long, Long> =
         if (bankTransactionIds.isEmpty()) emptyMap() else dao.bankTransactionsIn(bankTransactionIds.toList()).associate { it.id to it.bankAccountId }
 
