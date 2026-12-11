@@ -15,6 +15,7 @@ import slussen.core.port.StatusChange
 import slussen.core.port.StoredBankTransaction
 import slussen.core.port.StoredBudgetAppTransaction
 import slussen.core.port.StoredReviewDecision
+import slussen.core.port.SentRecordChanges
 import slussen.core.port.SentRecordOutcome
 import slussen.core.port.StoredSentRecord
 import slussen.core.port.StoredTransferCounterpart
@@ -46,7 +47,8 @@ class InMemoryBudgetAppCopyStore(
     private val firstUploadMatching: InMemoryFirstUploadMatchingStore? = null,
 ) : BudgetAppCopyStore, ComparisonStore, ReviewStore {
     val copy = mutableListOf<StoredBudgetAppTransaction>()
-    val reviewDecisions = mutableListOf<StoredReviewDecision>()
+    /** The Review Decisions (`review_decision`): the list of [connections], which O-13's changes of an Account Mapping clear too (UC-009 BR-015). */
+    val reviewDecisions: MutableList<StoredReviewDecision> get() = connections.reviewDecisions
 
     /** The Sent Records a test plants: the Uploads that write them come with their own phases (UC-006); the list of [connections]. */
     val sentRecords: MutableList<StoredSentRecord> get() = connections.sentRecords
@@ -205,7 +207,9 @@ class InMemoryBudgetAppCopyStore(
         conclusions.settled.forEach { settled ->
             val index = sentRecords.indexOf(settled.record)
             check(index >= 0) { "O-5 settles only a stored Sent Record." }
-            sentRecords[index] = settled.record.copy(outcome = settled.outcome, budgetAppReference = settled.budgetAppReference)
+            sentRecords[index] = settled.record.copy(
+                outcome = settled.outcome, budgetAppReference = settled.budgetAppReference, budgetAccountId = settled.budgetAccountId ?: settled.record.budgetAccountId,
+            )
         }
         conclusions.counterparts.forEach { counterpart ->
             check(counterpart.state != TransferCounterpartState.Cleared || counterpart.clearedAt != null) { "cleared_at is filled exactly when the state is Cleared." }
@@ -301,15 +305,15 @@ class InMemoryBudgetAppCopyStore(
         check(decision?.chosen == null || connections.budgetList.any { budget -> budget.budgetAccounts.any { it.id == decision.chosen?.budgetAccountId } }) {
             "The chosen Budget App Transaction is in a stored Budget Account."
         }
-        write.alreadyPresent?.let { record ->
-            // As O-13 stores UC-004 A13: the Operator's "It is in the Budget App" records the Sent Record whose outcome is not known as Already Present.
-            check(record.outcome == SentRecordOutcome.NotYetKnown || record.outcome == SentRecordOutcome.Unknown) { "Only a send whose outcome is not known is recorded Already Present by the Operator." }
-            check(record in sentRecords) { "The Sent Record is stored." }
+        write.sentRecordChange?.let { change ->
+            // As O-13 stores UC-004 A13: the Operator's answer, or its withdrawal, only from the outcome the rule read.
+            check(SentRecordChanges.allowed(change)) { "The Operator answers only for a send whose outcome is not known, and withdraws only his own answer." }
+            check(change.record in sentRecords) { "The Sent Record is stored with the outcome the rule read." }
         }
-        check(decision != null || write.alreadyPresent != null || reviewDecisions.any { it.storedBankTransaction == write.storedBankTransaction }) {
+        check(decision != null || write.sentRecordChange != null || reviewDecisions.any { it.storedBankTransaction == write.storedBankTransaction }) {
             "The rule clears only a Review Decision that is stored."
         }
-        write.alreadyPresent?.let { record -> sentRecords[sentRecords.indexOf(record)] = record.copy(outcome = SentRecordOutcome.OperatorConfirmed) }
+        write.sentRecordChange?.let { change -> sentRecords[sentRecords.indexOf(change.record)] = change.record.copy(outcome = change.outcome) }
         val changes = store(data, write.conclusions)
         reviewDecisions.removeAll { it.storedBankTransaction == write.storedBankTransaction }
         decision?.let { reviewDecisions += it }
@@ -345,7 +349,7 @@ class InMemoryBudgetAppCopyStore(
         val mappedIds = mapped.map { it.id }.toSet()
         val ofMapped = transactions.bankTransactions.filter { it.bankAccountId in mappedIds }
         // UC-003 BR-021: a Bank Transaction sent to a Budget Account of these Budgets is compared there too, wherever its Bank Account is mapped now, or when it is mapped nowhere.
-        val sentHere = sentRecords.filter { it.budgetAccountId in accountIds && it.outcome != SentRecordOutcome.Rejected }.map { it.storedBankTransaction }.toSet()
+        val sentHere = sentRecords.filter { it.budgetAccountId in accountIds && it.outcome != SentRecordOutcome.Rejected && it.outcome != SentRecordOutcome.OperatorSetAside }.map { it.storedBankTransaction }.toSet()
         val sentFromElsewhere = transactions.bankTransactions.filter { it.id in sentHere && it.bankAccountId !in mappedIds }
         // A Transfer the Operator decided on is read through its Budget Accounts too, so that it is judged also when no Transfer Leg of it lies in a mapped Bank Account any more (UC-005 BR-015).
         val decidedHere = transfers.filter { it.decision != TransferDecision.Proposed && (it.inflowBudgetAccountId in accountIds || it.outflowBudgetAccountId in accountIds) }
@@ -370,7 +374,7 @@ class InMemoryBudgetAppCopyStore(
             elsewhereCopy = copy.filter { it.budgetAccountId in elsewhereAccounts },
             transferCounterparts = transferCounterparts.toList(),
             firstUploadMatchingOpen = firstUploadMatching?.checks?.any { it.confirmedAt == null } == true,
-            firstUploadMatchingOpenedAt = firstUploadMatching?.checks?.maxOfOrNull { it.openedAt },
+            firstUploadMatchingAwaitsComparison = firstUploadMatching?.checks?.any { it.confirmedAt == null && it.comparedAt == null } == true,
         )
     }
 

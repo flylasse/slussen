@@ -305,5 +305,7 @@ fun remedyAction(blocked: Blocked, service: ServiceKey?): RemedyAction? {
         Remedy.StartFirstUploadMatching ->
             RemedyAction(title, available = false, service = null, note = "comes with Uploads in a later version; no action is needed now")
         Remedy.WaitUntilItEnds -> null
+        // UC-008 BR-006: Start Over is in Settings (UC-010 A12).
+        Remedy.StartOver -> RemedyAction(title, available = false, service = null, note = "in Settings")
     }
 }

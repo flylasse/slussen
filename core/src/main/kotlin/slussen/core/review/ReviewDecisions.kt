@@ -114,7 +114,7 @@ class ReviewDecisions(
             statusWithoutDecision = standing.withoutDecision,
             // Step 2: the reason it is doubtful, derived as the Bank Account screen derives it.
             why = standing.own.takeIf { it == TransactionStatus.NeedsReview || it == TransactionStatus.PossibleImportByOtherPath }?.let { own ->
-                BankAccountTransactions.doubtOf(transaction, own, data.bankTransactions.filter { it.bankAccountId == bankAccount.id }, held, windows, ::entry)
+                BankAccountTransactions.doubtOf(transaction, own, data.bankTransactions.filter { it.bankAccountId == bankAccount.id }, held, windows, ::entry, standing.neverNew)
             },
             decision = standing.decision?.let { decision ->
                 DecisionShown(
@@ -133,6 +133,9 @@ class ReviewDecisions(
             sentToBudgetAccountName = standing.unknownSend?.takeIf { standing.cannotBeRetried }?.let { send ->
                 connections.budgets().flatMap { it.budgetAccounts }.firstOrNull { it.id == send.budgetAccountId }?.name
             },
+            // UC-004 BR-001: the Operator's answer for its send, and whether it can be withdrawn now (A13 step 3).
+            operatorAnswer = standing.answered?.outcome,
+            canWithdraw = standing.canWithdraw,
             sentLookalike = standing.own.takeIf { it == TransactionStatus.NeedsReview }?.let {
                 ReviewRules.sentLookalikeOf(transaction.id, data, windows)?.let { one -> SentLookalike(one.id, one.bookedDate, one.amount, one.payee, one.memo) }
             },
@@ -197,6 +200,12 @@ class ReviewDecisions(
             )
         }
 
+    /** A13 step 3: the Operator withdraws his answer for the send of [storedBankTransaction]; it is Unknown again. */
+    suspend fun withdrawUnknownOutcome(storedBankTransaction: Long): ReviewOutcome =
+        change(storedBankTransaction) { data, windows ->
+            ReviewRules.withdrawUnknownOutcome(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed())
+        }
+
     /** A6: the Operator clears the Review Decision of the Bank Transaction [storedBankTransaction]. */
     suspend fun clear(storedBankTransaction: Long): ReviewOutcome =
         change(storedBankTransaction) { data, windows -> ReviewRules.clear(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed()) }
@@ -223,6 +232,10 @@ class ReviewDecisions(
                 reviews.decide(setOf(budget.id)) { data ->
                     // UC-003 BR-016: Until that read of the Budget no Review Decision is taken on its Bank Transactions (UC-004 A12): refused with its reason, nothing stored.
                     if (budget.id in data.periodReadOwed) return@decide ReviewRuling(null, RuledOutcome(ReviewOutcome.NotDecidable(Undecidable.PeriodReadOwed)))
+                    // UC-004 BR-006: Between a start that opens a First Upload Matching and its Comparison no Review Decision is taken (A12): refused with its reason, nothing stored.
+                    if (data.firstUploadMatchingAwaitsComparison) {
+                        return@decide ReviewRuling(null, RuledOutcome(ReviewOutcome.NotDecidable(Undecidable.FirstUploadMatchingNotCompared)))
+                    }
                     val (write, ruled) = rule(data, windows)
                     ReviewRuling(write, ruled)
                 }
@@ -250,8 +263,11 @@ class ReviewDecisions(
         }.orEmpty()
         val what = when {
             // UC-004 BR-005: The Operator's answer for a send that cannot be retried is journaled too.
-            facts.inTheBudgetApp -> "Outcome Unknown decided: It is in the Budget App; its Sent Record is recorded Already Present" +
+            facts.inTheBudgetApp -> "Outcome Unknown decided: It is in the Budget App; its Sent Record is recorded Operator Confirmed" +
                 (facts.before?.takeIf { facts.after == null }?.let { "; Review Decision ${it.text} cleared" } ?: "")
+            facts.setAside -> "Outcome Unknown decided: It is not; its Sent Record is recorded Operator Set Aside; Review Decision ${facts.after?.text}"
+            facts.withdrawn -> "Answer for the Outcome Unknown withdrawn; its Sent Record is Unknown again" +
+                (facts.before?.takeIf { facts.after == null }?.let { "; Review Decision ${it.text} cleared, and a decision it replaced is not restored" } ?: "")
             facts.after == null -> "Review Decision ${facts.before?.text} cleared"
             facts.before == null -> "Review Decision ${facts.after.text}$named"
             else -> "Review Decision changed from ${facts.before.text} to ${facts.after.text}$named"

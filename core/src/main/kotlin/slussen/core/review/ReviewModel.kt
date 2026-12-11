@@ -2,6 +2,7 @@ package slussen.core.review
 
 import slussen.core.operation.OperationRefusal
 import slussen.core.port.ReviewChoice
+import slussen.core.port.SentRecordOutcome
 import slussen.core.port.TransactionStatus
 import slussen.core.port.TransferDecision
 import slussen.core.port.TransferType
@@ -128,6 +129,10 @@ data class ReviewSheet(
     val sentToBudgetAccountName: String? = null,
     /** A4 step 1 (W4-12): a Bank Transaction of the same Bank Account already sent that this one could repeat with a changed text or date, or null. */
     val sentLookalike: SentLookalike? = null,
+    /** A13: the Operator's answer recorded on its send (Operator Confirmed or Operator Set Aside), or null. */
+    val operatorAnswer: SentRecordOutcome? = null,
+    /** A13 step 3, BR-001: that answer can be withdrawn now ([ReviewDecisions.withdrawUnknownOutcome]). */
+    val canWithdraw: Boolean = false,
 )
 
 /** A4 step 1 (W4-12, S-B-73): a Bank Transaction already sent that the one reviewed differs from only in payee or memo, or only in its date. */

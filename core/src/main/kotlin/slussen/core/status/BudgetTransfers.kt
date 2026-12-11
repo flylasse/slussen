@@ -394,6 +394,7 @@ class BudgetTransfers(
                 val why = BankAccountTransactions.doubtOf(
                     keptOut, keptOut.status!!, ground.data.bankTransactions.filter { it.bankAccountId == bankAccount.id },
                     ground.data.budgetAppTransactions.filter { it.budgetAccountId == bankAccount.mapping?.budgetAccountId }, ground.windows, ground::entry,
+                    neverNew = ComparisonRules.neverNewOf(ground.data, ground.windows)[keptOut.id],
                 )
                 TransferEligibility.WaitsForReviewDecision(ground.leg(keptOut), why)
             }

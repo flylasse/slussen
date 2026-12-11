@@ -1102,7 +1102,7 @@ class UC003ComparisonWithSentRecordsTest {
 
     @Test
     @UseCase(id = "UC-003", scenario = "A4: Review Decision No Longer Holds", businessRules = ["BR-003", "BR-009"])
-    @DisplayName("A4 (S-B-88, review C3 item 3): an Import Anyway restored with data older than the start that opened a First Upload Matching no longer holds once the Bank Transaction's Import Identifier is held only in another Budget Account: Decision No Longer Holds, never New")
+    @DisplayName("A4, UC-004 BR-006 (S-B-89): an Import Anyway that keeps no Budget App Transaction, as one restored from a backup, no longer holds once the Bank Transaction's Import Identifier is held only in another Budget Account: Decision No Longer Holds, never New")
     fun aRestoredImportAnywayNoLongerHoldsAgainstAnIdentifierHeldElsewhere() = runTest {
         ready()
         val checking = checking()
@@ -1119,7 +1119,7 @@ class UC003ComparisonWithSentRecordsTest {
 
     @Test
     @UseCase(id = "UC-003", scenario = "A4: Review Decision No Longer Holds", businessRules = ["BR-008"])
-    @DisplayName("A4 (review C3 item 3): an Import Anyway taken on this data, after the First Upload Matching opened, on S-B-67's own reason still holds: New")
+    @DisplayName("A4, UC-004 BR-006 (S-B-89): an Import Anyway taken against S-B-67's reason keeps the Budget App Transaction it rests on and still holds: New")
     fun anImportAnywayTakenOnTheReasonItselfHolds() = runTest {
         ready()
         val checking = checking()
@@ -1137,7 +1137,7 @@ class UC003ComparisonWithSentRecordsTest {
 
     @Test
     @UseCase(id = "UC-003", scenario = "A4: Review Decision No Longer Holds", businessRules = ["BR-001"])
-    @DisplayName("A4 (review C3 item 3): a restored Import Anyway no longer holds once the Bank Transaction could be the late other side of an uploaded Transfer")
+    @DisplayName("A4, UC-004 BR-006 (S-B-89): an Import Anyway that keeps no Budget App Transaction, as one restored from a backup, no longer holds once the Bank Transaction could be the late other side of an uploaded Transfer")
     fun aRestoredImportAnywayNoLongerHoldsAgainstALateSide() = runTest {
         uploadedLonelyTransfer()
         val reserve = slice.connectionStore.bankAccountList.single { it.name == "Kestrel Reserve" }.id
@@ -1264,6 +1264,69 @@ class UC003ComparisonWithSentRecordsTest {
         assertEquals(compared, ids.associateWith { status(it) })
         assertEquals(records, slice.copyStore.sentRecords.toList())
         assertEquals(counterparts, slice.copyStore.transferCounterparts.toList())
+    }
+
+    // ---- S-B-88 to S-B-101 ---------------------------------------------------------------------------------------------
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "A6: Outcome of an Earlier Send Found", businessRules = ["BR-003", "BR-017"])
+    @DisplayName("BR-017 (S-B-90, audit finding 2): a send whose Import Identifier a present transaction holds in another Budget Account (moved there by hand) is settled as Written there: Already In Budget App, never retried and never Deleted")
+    fun aSendMovedByHandIsSettledWhereItNowIs() = runTest {
+        ready()
+        val checking = checking()
+        val unknown = stored(checking, "TX-1", oct12, amount(-20))
+        val written = stored(checking, "TX-2", oct13, amount(-30))
+        val first = sent(unknown, "Checking", SentRecordOutcome.Unknown)
+        val second = sent(written, "Checking", SentRecordOutcome.Written)
+        household(
+            read("ynab-1", oct12, amount(-20), account = "ba-reserve", importIdentifier = identifier("TX-1")),
+            read("ynab-2", oct13, amount(-30), account = "ba-reserve", importIdentifier = identifier("TX-2")),
+        )
+
+        compare()
+
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, status(unknown))
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, status(written))
+        assertEquals(first.copy(outcome = SentRecordOutcome.Written, budgetAppReference = "ynab-1", budgetAccountId = budgetAccountId("Reserve Savings")), record(first.id))
+        assertEquals(budgetAccountId("Reserve Savings"), record(second.id).budgetAccountId)
+        compare()
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, status(written))
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-001"])
+    @DisplayName("UC-005 BR-009 (S-B-92, audit finding 4): the other side of a linked send concluded Deleted In Budget App with no Transfer Counterpart ever known is Transfer Counterpart Changed, which the Operator can decide, never Arrived As Transfer Counterpart")
+    fun theOtherSideOfADeletedLinkedSendWithoutACounterpartIsChanged() = runTest {
+        ready()
+        val checking = checking()
+        val reserve = reserve()
+        val paid = stored(checking, "TX-1", oct12, amount(-500), payee = "ONLINE TRANSFER TO RESERVE")
+        val received = stored(reserve, "TX-2", oct13, amount(500), payee = "ONLINE TRANSFER FROM CHECKING")
+        compare()
+        sent(paid, "Checking", SentRecordOutcome.Written, sentAt = slice.clock.instant(), asTransfer = true)
+        slice.clock.advance(Duration.ofMinutes(1))
+        household(read("ynab-l", oct12, amount(-500), importIdentifier = identifier("TX-1"), state = ReadState.Deleted))
+
+        compare()
+
+        assertEquals(TransactionStatus.DeletedInBudgetApp, status(paid))
+        assertEquals(TransactionStatus.TransferCounterpartChanged, status(received))
+        assertTrue(slice.copyStore.transferCounterparts.isEmpty())
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "A6: Outcome of an Earlier Send Found", businessRules = ["BR-014", "BR-017"])
+    @DisplayName("BR-014 (S-B-94, audit finding 7): an unsettled send dated before the Upload Window is Outcome Unknown and its retry is decided whatever the window: retried by a Budget App that refuses a reused Import Identifier")
+    fun anUnsettledSendIsRetriedWhateverTheWindow() = runTest {
+        ready()
+        val checking = checking()
+        val old = stored(checking, "TX-1", LocalDate.of(2026, 9, 1), amount(-20))
+        sent(old, "Checking", SentRecordOutcome.Unknown)
+
+        compare()
+
+        assertEquals(TransactionStatus.OutcomeUnknown, status(old))
+        assertEquals(UnknownRetry.Retried, SentRecords.unknownRetry(old, slice.copyStore.comparisonDataOf(setOf(budget("Household").id)), refusesReusedImportIdentifier = true))
     }
 
     // ---- The one engine: the same status from the same stored data (ADR-007 §3a) --------------------------------------

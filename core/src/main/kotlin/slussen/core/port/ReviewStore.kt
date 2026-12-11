@@ -23,6 +23,16 @@ data class ReviewDecisionWrite(
 /** UC-004 A13: the stored Sent Record [record] whose outcome O-13 sets to [outcome], only from the outcome it has. */
 data class SentRecordChange(val record: StoredSentRecord, val outcome: SentRecordOutcome)
 
+/** The changes of a Sent Record the Operator makes (UC-004 A13): an answer for an unknown send, or its withdrawal. */
+object SentRecordChanges {
+    private val unknown = setOf(SentRecordOutcome.NotYetKnown, SentRecordOutcome.Unknown)
+    private val answers = setOf(SentRecordOutcome.OperatorConfirmed, SentRecordOutcome.OperatorSetAside)
+
+    // UC-004 BR-001: The Operator answers "It is in the Budget App" or "It is not" only for a send whose outcome is not known, and a withdrawal turns only his own answer back to Unknown.
+    fun allowed(change: SentRecordChange): Boolean =
+        (change.record.outcome in unknown && change.outcome in answers) || (change.record.outcome in answers && change.outcome == SentRecordOutcome.Unknown)
+}
+
 /**
  * What the core's rule answers inside O-13: [write] is what is stored, null when the rule refuses and nothing is stored;
  * [answer] goes back to the caller either way.

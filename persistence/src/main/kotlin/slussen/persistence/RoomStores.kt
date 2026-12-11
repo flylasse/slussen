@@ -320,7 +320,7 @@ class RoomConnectionStore(private val dao: ConnectionDao) : ConnectionStore {
         val mapped = dao.mappings().associate { it.bankAccountId to it.budgetAccountId }
         val own = dao.sentRecordsByBankAccount().groupBy { it.bankAccountId }
         // UC-009 BR-003: a linked send through another Bank Account counts for the Account Mapping its Transfer names for the other side.
-        val linked = mapped.mapValues { (bankAccountId, budgetAccountId) -> dao.linkedSentTo(budgetAccountId, bankAccountId, SentRecordOutcome.Rejected.text) }
+        val linked = mapped.mapValues { (bankAccountId, budgetAccountId) -> dao.linkedSentTo(budgetAccountId, bankAccountId, SentRecordOutcome.Rejected.text, SentRecordOutcome.OperatorSetAside.text) }
         return (own.keys + linked.filterValues { it.isNotEmpty() }.keys).associateWith { bankAccountId ->
             SentThrough.of(own[bankAccountId].orEmpty().map { it.stored() }, mapped[bankAccountId], linked[bankAccountId].orEmpty().map { it.stored() })
         }

@@ -95,6 +95,7 @@ object FetchesTexts {
         Remedy.MoveAccountMapping -> "move the Account Mapping"
         Remedy.StartFirstUploadMatching -> "start First Upload Matching"
         Remedy.SignInAtDataProvider -> "sign in to the Bank again at ${blocked.dataProviderName ?: "the Data Provider"}, then fetch again"
+        Remedy.StartOver -> "start over in Settings"
     }
 
     /** A Blocked Reason that asks something now, in words: what is blocked, why, and what to do. */

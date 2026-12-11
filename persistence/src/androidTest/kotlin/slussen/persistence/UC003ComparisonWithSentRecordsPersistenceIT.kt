@@ -27,6 +27,7 @@ import slussen.core.port.NewBankAccount
 import slussen.core.port.NewFetch
 import slussen.core.port.ReviewDecisionWrite
 import slussen.core.port.ReviewRuling
+import slussen.core.port.SentRecordChange
 import slussen.core.port.SentRecordOutcome
 import slussen.core.port.StartedBy
 import slussen.core.port.TransactionStatus
@@ -265,7 +266,7 @@ class UC003ComparisonWithSentRecordsPersistenceIT {
 
         storage.reviews.decide(setOf(budget)) { data ->
             val unknown = data.sentRecords.single()
-            ReviewRuling(ReviewDecisionWrite(transaction, null, ComparisonRules.conclude(data, windows), alreadyPresent = unknown), Unit)
+            ReviewRuling(ReviewDecisionWrite(transaction, null, ComparisonRules.conclude(data, windows), sentRecordChange = SentRecordChange(unknown, SentRecordOutcome.OperatorConfirmed)), Unit)
         }
         storage.close()
 

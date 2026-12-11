@@ -22,6 +22,7 @@ import slussen.core.port.NumberSetting
 import slussen.core.port.SettingValue
 import slussen.core.port.DescriptionListChange
 import slussen.core.port.SettingFollowUp
+import slussen.core.port.ReviewChoice
 import slussen.core.port.SentRecordOutcome
 import slussen.core.port.SentThrough
 import slussen.core.port.StoredSentRecord
@@ -483,14 +484,14 @@ abstract class ConnectionDao : StateVersionDao {
         "SELECT bt.bank_account_id AS bankAccountId, sr.bank_transaction_id AS bankTransaction, sr.budget_account_id AS budgetAccountId, " +
             "sr.sent_as_transfer AS sentAsTransfer, sr.outcome AS outcome FROM sent_record sr " +
             "JOIN bank_transaction bt ON bt.id = sr.bank_transaction_id JOIN transfer t ON t.id = bt.transfer_id " +
-            "WHERE sr.sent_as_transfer = 1 AND sr.outcome != :rejected AND bt.bank_account_id != :bankAccountId AND " +
+            "WHERE sr.sent_as_transfer = 1 AND sr.outcome NOT IN (:rejected, :setAside) AND bt.bank_account_id != :bankAccountId AND " +
             "((bt.amount < 0 AND t.inflow_budget_account_id = :budgetAccountId) OR (bt.amount >= 0 AND t.outflow_budget_account_id = :budgetAccountId)) ORDER BY sr.id",
     )
-    abstract suspend fun linkedSentTo(budgetAccountId: Long, bankAccountId: Long, rejected: String): List<SentRecordOfBankAccount>
+    abstract suspend fun linkedSentTo(budgetAccountId: Long, bankAccountId: Long, rejected: String, setAside: String): List<SentRecordOfBankAccount>
 
     /** The linked sends of other Bank Accounts that count for the Account Mapping of [bankAccountId] (UC-009 BR-003). */
     private suspend fun linkedFor(bankAccountId: Long): List<StoredSentRecord> =
-        mappingOf(bankAccountId)?.let { mapping -> linkedSentTo(mapping.budgetAccountId, bankAccountId, SentRecordOutcome.Rejected.text).map { it.stored() } }.orEmpty()
+        mappingOf(bankAccountId)?.let { mapping -> linkedSentTo(mapping.budgetAccountId, bankAccountId, SentRecordOutcome.Rejected.text, SentRecordOutcome.OperatorSetAside.text).map { it.stored() } }.orEmpty()
 
     /** UC-009 BR-003: what was sent through the Account Mapping of [bankAccountId], counted by the core's rule ([SentThrough.of]). */
     @Transaction
@@ -545,7 +546,7 @@ abstract class ConnectionDao : StateVersionDao {
         // UC-009 BR-007: Once a transaction sent through its Account Mapping was written, already present, not yet known or unknown, the Bank Account is identified again only with the Operator's confirmation of their number; every written send of the Bank Account counts, to any Budget Account (the conservative reading).
         if (changes) sentForIdentification(id).takeIf { it.needsConfirmation && it != confirmed }?.let { return IdentificationStored.ToConfirm(it) }
         updateIdentification(id, reference, fingerprint, identification.providerBankId, identification.identifiedAt)
-        raiseStateVersion()
+        if (changes && clearImportAnywayNotSent(id) > 0) storedWithStatusesToGive() else raiseStateVersion()
         return IdentificationStored.Stored
     }
 
@@ -563,6 +564,20 @@ abstract class ConnectionDao : StateVersionDao {
     @Query("DELETE FROM account_mapping WHERE bank_account_id = :bankAccountId")
     protected abstract suspend fun deleteMapping(bankAccountId: Long)
 
+    /** The Import Anyway decisions of Bank Transactions of [bankAccountId] with no send other than [rejected] or [setAside]; returns how many. */
+    @Query(
+        "DELETE FROM review_decision WHERE choice = :importAnyway " +
+            "AND bank_transaction_id IN (SELECT id FROM bank_transaction WHERE bank_account_id = :bankAccountId) " +
+            "AND NOT EXISTS (SELECT 1 FROM sent_record sr WHERE sr.bank_transaction_id = review_decision.bank_transaction_id " +
+            "AND sr.outcome NOT IN (:rejected, :setAside))",
+    )
+    protected abstract suspend fun deleteImportAnywayNotSent(bankAccountId: Long, importAnyway: String, rejected: String, setAside: String): Int
+
+    /** Inside the caller's transaction: every Import Anyway of a Bank Transaction of [bankAccountId] that has not been sent is cleared; returns how many. */
+    private suspend fun clearImportAnywayNotSent(bankAccountId: Long): Int =
+        // UC-009 BR-015: A move or removal of the Account Mapping, or identifying it again, clears every Import Anyway of its Bank Transactions that have not been sent.
+        deleteImportAnywayNotSent(bankAccountId, ReviewChoice.ImportAnyway.text, SentRecordOutcome.Rejected.text, SentRecordOutcome.OperatorSetAside.text)
+
     @Query("UPDATE bank_transaction SET status = NULL WHERE bank_account_id = :bankAccountId")
     protected abstract suspend fun emptyStatuses(bankAccountId: Long)
 
@@ -571,9 +586,9 @@ abstract class ConnectionDao : StateVersionDao {
         "SELECT t.id FROM transfer t WHERE t.decision = :proposed " +
             "AND EXISTS (SELECT 1 FROM bank_transaction bt WHERE bt.transfer_id = t.id AND bt.bank_account_id = :bankAccountId) " +
             "AND NOT EXISTS (SELECT 1 FROM bank_transaction bt JOIN sent_record sr ON sr.bank_transaction_id = bt.id " +
-            "WHERE bt.transfer_id = t.id AND sr.outcome != :rejected)",
+            "WHERE bt.transfer_id = t.id AND sr.outcome NOT IN (:rejected, :setAside))",
     )
-    protected abstract suspend fun undecidedTransfersOf(bankAccountId: Long, proposed: String, rejected: String): List<Long>
+    protected abstract suspend fun undecidedTransfersOf(bankAccountId: Long, proposed: String, rejected: String, setAside: String): List<Long>
 
     @Query("UPDATE bank_transaction SET transfer_id = NULL WHERE transfer_id IN (:transferIds)")
     protected abstract suspend fun releaseLegsOf(transferIds: List<Long>)
@@ -588,7 +603,7 @@ abstract class ConnectionDao : StateVersionDao {
      */
     private suspend fun releaseUndecided(bankAccountId: Long) {
         // UC-009 BR-015: A Bank Account that lost its Account Mapping, or is not compared yet in the Budget it is mapped into now, is in no Transfer that Slussen proposes; a Transfer the Operator decided on is kept or dropped as UC-005 BR-015 says.
-        val ids = undecidedTransfersOf(bankAccountId, TransferDecision.Proposed.text, SentRecordOutcome.Rejected.text)
+        val ids = undecidedTransfersOf(bankAccountId, TransferDecision.Proposed.text, SentRecordOutcome.Rejected.text, SentRecordOutcome.OperatorSetAside.text)
         if (ids.isEmpty()) return
         releaseLegsOf(ids)
         deleteUndecided(ids, TransferDecision.Proposed.text)
@@ -616,6 +631,7 @@ abstract class ConnectionDao : StateVersionDao {
         unconfirmed(bankAccountId, confirmed)?.let { return MappingStored.ToConfirm(it) }
         // UC-009 BR-015: The statuses are given again by the Budget the Bank Account is mapped into now; while that Budget is not read yet its Bank Transactions are not compared yet, so none keeps a status another Budget gave it.
         if (budgetAccount(mapping.budgetAccountId)?.budgetId != budget.id) notComparedYet(bankAccountId)
+        clearImportAnywayNotSent(bankAccountId)
         updateMapping(bankAccountId, budgetAccountId)
         storedWithStatusesToGive()
         return MappingStored.Stored
@@ -649,6 +665,7 @@ abstract class ConnectionDao : StateVersionDao {
         // UC-009 BR-003: Once a transaction sent through the Account Mapping was written, already present, not yet known or unknown, it is removed only by the Operator's confirmed action, which states their number.
         unconfirmed(bankAccountId, confirmed)?.let { return MappingStored.ToConfirm(it) }
         releaseUndecided(bankAccountId)
+        clearImportAnywayNotSent(bankAccountId)
         deleteMapping(bankAccountId)
         storedWithStatusesToGive()
         return MappingStored.Stored
@@ -1167,10 +1184,10 @@ abstract class BudgetAppCopyDao {
      * wherever their Bank Account is mapped now.
      */
     @Query(
-        "SELECT * FROM bank_transaction WHERE id IN (SELECT bank_transaction_id FROM sent_record WHERE outcome != :rejected AND " +
+        "SELECT * FROM bank_transaction WHERE id IN (SELECT bank_transaction_id FROM sent_record WHERE outcome NOT IN (:rejected, :setAside) AND " +
             "budget_account_id IN (SELECT id FROM budget_account WHERE budget_id = :budgetId)) ORDER BY id",
     )
-    abstract suspend fun sentTo(budgetId: Long, rejected: String): List<BankTransactionEntity>
+    abstract suspend fun sentTo(budgetId: Long, rejected: String, setAside: String): List<BankTransactionEntity>
 
     /** Every stored Transfer Counterpart (UC-005 BR-009, BR-010). */
     @Query("SELECT * FROM transfer_counterpart ORDER BY id")
@@ -1183,16 +1200,16 @@ abstract class BudgetAppCopyDao {
     abstract suspend fun updateTransferCounterpart(counterpart: TransferCounterpartEntity): Int
 
     /** UC-003 BR-017: the outcome and the Budget App's identifier O-5 settles a Sent Record with; returns how many were changed, 0 or 1. */
-    @Query("UPDATE sent_record SET outcome = :outcome, budget_app_reference = :budgetAppReference WHERE id = :id AND outcome = :was")
-    abstract suspend fun settleSentRecord(id: Long, was: String, outcome: String, budgetAppReference: String?): Int
+    @Query("UPDATE sent_record SET outcome = :outcome, budget_app_reference = :budgetAppReference, budget_account_id = :budgetAccountId WHERE id = :id AND outcome = :was")
+    abstract suspend fun settleSentRecord(id: Long, was: String, outcome: String, budgetAppReference: String?, budgetAccountId: Long): Int
 
     /** Whether a First Upload Matching is open (`recovery_check` without `confirmed_at`). */
     @Query("SELECT COUNT(*) > 0 FROM recovery_check WHERE confirmed_at IS NULL")
     abstract suspend fun firstUploadMatchingOpen(): Boolean
 
-    /** The latest time a First Upload Matching opened, open or confirmed; null when none ever did (UC-003 A4). */
-    @Query("SELECT MAX(opened_at) FROM recovery_check")
-    abstract suspend fun firstUploadMatchingOpenedAt(): Instant?
+    /** Whether a First Upload Matching is open whose Comparison has not run (UC-004 A12). */
+    @Query("SELECT COUNT(*) > 0 FROM recovery_check WHERE confirmed_at IS NULL AND compared_at IS NULL")
+    abstract suspend fun firstUploadMatchingAwaitsComparison(): Boolean
 
     @Query("SELECT * FROM transfer WHERE id = :id")
     abstract suspend fun transfer(id: Long): TransferEntity?

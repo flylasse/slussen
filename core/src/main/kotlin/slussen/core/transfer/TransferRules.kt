@@ -53,8 +53,9 @@ data class TransfersKept(
 object TransferRules {
     private val StoredBankAccount.creditCard: Boolean get() = type == BankAccountType.CreditCard
 
+    // UC-005 BR-008: A send the Budget App rejected, or one the Operator set aside (UC-004 A13), locks nothing.
     private fun counts(record: StoredSentRecord, storedBankTransaction: Long): Boolean =
-        record.storedBankTransaction == storedBankTransaction && record.outcome != SentRecordOutcome.Rejected
+        record.storedBankTransaction == storedBankTransaction && record.outcome != SentRecordOutcome.Rejected && record.outcome != SentRecordOutcome.OperatorSetAside
 
     // UC-005 BR-008: A Transfer Leg counts as uploaded once its Sent Record has the outcome Written, Already Present, Not Yet Known or Unknown; one the Budget App rejected was not written and locks nothing.
     /** Whether Slussen sent the Bank Transaction [storedBankTransaction] and the Budget App did not reject it. */

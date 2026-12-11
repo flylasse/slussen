@@ -92,4 +92,35 @@ class UC009MovesAfterLinkedSendsTest {
         assertEquals(SentThrough.NONE, slice.mappings.moveSheet(reserve)!!.sentThrough)
         assertEquals(MoveOutcome.Stored(statusesGiven = true), slice.mappings.move(reserve, budgetAccountId("Rewards Card")))
     }
+
+    @Test
+    @UseCase(id = "UC-009", scenario = "A8: Move an Account Mapping or Map a Bank Account Again", businessRules = ["BR-015"])
+    @DisplayName("BR-015 (S-B-89, audit finding 1(c)): a move clears, in its own storage operation, every Import Anyway of the Bank Account's Bank Transactions not sent, since it was decided under another mapping; a Defer is kept")
+    fun aMoveClearsTheImportAnywayOfTransactionsNotSent() = runTest {
+        val reserve = linkedSend(SentRecordOutcome.Rejected)
+        val decided = nextId++
+        val deferred = nextId++
+        listOf(decided, deferred).forEach { id ->
+            slice.importStatusStore.bankTransactions += StoredBankTransaction(
+                id, reserve, "TX-$id", StableReferenceKind.Supplied, 1,
+                ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference("example-feeds", "TX-$id")),
+                LocalDate.of(2026, 10, 13), amount(-7), USD, "PLANTED-PAYEE", null, now.minus(Duration.ofHours(1)), null, null,
+            )
+        }
+        slice.copyStore.reviewDecisions += slussen.core.port.StoredReviewDecision(decided, slussen.core.port.ReviewChoice.ImportAnyway, null, now)
+        slice.copyStore.reviewDecisions += slussen.core.port.StoredReviewDecision(deferred, slussen.core.port.ReviewChoice.Defer, null, now)
+
+        assertEquals(MoveOutcome.Stored(statusesGiven = true), slice.mappings.move(reserve, budgetAccountId("Rewards Card")))
+
+        assertEquals(listOf(deferred), slice.copyStore.reviewDecisions.map { it.storedBankTransaction })
+    }
+
+    @Test
+    @UseCase(id = "UC-009", scenario = "A8: Move an Account Mapping or Map a Bank Account Again", businessRules = ["BR-003"])
+    @DisplayName("BR-003 (S-B-91): a linked send the Operator set aside counts in no lock of the other side's Account Mapping")
+    fun aSetAsideLinkedSendLocksNothing() = runTest {
+        val reserve = linkedSend(SentRecordOutcome.OperatorSetAside)
+
+        assertEquals(SentThrough.NONE, slice.mappings.moveSheet(reserve)!!.sentThrough)
+    }
 }

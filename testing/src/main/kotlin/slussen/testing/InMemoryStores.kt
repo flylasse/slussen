@@ -45,6 +45,8 @@ import slussen.core.port.SentRecordOutcome
 import slussen.core.port.SentThrough
 import slussen.core.port.TransferDecision
 import slussen.core.port.StoredSentRecord
+import slussen.core.port.ReviewChoice
+import slussen.core.port.StoredReviewDecision
 import slussen.core.port.MappingStore
 import slussen.core.port.NewBackOff
 import slussen.core.port.NewBankAccount
@@ -804,6 +806,22 @@ class InMemoryConnectionStore(val stateVersion: InMemoryStateVersion = InMemoryS
      */
     val sentRecords = mutableListOf<StoredSentRecord>()
 
+    /** `review_decision`, as [InMemoryBudgetAppCopyStore.reviewDecisions] shares it. */
+    val reviewDecisions = mutableListOf<StoredReviewDecision>()
+
+    /**
+     * As O-13 does: every Import Anyway of a Bank Transaction of [bankAccountId] that has not been sent is cleared
+     * (UC-009 BR-015, UC-004 BR-006); a send Rejected or set aside by the Operator is no send. Returns how many.
+     */
+    private fun clearImportAnywayNotSent(bankAccountId: Long): Int {
+        val own = transactionStore?.bankTransactions.orEmpty().filter { it.bankAccountId == bankAccountId }.map { it.id }.toSet()
+        val sent = sentRecords.filter { it.outcome != SentRecordOutcome.Rejected && it.outcome != SentRecordOutcome.OperatorSetAside }.map { it.storedBankTransaction }.toSet()
+        val before = reviewDecisions.size
+        // UC-009 BR-015: A move or removal of the Account Mapping, or identifying it again, clears every Import Anyway of its Bank Transactions that have not been sent.
+        reviewDecisions.removeAll { it.storedBankTransaction in own && it.storedBankTransaction !in sent && it.choice == ReviewChoice.ImportAnyway }
+        return before - reviewDecisions.size
+    }
+
     /**
      * The stored Bank Transactions (`bank_transaction`), which the [InMemoryImportStatusStore] of the same slice holds:
      * the Sent Records are counted for the Bank Account of their Bank Transaction, and a move empties their statuses.
@@ -826,7 +844,7 @@ class InMemoryConnectionStore(val stateVersion: InMemoryStateVersion = InMemoryS
             val leg = store.bankTransactions.firstOrNull { it.id == record.storedBankTransaction } ?: return@filter false
             val transfer = store.transfers.firstOrNull { it.id == leg.transferId } ?: return@filter false
             val across = if (leg.amount.thousandths < 0) transfer.inflowBudgetAccountId else transfer.outflowBudgetAccountId
-            record.sentAsTransfer && record.outcome != SentRecordOutcome.Rejected && leg.bankAccountId != bankAccount.id && across == budgetAccountId
+            record.sentAsTransfer && record.outcome != SentRecordOutcome.Rejected && record.outcome != SentRecordOutcome.OperatorSetAside && leg.bankAccountId != bankAccount.id && across == budgetAccountId
         }
     }
 
@@ -877,7 +895,7 @@ class InMemoryConnectionStore(val stateVersion: InMemoryStateVersion = InMemoryS
                 )
             }
         }
-        stateVersion.raise()
+        if (changes && clearImportAnywayNotSent(bankAccountId) > 0) storedWithStatusesToGive() else stateVersion.raise()
         return IdentificationStored.Stored
     }
 
@@ -905,7 +923,7 @@ class InMemoryConnectionStore(val stateVersion: InMemoryStateVersion = InMemoryS
      */
     private fun released(bankAccountId: Long) {
         val store = transactionStore ?: return
-        val uploaded = sentRecords.filter { it.outcome != SentRecordOutcome.Rejected }.map { it.storedBankTransaction }.toSet()
+        val uploaded = sentRecords.filter { it.outcome != SentRecordOutcome.Rejected && it.outcome != SentRecordOutcome.OperatorSetAside }.map { it.storedBankTransaction }.toSet()
         val legsOf = store.bankTransactions.filter { it.transferId != null }.groupBy { it.transferId }
         val releasedIds = store.transfers
             .filter { it.decision == TransferDecision.Proposed }
@@ -924,6 +942,7 @@ class InMemoryConnectionStore(val stateVersion: InMemoryStateVersion = InMemoryS
         val budget = mappable(bankAccount, budgetAccountId) ?: return MappingStored.NotAllowed
         unconfirmed(bankAccount, confirmed)?.let { return MappingStored.ToConfirm(it) }
         if (budgetOf(mapping.budgetAccountId) != budget.id) notComparedYet(bankAccountId)
+        clearImportAnywayNotSent(bankAccountId)
         bankAccountList.replaceAll { if (it.id == bankAccountId) it.copy(mapping = mapping.copy(budgetAccountId = budgetAccountId, firstSentAt = null)) else it }
         storedWithStatusesToGive()
         return MappingStored.Stored
@@ -945,6 +964,7 @@ class InMemoryConnectionStore(val stateVersion: InMemoryStateVersion = InMemoryS
         if (bankAccount.mapping == null) return MappingStored.NotAllowed
         unconfirmed(bankAccount, confirmed)?.let { return MappingStored.ToConfirm(it) }
         released(bankAccountId)
+        clearImportAnywayNotSent(bankAccountId)
         bankAccountList.replaceAll { if (it.id == bankAccountId) it.copy(mapping = null) else it }
         storedWithStatusesToGive()
         return MappingStored.Stored

@@ -387,6 +387,8 @@ object Texts {
         BlockedReason.SignInNeeded -> "the Bank's sign-in at ${dataProviderName ?: "the Data Provider"} needs you"
         // UC-008 BR-006: A Budget no longer in the Budget App, in generic words until the screens of Uploads word it (S-B-88).
         BlockedReason.BudgetNoLongerInBudgetApp -> "Budget no longer in the Budget App"
+        // UC-008 BR-006: A Bank Account without an identifier key, in generic words until the screens of Uploads word it (S-B-100).
+        BlockedReason.NoImportIdentifierKey -> "Import Identifiers of an earlier version; nothing of it is uploaded"
     }
 
     /**
@@ -454,6 +456,7 @@ object Texts {
         Remedy.StartFirstUploadMatching -> START_FIRST_UPLOAD_MATCHING
         // A20 of UC-001: the sign-in happens at the Data Provider; the action here is the Fetch after it.
         Remedy.SignInAtDataProvider -> "Fetch again"
+        Remedy.StartOver -> "Start Over"
     }
 
     // UC-008 BR-010: The backup size warning says that Slussen offers no action that makes the backed-up data smaller and that none is needed; Start Over, which would, is not in this build.

@@ -257,12 +257,13 @@ data class SentThrough(val sent: Int, val rejected: Int) {
          * Bank Account's Account Mapping for the other side (S-B-71 as amended, W4-08).
          */
         fun of(records: List<StoredSentRecord>, budgetAccountId: Long?, linked: List<StoredSentRecord> = emptyList()): SentThrough {
-            val byTransaction = records.groupBy { it.storedBankTransaction }
+            // UC-009 BR-003: A send the Operator set aside (UC-004 A13) counts in no lock, neither as sent nor as rejected.
+            val byTransaction = records.filter { it.outcome != SentRecordOutcome.OperatorSetAside }.groupBy { it.storedBankTransaction }
             val sentOwn = byTransaction.filterValues { sends ->
                 sends.any { it.outcome != SentRecordOutcome.Rejected && (budgetAccountId == null || it.budgetAccountId == budgetAccountId) }
             }.keys
             // UC-009 BR-003: A Transfer Leg that Slussen sent as a linked transfer through another Bank Account counts as a transaction sent through the Account Mapping whose Budget Account its Transfer names for the other side, with the outcome of its Sent Record when it is not Rejected, whether or not its Transfer Counterpart is recorded.
-            val sent = sentOwn + linked.filter { it.sentAsTransfer && it.outcome != SentRecordOutcome.Rejected }.map { it.storedBankTransaction }
+            val sent = sentOwn + linked.filter { it.sentAsTransfer && it.outcome != SentRecordOutcome.Rejected && it.outcome != SentRecordOutcome.OperatorSetAside }.map { it.storedBankTransaction }
             val rejected = byTransaction.filter { (transaction, sends) -> transaction !in sent && sends.any { it.outcome == SentRecordOutcome.Rejected } }
             return SentThrough(sent.size, rejected.size)
         }

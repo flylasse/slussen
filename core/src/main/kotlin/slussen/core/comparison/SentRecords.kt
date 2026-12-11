@@ -18,6 +18,24 @@ import slussen.core.port.TransferCounterpartState
 import slussen.core.transfer.CounterpartStanding
 import java.time.Instant
 
+/** The reasons that say a Bank Transaction is never New (UC-003 BR-001, UC-004 BR-006; S-B-89), each shown as the reason. */
+enum class NeverNewKind {
+    /** UC-003 BR-003: its Import Identifier is held only in another Budget Account. */
+    HeldElsewhere,
+
+    /** UC-003 BR-008: it resembles an Import of Slussen's own that no Bank Transaction and no Sent Record holds, or one in a form not supported. */
+    UnknownOwnImport,
+
+    /** UC-005 BR-010: it could be a side not settled of a Transfer. */
+    SideNotSettled,
+
+    /** UC-003 BR-006: it matches a Typed Entry while a First Upload Matching is open. */
+    TypedEntryWhileMatching,
+}
+
+/** One reason that says never New, with the Budget App Transactions it rests on (none for a side whose counterpart is not in the copy). */
+data class NeverNewReason(val kind: NeverNewKind, val restsOn: List<StoredBudgetAppTransaction>)
+
 /** What the next Re-upload of a Bank Transaction sends (ADR-008 §5, UC-004 BR-003). */
 sealed interface ReUploadOccurrence {
     /** The occurrence to send, with its Import Identifier; it is free in every Budget Account Slussen holds a copy of. */
@@ -60,7 +78,9 @@ class SentGround(val data: ComparisonData) {
 
     /** Every stored Sent Record as the copy settles it: what the rules of this conclusion read. */
     val records: List<StoredSentRecord> = settled.associateBy { it.record }.let { byRecord ->
-        data.sentRecords.map { record -> byRecord[record]?.let { record.copy(outcome = it.outcome, budgetAppReference = it.budgetAppReference) } ?: record }
+        data.sentRecords.map { record ->
+            byRecord[record]?.let { record.copy(outcome = it.outcome, budgetAppReference = it.budgetAppReference, budgetAccountId = it.budgetAccountId ?: record.budgetAccountId) } ?: record
+        }
     }
     private val recordsOf: Map<Long, List<StoredSentRecord>> = records.groupBy { it.storedBankTransaction }
     private val sentIdentifiers: Set<String> = records.mapNotNull(::identifierOf).toSet()
@@ -71,11 +91,6 @@ class SentGround(val data: ComparisonData) {
 
     /** The stored Bank Transactions of one Bank Account among the data. */
     fun transactionsOf(bankAccountId: Long): List<StoredBankTransaction> = transactionsByBankAccount[bankAccountId].orEmpty()
-
-    // UC-003 BR-009: A Review Decision decided before the latest start that opened a First Upload Matching came with data that may lack what Slussen recorded since.
-    /** Whether [decision] was decided before the latest First Upload Matching opened (S-B-88). */
-    fun restored(decision: StoredReviewDecision): Boolean =
-        data.firstUploadMatchingOpenedAt?.let { openedAt -> !decision.decidedAt.isAfter(openedAt) } == true
 
     /** The Budget a Budget Account lies in, among every stored one. */
     fun budgetOf(budgetAccountId: Long?): StoredBudget? = budgetAccountId?.let(budgetOfAccount::get)
@@ -100,13 +115,19 @@ class SentGround(val data: ComparisonData) {
     // UC-003 BR-017: A send not yet known, unknown or Rejected that its Budget Account holds becomes Written with the Budget App's identifier; an Already Present one without that identifier gets it.
     private fun settle(record: StoredSentRecord): SentRecordSettled? {
         val identifier = identifierOf(record) ?: return null
-        val held = holding(identifier).firstOrNull { it.budgetAccountId == record.budgetAccountId } ?: return null
+        if (record.outcome == SentRecordOutcome.OperatorConfirmed || record.outcome == SentRecordOutcome.OperatorSetAside) return null
+        val holders = holding(identifier)
+        // UC-003 BR-017: A present transaction of another Budget Account holding the Import Identifier of a send, when its own holds none present (the Operator moved it there by hand), settles it as Written there: never retried, never Deleted In Budget App (S-B-90).
+        val moved = holders.firstOrNull { it.state == BudgetAppTransactionState.Present && it.budgetAccountId != record.budgetAccountId }
+            .takeIf { holders.none { it.state == BudgetAppTransactionState.Present && it.budgetAccountId == record.budgetAccountId } }
+        if (moved != null) return SentRecordSettled(record, SentRecordOutcome.Written, moved.budgetAppReference, moved.budgetAccountId)
+        val held = holders.firstOrNull { it.budgetAccountId == record.budgetAccountId } ?: return null
         return when (record.outcome) {
             SentRecordOutcome.NotYetKnown, SentRecordOutcome.Unknown, SentRecordOutcome.Rejected ->
                 SentRecordSettled(record, SentRecordOutcome.Written, held.budgetAppReference)
             SentRecordOutcome.AlreadyPresent -> if (record.budgetAppReference == null) SentRecordSettled(record, SentRecordOutcome.AlreadyPresent, held.budgetAppReference) else null
             // UC-004 BR-001: The Operator's word (A13) is kept as it is; a read neither confirms nor overturns it.
-            SentRecordOutcome.Written, SentRecordOutcome.OperatorConfirmed -> null
+            SentRecordOutcome.Written, SentRecordOutcome.OperatorConfirmed, SentRecordOutcome.OperatorSetAside -> null
         }
     }
 
@@ -214,7 +235,7 @@ class SentGround(val data: ComparisonData) {
     fun comparedIn(transaction: StoredBankTransaction, bankAccount: StoredBankAccount): StoredBudget? {
         budgetOf(bankAccount.mapping?.budgetAccountId)?.takeIf { it.lastReadAt != null }?.let { return it }
         return recordsOf(transaction.id)
-            .filter { it.outcome != SentRecordOutcome.Rejected }
+            .filter { it.outcome != SentRecordOutcome.Rejected && it.outcome != SentRecordOutcome.OperatorSetAside }
             .maxWithOrNull(compareBy<StoredSentRecord>({ it.occurrence }, { it.sentAt ?: Instant.MAX }, { it.id }))
             ?.let { budgetOf(it.budgetAccountId) }
             ?.takeIf { it.lastReadAt != null }
@@ -240,8 +261,9 @@ object SentRecords {
         return records.mapNotNull { record ->
             val budget = budgetOfAccount[record.budgetAccountId] ?: return@mapNotNull null
             val unsettled = record.outcome == SentRecordOutcome.NotYetKnown || record.outcome == SentRecordOutcome.Unknown
-            // UC-003 BR-004: until a read of its Budget made after the send, that Budget is read at the next Comparison; the Operator's word (UC-004 A13) needs no read.
-            val notConfirmed = record.outcome != SentRecordOutcome.OperatorConfirmed && record.sentAt?.let { sentAt -> budget.lastReadAt?.isAfter(sentAt) != true } ?: true
+            // UC-003 BR-004: until a read of its Budget made after the send, that Budget is read at the next Comparison; the Operator's answers (UC-004 A13) need no read.
+            val byOperator = record.outcome == SentRecordOutcome.OperatorConfirmed || record.outcome == SentRecordOutcome.OperatorSetAside
+            val notConfirmed = !byOperator && record.sentAt?.let { sentAt -> budget.lastReadAt?.isAfter(sentAt) != true } ?: !byOperator
             budget.id.takeIf { unsettled || notConfirmed }
         }.toSet()
     }

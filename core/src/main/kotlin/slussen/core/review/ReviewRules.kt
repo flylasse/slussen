@@ -2,10 +2,12 @@ package slussen.core.review
 
 import slussen.core.comparison.ComparisonRules
 import slussen.core.comparison.ComparisonWindows
+import slussen.core.comparison.NeverNewFor
 import slussen.core.comparison.SentGround
 import slussen.core.comparison.UnknownRetry
 import slussen.core.identity.ImportIdentifierProtocol
 import slussen.core.port.SentRecordOutcome
+import slussen.core.port.SentRecordChange
 import slussen.core.port.StoredSentRecord
 import slussen.core.port.BudgetAppTransactionState
 import slussen.core.port.ChosenBudgetAppTransaction
@@ -50,12 +52,21 @@ data class Standing(
     val cannotBeRetried: Boolean = false,
     /** UC-004 A13: that send, the latest one whose outcome is not known; null when it has none. */
     val unknownSend: StoredSentRecord? = null,
+    /** UC-003 BR-001, UC-004 BR-001 (S-B-89): the reasons that say never New that apply to it, without its Review Decision; null when none does. */
+    val neverNew: NeverNewFor? = null,
+    /** UC-004 A13: the send the Operator answered for, Operator Confirmed or Operator Set Aside; null when he answered for none. */
+    val answered: StoredSentRecord? = null,
+    /** UC-004 A13 step 3: that answer can be withdrawn now. */
+    val canWithdraw: Boolean = false,
 ) {
     /** UC-003 BR-009: its Already Present decision does not hold any more, and no rule before the decision gives its status. */
     val noLongerHolds: Boolean get() = decision != null && withDecision == TransactionStatus.DecisionNoLongerHolds
 
-    /** UC-004 BR-001: clearing is offered for every Review Decision that is not locked. */
-    val canClear: Boolean get() = decision != null && !locked
+    /** UC-004 BR-001: clearing is offered for every Review Decision that is not locked; clearing the Re-upload of "It is not" is its withdrawal (A13). */
+    val canClear: Boolean get() = decision != null && !locked && (!setAsideReUpload || canWithdraw)
+
+    /** UC-004 A13: its Review Decision is the Re-upload that "It is not" stored, which is not changed to another choice. */
+    val setAsideReUpload: Boolean get() = answered?.outcome == SentRecordOutcome.OperatorSetAside && decision?.choice == ReviewChoice.ReUpload
 }
 
 /** What the rules say of a Bank Transaction a decision is asked for: where it stands, or why it cannot be decided. */
@@ -82,6 +93,10 @@ data class DecisionFacts(
     val now: TransactionStatus,
     /** UC-004 A13: the Operator answered "It is in the Budget App", which recorded the send Already Present. */
     val inTheBudgetApp: Boolean = false,
+    /** UC-004 A13: the Operator answered "It is not", which recorded the send Operator Set Aside. */
+    val setAside: Boolean = false,
+    /** UC-004 A13 step 3: the Operator withdrew his answer; the send is Unknown again. */
+    val withdrawn: Boolean = false,
 )
 
 /** What a ruling answers: the outcome for the Operator, and what the Decision Journal records when something is stored. */
@@ -114,6 +129,29 @@ object ReviewRules {
         namesACounterpart: Boolean = false,
         /** UC-006 BR-007: how its send whose outcome is not known can be sent again, from stored data; null when that is not known here. */
         retry: UnknownRetry? = null,
+        /** UC-004 BR-001: the reasons that say never New that apply to it; null when none does. */
+        neverNew: NeverNewFor? = null,
+    ): List<ReviewChoice> {
+        val regular = regularChoicesOf(own, noLongerHolds, resembles, budgetAppRefusesReusedImportIdentifier, namesACounterpart, retry)
+        if (neverNew == null || !(own == TransactionStatus.NeedsReview || noLongerHolds)) return regular
+        // UC-004 BR-001: While a linked send of the Transfer is not settled, a side that could be its counterpart offers Defer only.
+        if (neverNew.deferOnly) return listOf(ReviewChoice.Defer)
+        // UC-004 BR-001: While a reason that says never New applies, Import Anyway is offered only when exactly one reason applies and rests on exactly one Budget App Transaction; otherwise Already Present, choosing one the reasons rest on, and Defer.
+        val single = neverNew.reasons.singleOrNull()?.takeIf { it.restsOn.size == 1 }
+            ?: return listOfNotNull(ReviewChoice.Defer, ReviewChoice.AlreadyPresent.takeIf { neverNew.reasons.any { it.restsOn.isNotEmpty() } })
+        // UC-004 BR-001: and Re-upload is not offered; a side not settled of a Transfer offers Already Present too.
+        val sideNotSettled = single.kind == slussen.core.comparison.NeverNewKind.SideNotSettled
+        return regularChoicesOf(own, noLongerHolds, resembles, budgetAppRefusesReusedImportIdentifier, sideNotSettled, retry).filterNot { it == ReviewChoice.ReUpload }
+    }
+
+    /** [choicesOf] where no reason that says never New applies. */
+    private fun regularChoicesOf(
+        own: TransactionStatus,
+        noLongerHolds: Boolean,
+        resembles: Boolean,
+        budgetAppRefusesReusedImportIdentifier: Boolean,
+        namesACounterpart: Boolean,
+        retry: UnknownRetry?,
     ): List<ReviewChoice> = when {
         // UC-004 BR-002: Already Present is offered only while at least one Import by an Other Import Path resembles the Bank Transaction.
         noLongerHolds -> listOfNotNull(ReviewChoice.AlreadyPresent.takeIf { resembles }, ReviewChoice.ImportAnyway, ReviewChoice.Defer, ReviewChoice.ReUpload)
@@ -171,24 +209,32 @@ object ReviewRules {
         val withoutDecision = if (decision == null) withDecision else ComparisonRules.conclude(undecided, windows).statuses.getValue(storedBankTransaction)
         val held = ground.copyOf(bankAccount.mapping?.budgetAccountId)
         val ordinary = ComparisonRules.statusOf(transaction, bankAccount, ground.budgetOf(bankAccount.mapping?.budgetAccountId) ?: budget, windows, ground).status
-        // UC-005 BR-010: whether it is Needs Review because it could be a side not settled of a Transfer, and the Transfer Counterparts it could be.
-        val counterparts = ComparisonRules.unsettledSidesOf(undecided, windows)[storedBankTransaction]
+        // UC-003 BR-001: the reasons that say never New that apply to it without its decision, its own and a side not settled of a Transfer (UC-005 BR-010).
+        val undecidedNeverNew = ComparisonRules.neverNewOf(undecided, windows)[storedBankTransaction]?.takeIf { ordinary !in EARLIER }
+        val noLongerHolds = decision != null && withDecision == TransactionStatus.DecisionNoLongerHolds
+        // UC-004 BR-006: a decision that no longer holds because such a reason applies (a Re-upload not yet sent, UC-003 A4) is decided against that reason too.
+        val neverNew = undecidedNeverNew ?: ComparisonRules.neverNewOf(data, windows)[storedBankTransaction]?.takeIf { noLongerHolds }
         val own = when {
             // UC-005 BR-010: Arrived As Transfer Counterpart and Transfer Counterpart Changed come from its Transfer, and decide its choices and its lock.
             withoutDecision == TransactionStatus.ArrivedAsTransferCounterpart || withoutDecision == TransactionStatus.TransferCounterpartChanged -> withoutDecision
-            counterparts != null -> TransactionStatus.NeedsReview
+            undecidedNeverNew != null -> TransactionStatus.NeedsReview
             else -> ordinary
         }
-        // UC-003 BR-007: The Imports by an Other Import Path with the same amount within the Matching Date Window are the ones that resemble it; for a side not settled of a Transfer, its Transfer Counterparts (UC-004 BR-001).
-        val resembling = counterparts ?: ComparisonRules.resembling(transaction, held, windows).filter { it.enteredBy == EnteredBy.OtherImportPath }
+        // UC-003 BR-007: The Imports by an Other Import Path with the same amount within the Matching Date Window are the ones that resemble it; while reasons that say never New apply, the Budget App Transactions they rest on (UC-004 BR-001).
+        val resembling = neverNew?.reasons?.flatMap { it.restsOn }?.distinctBy { it.id }
+            ?: ComparisonRules.resembling(transaction, held, windows).filter { it.enteredBy == EnteredBy.OtherImportPath }
         val locked = locked(own)
-        val noLongerHolds = decision != null && withDecision == TransactionStatus.DecisionNoLongerHolds
         val unknownSend = ground.unknownSendOf(storedBankTransaction).takeIf { own == TransactionStatus.OutcomeUnknown }
         val retry = unknownSend?.let { ground.retry(it, budgetAppRefusesReusedImportIdentifier, notListed) }
-        val offered = if (locked) {
+        val answered = ground.recordsOf(storedBankTransaction)
+            .filter { it.outcome == SentRecordOutcome.OperatorConfirmed || it.outcome == SentRecordOutcome.OperatorSetAside }
+            .maxWithOrNull(compareBy<StoredSentRecord>({ it.occurrence }, { it.sentAt ?: Instant.MAX }, { it.id }))
+        val setAsideReUpload = answered?.outcome == SentRecordOutcome.OperatorSetAside && decision?.choice == ReviewChoice.ReUpload
+        val offered = if (locked || setAsideReUpload) {
+            // UC-004 BR-001: the Re-upload of "It is not" is not changed to another choice; it is withdrawn (A13).
             emptyList()
         } else {
-            choicesOf(own, noLongerHolds, resembling.isNotEmpty(), budgetAppRefusesReusedImportIdentifier, namesACounterpart = !counterparts.isNullOrEmpty(), retry = retry)
+            choicesOf(own, noLongerHolds, resembling.isNotEmpty(), budgetAppRefusesReusedImportIdentifier, retry = retry, neverNew = neverNew)
         }
         return Ruled.Stands(
             Standing(
@@ -196,8 +242,34 @@ object ReviewRules {
                 choices = offered.filterNot { withheldWhileHeld(it, transfer) },
                 cannotBeRetried = !locked && retry == UnknownRetry.CannotBeRetried,
                 unknownSend = unknownSend,
+                neverNew = neverNew,
+                answered = answered,
+                canWithdraw = answered != null && canWithdraw(answered, transaction, decision, data),
             ),
         )
+    }
+
+    /** The statuses of UC-003 BR-001 that stand before the reasons that say never New. */
+    private val EARLIER = setOf(
+        TransactionStatus.AlreadyInBudgetApp, TransactionStatus.DeletedInBudgetApp, TransactionStatus.MergedInBudgetApp, TransactionStatus.OutcomeUnknown,
+        TransactionStatus.BeforeStartDate, TransactionStatus.TooOld, TransactionStatus.InTheFuture,
+    )
+
+    // UC-004 BR-001: "It is in the Budget App" can be withdrawn at any time (A13); "It is not" only while its Re-upload has no Sent Record and nothing of the other side of its Transfer was decided or sent since.
+    /** Whether the Operator's answer recorded in [answered] for [transaction] can be withdrawn, with its Review Decision [decision]. */
+    private fun canWithdraw(answered: StoredSentRecord, transaction: StoredBankTransaction, decision: StoredReviewDecision?, data: ComparisonData): Boolean {
+        if (answered.outcome == SentRecordOutcome.OperatorConfirmed) return true
+        val reUploadSent = data.sentRecords.any { it.storedBankTransaction == transaction.id && it != answered && it.occurrence > answered.occurrence }
+        if (reUploadSent) return false
+        val since = decision?.takeIf { it.choice == ReviewChoice.ReUpload }?.decidedAt ?: return true
+        val otherLegs = data.bankTransactions.filter { it.id != transaction.id && it.transferId != null && it.transferId == transaction.transferId }.map { it.id }.toSet()
+        if (otherLegs.isEmpty()) return true
+        val transferDecided = data.transfers.firstOrNull { it.id == transaction.transferId }?.decidedAt?.isAfter(since) == true
+        val otherDecided = data.reviewDecisions.any { it.storedBankTransaction in otherLegs && it.decidedAt.isAfter(since) }
+        val otherSent = data.sentRecords.any {
+            it.storedBankTransaction in otherLegs && it.outcome != SentRecordOutcome.Rejected && (it.sentAt == null || it.sentAt.isAfter(since))
+        }
+        return !transferDecided && !otherDecided && !otherSent
     }
 
     // UC-004 BR-009: While its Transfer is held back, a Transfer Leg offers no Re-upload: the Operator changes the Transfer Decision first (UC-005 BR-007).
@@ -255,7 +327,9 @@ object ReviewRules {
         }
         // UC-004 BR-002: The Budget Account and the amount of the chosen Budget App Transaction are recorded so that UC-003 BR-009 can recheck the decision.
         val chosen = named?.let { ChosenBudgetAppTransaction(it.budgetAppReference, it.budgetAccountId, it.amount) }
-        return written(standing, StoredReviewDecision(storedBankTransaction, choice, chosen, decidedAt = now), named, data, windows)
+        // UC-004 BR-006: An Import Anyway against a reason that says never New keeps the Budget App Transaction that reason rests on.
+        val ruledOn = standing.neverNew?.reasons?.singleOrNull()?.restsOn?.singleOrNull()?.budgetAppReference?.takeIf { choice == ReviewChoice.ImportAnyway }
+        return written(standing, StoredReviewDecision(storedBankTransaction, choice, chosen, decidedAt = now, ruledOn = ruledOn), named, data, windows)
     }
 
     /**
@@ -281,7 +355,9 @@ object ReviewRules {
         // UC-004 BR-001: The two answers are offered only for an Outcome Unknown that cannot be retried.
         val send = standing.unknownSend?.takeIf { standing.cannotBeRetried } ?: return null to RuledOutcome(ReviewOutcome.NotOffered(standing.choices))
         if (!inTheBudgetApp) {
-            return written(standing, StoredReviewDecision(storedBankTransaction, ReviewChoice.ReUpload, null, decidedAt = now), named = null, data, windows)
+            // UC-004 BR-001: "It is not" records the send Operator Set Aside and stores the Re-upload decision (A13).
+            val reUpload = StoredReviewDecision(storedBankTransaction, ReviewChoice.ReUpload, null, decidedAt = now)
+            return written(standing, reUpload, named = null, data, windows, SentRecordChange(send, SentRecordOutcome.OperatorSetAside))
         }
         // UC-004 BR-001: "It is in the Budget App" records the Sent Record Already Present, so that the Bank Transaction is never sent again.
         val decision = standing.decision?.takeUnless { it.choice == ReviewChoice.ReUpload }
@@ -300,8 +376,29 @@ object ReviewRules {
             now = status,
             inTheBudgetApp = true,
         )
-        val write = ReviewDecisionWrite(storedBankTransaction, decision, conclusions, alreadyPresent = send)
+        val write = ReviewDecisionWrite(storedBankTransaction, decision, conclusions, sentRecordChange = SentRecordChange(send, SentRecordOutcome.OperatorConfirmed))
         return write to RuledOutcome(ReviewOutcome.Stored(decision?.choice, status), facts, conclusions.dropped)
+    }
+
+    /**
+     * UC-004 A13 step 3 inside O-13: withdrawing the Operator's answer for [storedBankTransaction]: its Sent Record is
+     * Unknown again, and the Re-upload decision of "It is not" is cleared; a decision that Re-upload replaced is not restored.
+     */
+    fun withdrawUnknownOutcome(
+        storedBankTransaction: Long,
+        data: ComparisonData,
+        windows: ComparisonWindows,
+        budgetAppRefusesReusedImportIdentifier: Boolean,
+        notListed: Set<Long>,
+    ): Pair<ReviewDecisionWrite?, RuledOutcome> {
+        val standing = when (val ruled = standingOf(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed)) {
+            is Ruled.Stands -> ruled.standing
+            is Ruled.Cannot -> return null to RuledOutcome(ReviewOutcome.NotDecidable(ruled.reason))
+            Ruled.NoSuchTransaction -> return null to RuledOutcome(ReviewOutcome.NotFound)
+        }
+        val answered = standing.answered?.takeIf { standing.canWithdraw } ?: return null to RuledOutcome(ReviewOutcome.NotOffered(standing.choices))
+        val decision = standing.decision?.takeUnless { answered.outcome == SentRecordOutcome.OperatorSetAside && it.choice == ReviewChoice.ReUpload }
+        return written(standing, decision, named = null, data, windows, SentRecordChange(answered, SentRecordOutcome.Unknown))
     }
 
     // UC-004 BR-001: When it differs from a Bank Transaction of the same Bank Account that Slussen already sent only in its payee or memo, or only in its date by no more than the Matching Date Window, Slussen says so and shows that one.
@@ -336,6 +433,8 @@ object ReviewRules {
         // UC-004 BR-004: From its Upload on the Review Decision is locked: it cannot be changed or cleared.
         if (standing.locked) return null to RuledOutcome(ReviewOutcome.Locked)
         if (standing.decision == null) return null to RuledOutcome(ReviewOutcome.NothingToClear)
+        // UC-004 BR-001: Clearing the Re-upload of "It is not" is the withdrawal of that answer, under the conditions of A13.
+        if (standing.setAsideReUpload) return withdrawUnknownOutcome(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed)
         return written(standing, decision = null, named = null, data, windows)
     }
 
@@ -347,9 +446,14 @@ object ReviewRules {
         named: StoredBudgetAppTransaction?,
         data: ComparisonData,
         windows: ComparisonWindows,
+        /** UC-004 A13: the change of a Sent Record's outcome the Operator's answer, or its withdrawal, makes; null for none. */
+        change: SentRecordChange? = null,
     ): Pair<ReviewDecisionWrite, RuledOutcome> {
         val id = standing.transaction.id
-        val conclusions: ComparisonConclusions = ComparisonRules.conclude(withDecision(data, id, decision), windows)
+        val changed = withDecision(data, id, decision).let { after ->
+            if (change == null) after else after.copy(sentRecords = after.sentRecords.map { if (it == change.record) it.copy(outcome = change.outcome) else it })
+        }
+        val conclusions: ComparisonConclusions = ComparisonRules.conclude(changed, windows)
         val status = conclusions.statuses.getValue(id)
         // UC-004 BR-005: The Transaction Status Slussen had given is the status without a Review Decision, or Decision No Longer Holds when the decision that is replaced or cleared did not hold any more.
         val hadGiven = if (standing.noLongerHolds) TransactionStatus.DecisionNoLongerHolds else standing.withoutDecision
@@ -361,8 +465,10 @@ object ReviewRules {
             named = named,
             hadGiven = hadGiven,
             now = status,
+            setAside = change?.outcome == SentRecordOutcome.OperatorSetAside,
+            withdrawn = change?.outcome == SentRecordOutcome.Unknown,
         )
-        return ReviewDecisionWrite(id, decision, conclusions) to RuledOutcome(ReviewOutcome.Stored(decision?.choice, status), facts, conclusions.dropped)
+        return ReviewDecisionWrite(id, decision, conclusions, sentRecordChange = change) to RuledOutcome(ReviewOutcome.Stored(decision?.choice, status), facts, conclusions.dropped)
     }
 
     /** One of the Imports by an Other Import Path that resemble a Bank Transaction, as the list of step 4 shows it. */

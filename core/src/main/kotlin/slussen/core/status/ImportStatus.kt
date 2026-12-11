@@ -26,6 +26,7 @@ import slussen.core.port.StoredAccountBalance
 import slussen.core.port.StoredBackOff
 import slussen.core.port.StoredBank
 import slussen.core.port.StoredBankAccount
+import slussen.core.identity.IdentifierKeys
 import slussen.core.fetch.notCoveredBy
 import slussen.core.port.StoredBankConsent
 import slussen.core.port.StoredOfferedBankAccount
@@ -72,6 +73,8 @@ class ImportStatus(
     private val periodReadOwed: suspend (Long) -> Boolean = { false },
     /** The Offered Bank Accounts of `device.db` (UC-009 BR-009), from which UC-007 A6 is shown (BR-001: stored data only). */
     private val offered: suspend () -> List<StoredOfferedBankAccount> = { emptyList() },
+    /** UC-008 BR-006: whether a Bank Account has no `import_identifier_key`; [IdentifierKeys.lacksKey] until the key is stored. */
+    private val lacksIdentifierKey: (StoredBankAccount) -> Boolean = IdentifierKeys::lacksKey,
 ) {
     private val dataProviders: List<StoredDataProvider> get() = currentDataProviders()
 
@@ -463,6 +466,8 @@ class ImportStatus(
         buildList {
             val subject = bankAccount.name
             val provider = dataProviders.firstOrNull { it.id == bankAccount.dataProviderId }
+            // UC-008 BR-006: A Bank Account without an identifier key holds Import Identifiers of an earlier version, and nothing of it is uploaded; Start Over gives it one.
+            if (lacksIdentifierKey(bankAccount)) add(Blocked(BlockedReason.NoImportIdentifierKey, Remedy.StartOver, null, subject))
             // UC-007 BR-009: The Data Provider that reads the Bank Account, for its transactions or for its balance, and the Bank it names for it (`provider_bank_id`) decide which Bank Consent covers it; the Bank the Operator chose never does.
             val readers = listOfNotNull(bankAccount.dataProviderId, bankAccount.balanceDataProviderId).distinct()
                 .mapNotNull { id -> dataProviders.firstOrNull { it.id == id } }

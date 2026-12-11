@@ -128,7 +128,8 @@ object BankAccountTexts {
             is StatusReason.DeletedInBudgetApp -> "Deleted in $budgetApp under its Import Identifier; not sent again"
             is StatusReason.MergedInBudgetApp ->
                 "Merged in $budgetApp" + (reason.into?.let { " into your Typed Entry ${entry(it, formats, today)}" } ?: "") + "; not sent again"
-            is StatusReason.ResemblesOtherImport, is StatusReason.ResemblesUnsupportedSlussenImport, is StatusReason.NoStableReference -> doubt(reason)
+            is StatusReason.ResemblesOtherImport, is StatusReason.ResemblesUnsupportedSlussenImport, is StatusReason.NoStableReference,
+            is StatusReason.HeldForReview -> doubt(reason)
             is StatusReason.Unreadable -> "Slussen could not read it (${reason.reason}); never uploaded"
             is StatusReason.BeforeStartDate -> "Before the Start Date ${formats.date(reason.startDate)} of this Bank Account"
             is StatusReason.TooOld ->
@@ -170,6 +171,15 @@ object BankAccountTexts {
             "Resembles an Import by another importer" + (reason.imports.firstOrNull()?.let { " in ${it.budgetAccountName}" } ?: "") +
                 "; not proof of a duplicate"
         is StatusReason.ResemblesUnsupportedSlussenImport -> "Resembles a Slussen Import in a form this version does not support"
+        // UC-003 BR-001: the reasons that say never New, each named, ahead of a missing Stable Reference (generic words until the screens of Uploads, S-B-89).
+        is StatusReason.HeldForReview -> reason.kinds.joinToString("; ") { kind ->
+            when (kind) {
+                slussen.core.comparison.NeverNewKind.HeldElsewhere -> "Its Import Identifier is held in another Budget Account"
+                slussen.core.comparison.NeverNewKind.UnknownOwnImport -> "Resembles a Slussen Import that no transaction here holds"
+                slussen.core.comparison.NeverNewKind.SideNotSettled -> "Could be the other side of a transfer already uploaded"
+                slussen.core.comparison.NeverNewKind.TypedEntryWhileMatching -> "Resembles a Typed Entry while First Upload Matching is open"
+            }
+        }
         is StatusReason.NoStableReference -> if (reason.identical > 0) {
             "No Stable Reference: same date, amount and text as ${Texts.count(reason.identical, "other", "others")}, so Slussen cannot tell them apart"
         } else {

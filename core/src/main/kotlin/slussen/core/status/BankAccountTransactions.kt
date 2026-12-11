@@ -131,6 +131,12 @@ sealed interface StatusReason {
     /** UC-003 BR-008: the Imports with Slussen's marker in a form it does not support that it resembles. */
     data class ResemblesUnsupportedSlussenImport(val imports: List<BudgetAppEntry>) : StatusReason
 
+    /**
+     * UC-003 BR-001 (S-B-89): held for review by the reasons that say never New, [kinds], each shown, with the Budget App
+     * Transactions they rest on ([entries]); they rank ahead of a missing Stable Reference.
+     */
+    data class HeldForReview(val kinds: List<slussen.core.comparison.NeverNewKind>, val entries: List<BudgetAppEntry>) : StatusReason
+
     /** UC-003 BR-012: no Stable Reference; [identical] other stored Bank Transactions have the same date, amount and text. */
     data class NoStableReference(val identical: Int) : StatusReason
 
@@ -279,6 +285,9 @@ class BankAccountTransactions(
     ) {
         val held: List<StoredBudgetAppTransaction> = data.budgetAppTransactions.filter { it.budgetAccountId == bankAccount.mapping?.budgetAccountId }
         val transferLegs: List<StoredBankTransaction> = data.bankTransactions.filter { it.transferId != null }
+
+        /** UC-003 BR-001 (S-B-89): the reasons that say never New, by Bank Transaction, from the same stored data. */
+        val neverNew: Map<Long, slussen.core.comparison.NeverNewFor> by lazy { ComparisonRules.neverNewOf(data, windows) }
 
         /** UC-005 BR-015: the Transfers the Operator decided on that have a Retired Account on a side, which are in no Upload Plan. */
         val withRetiredSide: Set<Long> = EligibleTransactions.withARetiredSide(data.transfers, transferLegs, data.bankAccounts)
@@ -437,7 +446,7 @@ class BankAccountTransactions(
                 StatusReason.MergedInBudgetApp(merged?.let(ground::entry), into?.let(ground::entry))
             }
             TransactionStatus.PossibleImportByOtherPath, TransactionStatus.NeedsReview ->
-                doubtOf(transaction, status, ofBankAccount, ground.held, windows, ground::entry)
+                doubtOf(transaction, status, ofBankAccount, ground.held, windows, ground::entry, ground.neverNew[transaction.id])
             TransactionStatus.BeforeStartDate -> bankAccount.startDate?.takeIf { transaction.bookedDate.isBefore(it) }
                 ?.let { StatusReason.BeforeStartDate(it) } ?: StatusReason.AsStored(status)
             TransactionStatus.TooOld -> {
@@ -554,13 +563,22 @@ class BankAccountTransactions(
             held: List<StoredBudgetAppTransaction>,
             windows: ComparisonWindows,
             entry: (StoredBudgetAppTransaction) -> BudgetAppEntry,
+            /** UC-003 BR-001: the reasons that say never New that apply to it, or null when none does. */
+            neverNew: slussen.core.comparison.NeverNewFor? = null,
         ): StatusReason {
             val resembling = ComparisonRules.resembling(transaction, held, windows)
             fun resemblingBy(enteredBy: EnteredBy) = resembling.filter { it.enteredBy == enteredBy }.map(entry)
+            val reasons = neverNew?.reasons.orEmpty()
+            val unsupportedOnly = reasons.singleOrNull()?.let { reason ->
+                reason.kind == slussen.core.comparison.NeverNewKind.UnknownOwnImport && reason.restsOn.all { it.enteredBy == EnteredBy.SlussenUnsupportedFormat }
+            } == true
             return when (status) {
                 TransactionStatus.PossibleImportByOtherPath ->
                     StatusReason.ResemblesOtherImport(resemblingBy(EnteredBy.OtherImportPath), windows.matchingDateWindowDays)
+                // UC-003 BR-001: The reasons that say never New rank ahead of a missing Stable Reference, and each is shown as the reason.
                 TransactionStatus.NeedsReview -> when {
+                    unsupportedOnly -> StatusReason.ResemblesUnsupportedSlussenImport(reasons.single().restsOn.map(entry))
+                    reasons.isNotEmpty() -> StatusReason.HeldForReview(reasons.map { it.kind }, reasons.flatMap { it.restsOn }.distinctBy { it.id }.map(entry))
                     transaction.stableReference == null -> StatusReason.NoStableReference(identicalTo(transaction, ofBankAccount))
                     resembling.any { it.enteredBy == EnteredBy.SlussenUnsupportedFormat } ->
                         StatusReason.ResemblesUnsupportedSlussenImport(resemblingBy(EnteredBy.SlussenUnsupportedFormat))

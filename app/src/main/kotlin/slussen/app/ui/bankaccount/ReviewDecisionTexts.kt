@@ -178,6 +178,9 @@ object ReviewDecisionTexts {
         Undecidable.PeriodReadOwed ->
             "Its Budget owes a read of $budgetAppName: Slussen's copy of $budgetAppName does not cover the whole read period. Read " +
                 "$budgetAppName again on the Budget's tab or the Overview; then it can be decided."
+        Undecidable.FirstUploadMatchingNotCompared ->
+            "First Upload Matching has not compared with $budgetAppName yet, so the reasons to decide on are not shown yet. Read " +
+                "$budgetAppName again; then it can be decided."
     }
 
     /** One resembling Import, as the list of step 4 shows it (BR-002): payee, amount, date, Budget Account. */

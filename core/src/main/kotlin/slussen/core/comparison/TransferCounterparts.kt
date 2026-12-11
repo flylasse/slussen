@@ -31,14 +31,6 @@ object TransferCounterparts {
     private fun sideAcross(transfer: StoredTransfer, leg: StoredBankTransaction): Long? =
         if (leg.amount.thousandths < 0) transfer.inflowBudgetAccountId else transfer.outflowBudgetAccountId
 
-    // UC-004 BR-003: A send whose outcome is not known that the Operator declared not in the Budget App (A13 "It is not") is set aside by the Re-upload that decision stores, while it is not used up.
-    /** Whether [record], the linked send of [leg], is set aside by an A13 Re-upload decision of [leg]. */
-    private fun setAside(ground: SentGround, leg: StoredBankTransaction, record: StoredSentRecord): Boolean {
-        if (record.outcome != SentRecordOutcome.NotYetKnown && record.outcome != SentRecordOutcome.Unknown) return false
-        val decision = ground.data.reviewDecisions.firstOrNull { it.storedBankTransaction == leg.id && it.choice == ReviewChoice.ReUpload } ?: return false
-        return ground.reUploadApplies(leg, decision) && record.sentAt?.isBefore(decision.decidedAt) == true
-    }
-
     // UC-005 BR-010: The other Transfer Leg of an uploaded Transfer takes its status from the Transfer Counterpart that send created.
     /**
      * Where the counterpart of the linked send of [transfer], with its Transfer Legs [legs], stands; null when no Transfer
@@ -47,9 +39,15 @@ object TransferCounterparts {
      */
     fun standingOf(ground: SentGround, transfer: StoredTransfer, legs: List<StoredBankTransaction>): CounterpartStanding? {
         val (leg, record) = linkedSendOf(ground, legs) ?: return null
-        // UC-005 BR-009: A Bank Transaction whose Transfer Counterpart was changed or unlinked is shown for review: so is the other side of a send the Operator set aside.
-        if (setAside(ground, leg, record)) return CounterpartStanding.ChangedInBudgetApp
-        return ground.counterpartStanding(record, sideAcross(transfer, leg)).second
+        // UC-005 BR-009: A Bank Transaction whose Transfer Counterpart was changed or unlinked is shown for review: so is the other side of a send the Operator set aside (A13).
+        if (record.outcome == SentRecordOutcome.OperatorSetAside) return CounterpartStanding.ChangedInBudgetApp
+        val (counterpart, standing) = ground.counterpartStanding(record, sideAcross(transfer, leg))
+        // UC-005 BR-009: and the other side of a linked send concluded Deleted or Merged In Budget App for which no Transfer Counterpart was ever known (S-B-92).
+        val sentAs = ground.sentAs(record)
+        val gone = (record.outcome == SentRecordOutcome.Written || record.outcome == SentRecordOutcome.AlreadyPresent) &&
+            ((sentAs != null && sentAs.state != BudgetAppTransactionState.Present) || (sentAs == null && ground.readAfter(record)))
+        if (gone && counterpart == null && ground.counterpartOf(record) == null) return CounterpartStanding.ChangedInBudgetApp
+        return standing
     }
 
     /** Whether one of [decisions] is an Already Present decision that holds and names the Budget App Transaction [reference] (UC-004 BR-001). */
@@ -78,14 +76,15 @@ object TransferCounterparts {
         kept.kept.forEach { keeps ->
             val (leg, record) = linkedSendOf(ground, keeps.legs) ?: return@forEach
             // UC-005 BR-010: A send the Operator set aside (UC-004 A13) counts for no side.
-            if (setAside(ground, leg, record)) return@forEach
+            if (record.outcome == SentRecordOutcome.OperatorSetAside) return@forEach
             val side = sideAcross(keeps.transfer, leg) ?: return@forEach
             val counterpart = ground.counterpartStanding(record, side).first
             counterpart?.let { ofSentTransfers += it.budgetAppReference }
             if (side !in accountIds) return@forEach
             val settled = keeps.legs.any { it.id != leg.id && TransferRules.sideOf(keeps.transfer, it) == side } ||
                 namedByADecision(ground, decisions, counterpart?.budgetAppReference) != null
-            if (!settled) sides += UnsettledSide(side, -leg.amount.thousandths, counterpart?.takeIf { it.state == BudgetAppTransactionState.Present })
+            val unsettledSend = record.outcome == SentRecordOutcome.NotYetKnown || record.outcome == SentRecordOutcome.Unknown
+            if (!settled) sides += UnsettledSide(side, -leg.amount.thousandths, counterpart?.takeIf { it.state == BudgetAppTransactionState.Present }, linkedSendUnsettled = unsettledSend)
         }
         // The Transfer Legs of this conclusion's Transfers, each with the other Transfer Legs of its Transfer.
         val pairs = kept.kept.map { it.legs } + detected.transfers.map { it.legs }
