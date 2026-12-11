@@ -26,13 +26,25 @@ sealed interface BudgetReadOutcome {
     ) : BudgetReadOutcome
 }
 
+/** UC-008 A9 step 1 (`first-upload-matching.html#comparing`): one Budget a Comparison reads, as it is read. */
+data class BudgetProgress(val budgetName: String, val state: State) {
+    enum class State { Waiting, Reading, Read, NotRead }
+}
+
 /** What a Comparison came to (UC-003), as the screens show it. */
 sealed interface ComparisonReport {
     /**
      * Steps 1-7 for every Budget that a Bank Account is mapped to: each Budget read or not (A1), and how many
      * Transaction Statuses changed (step 6).
      */
-    data class Compared(val budgets: List<BudgetReadOutcome>, val statusesChanged: Int) : ComparisonReport
+    data class Compared(
+        val budgets: List<BudgetReadOutcome>,
+        val statusesChanged: Int,
+        /** UC-003 BR-019: while a First Upload Matching is open, this Comparison read every Budget the Budget App lists. */
+        val everyListedRead: Boolean = false,
+        /** UC-008 A9 step 1: the Budgets Slussen does not serve that this Comparison could not read. */
+        val notServedNotRead: List<String> = emptyList(),
+    ) : ComparisonReport
 
     /** A2: the Budget App refused Slussen's credentials; every status and stored copy is kept; "credentials refused". */
     data object CredentialsRefused : ComparisonReport

@@ -69,6 +69,12 @@ data class BudgetReadToStore(
     val next: ChangeCursor,
     val balances: Map<String, Amount>,
     val readAt: Instant,
+    /**
+     * UC-003 BR-004: the first day of the read period of a first read (no cursor) that the Budget App answered completely;
+     * O-4 takes every stored Present transaction of the Budget dated from it on that the read did not return as Deleted.
+     * Null for a read from a cursor, which reports its deletions itself.
+     */
+    val firstReadFrom: java.time.LocalDate? = null,
 )
 
 /** What O-4 did with a read. */

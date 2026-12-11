@@ -392,6 +392,7 @@ fun SlussenScreens(services: UiServices, consentAnswers: ConsentAnswers, started
                             FirstUploadMatchingActions(
                                 onCompare = vm::compare,
                                 onConfirm = vm::confirm,
+                                onAcknowledge = vm::acknowledge,
                                 onBack = ::back,
                                 onBudget = { id -> tab(Screen.Budget(id, it.budgets.single { budget -> budget.budgetId == id }.name)) },
                             ),

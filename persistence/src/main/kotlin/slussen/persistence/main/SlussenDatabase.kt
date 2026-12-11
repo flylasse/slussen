@@ -83,6 +83,9 @@ abstract class SlussenDatabase : RoomDatabase() {
 
     abstract fun budgetAppCopy(): BudgetAppCopyDao
 
+    /** O-4's pruning after a complete first read (UC-003 BR-004); no table of its own. */
+    abstract fun copyPruning(): CopyPruningDao
+
     abstract fun reviewDecisions(): ReviewDecisionDao
 
     abstract fun uploads(): UploadDao

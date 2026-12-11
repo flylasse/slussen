@@ -18,6 +18,7 @@ import slussen.core.port.BankAccountType
 import slussen.core.port.BudgetAccountToStore
 import slussen.core.port.BudgetToServe
 import slussen.core.port.FirstUploadMatchingCause
+import slussen.core.port.BudgetAppTransactionState
 import slussen.core.port.JournalEventKind
 import slussen.core.port.NumberSetting
 import slussen.core.port.StableReferenceKind
@@ -55,20 +56,24 @@ class UC003FirstUploadMatchingReadsTest : FirstUploadMatchingFixture() {
     // ---- ADR-002 §6 step 5, UC-003 BR-016: no stored cursor after a start that opens one -------------------------------
 
     @Test
-    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-016"])
-    @DisplayName("BR-016, ADR-002 §6 step 5: a start that opens a First Upload Matching leaves no stored cursor, so the next read of every Budget is a first read over the read period; the stored copy is kept, and a deletion that read cannot report leaves the transaction in the copy, so its Bank Transaction is held, never New")
-    fun theNextReadIsAFirstReadAndAMissedDeletionHoldsBack() = runTest {
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-016", "BR-004"])
+    @DisplayName("BR-016, BR-004, ADR-002 §6 step 5, O-4 (review C4): a start that opens a First Upload Matching leaves no stored cursor, so the next read of every Budget is a first read over the read period; a transaction of the copy within that period that the complete first read no longer returns is taken as deleted, so its Bank Transaction is Deleted In Budget App, never New; one dated before the period stays as last reported")
+    fun theNextReadIsAFirstReadAndPrunesWhatItNoLongerReturns() = runTest {
         ready(served = setOf("budget-household"))
         val checking = checking()
         val uploaded = stored(checking, "TX-1", oct12, amount(-20))
-        answers["budget-household"] = listOf(read("ynab-1", oct12, amount(-20), importIdentifier = identifier(checking, "TX-1")))
         slice.comparison.readAgain()
         val firstFrom = readsOf("budget-household").single().from
+        val older = firstFrom.minusDays(3)
+        answers["budget-household"] = listOf(
+            read("ynab-1", oct12, amount(-20), importIdentifier = identifier(checking, "TX-1")),
+            read("ynab-old", older, amount(-7), importIdentifier = identifier(checking, "TX-OLD")),
+        )
+        slice.comparison.readAgain()
         assertEquals(TransactionStatus.AlreadyInBudgetApp, status(uploaded))
         assertNotNull(slice.copyStore.changeCursorOf(budget("Household").id))
 
-        // The Operator deleted it in the Budget App since; a first read reports nothing of a deletion.
-        answers["budget-household"] = listOf(read("ynab-1", oct12, amount(-20), importIdentifier = identifier(checking, "TX-1"), state = ReadState.Deleted))
+        // The Operator deleted it in the Budget App since; a first read reports nothing of a deletion, and returns nothing before its period.
         firstReadAnswers["budget-household"] = emptyList()
         slice.firstUploadMatchingStore.openCheck(FirstUploadMatchingCause.RestoredBackup, now)
 
@@ -78,9 +83,54 @@ class UC003FirstUploadMatchingReadsTest : FirstUploadMatchingFixture() {
         val next = readsOf("budget-household").last()
         assertNull(next.since, "a first read, from no cursor")
         assertEquals(firstFrom, next.from, "over the read period")
-        assertTrue(slice.copyStore.copy.any { it.budgetAppReference == "ynab-1" && it.state == slussen.core.port.BudgetAppTransactionState.Present })
-        assertEquals(TransactionStatus.AlreadyInBudgetApp, status(uploaded))
+        assertEquals(BudgetAppTransactionState.Deleted, slice.copyStore.copy.single { it.budgetAppReference == "ynab-1" }.state)
+        assertEquals(BudgetAppTransactionState.Present, slice.copyStore.copy.single { it.budgetAppReference == "ynab-old" }.state)
+        assertEquals(TransactionStatus.DeletedInBudgetApp, status(uploaded))
         assertEquals(0, slice.importStatusStore.transactionCounts().single { it.bankAccountId == checking }.eligible)
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "A1: Budget App Cannot Be Read", businessRules = ["BR-004", "BR-016"])
+    @DisplayName("BR-004, A1 (review C4): a first read that fails takes nothing as deleted, and a later read from a cursor takes nothing as deleted that it does not return: the copy stays as last reported")
+    fun onlyACompleteFirstReadPrunes() = runTest {
+        ready(served = setOf("budget-household"))
+        val checking = checking()
+        val uploaded = stored(checking, "TX-1", oct12, amount(-20))
+        answers["budget-household"] = listOf(read("ynab-1", oct12, amount(-20), importIdentifier = identifier(checking, "TX-1")))
+        slice.comparison.readAgain()
+
+        answers["budget-household"] = emptyList()
+        slice.comparison.readAgain()
+        assertEquals(BudgetAppTransactionState.Present, slice.copyStore.copy.single { it.budgetAppReference == "ynab-1" }.state, "a read from a cursor returns only changes")
+
+        slice.firstUploadMatchingStore.openCheck(FirstUploadMatchingCause.RestoredBackup, now)
+        failing += "budget-household"
+        slice.comparison.readAgain()
+
+        assertEquals(BudgetAppTransactionState.Present, slice.copyStore.copy.single { it.budgetAppReference == "ynab-1" }.state)
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, status(uploaded))
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-016", "BR-019"])
+    @DisplayName("BR-016, BR-019, UC-013 step 4 (review C4 item 1): while a First Upload Matching is open, a served Budget that gains a Budget Account owes the read of its read period and undoes the Comparison, which must run again before the confirmation")
+    fun aReadOwedDuringTheMatchingUndoesItsComparison() = runTest {
+        slice.enterCredentials()
+        slice.connect.chooseBudgets((slice.connect.readBudgets() as BudgetsRead.Listed).budgets, setOf("budget-household"))
+        slice.budgetApp.reader.changesAnswer = { ReadResult.Answered(ChangeSet(emptyList(), ChangeCursor("c-${cursor++}"))) }
+        checking()
+        slice.firstUploadMatchingStore.openCheck(FirstUploadMatchingCause.NewInstallation, now)
+        toConfirm()
+        val gained = ExampleData.budgetsRead().map { budget ->
+            if (budget.reference == "budget-household") budget.copy(budgetAccounts = budget.budgetAccounts + BudgetAccountRead("ba-new", "New Checking", amount(0))) else budget
+        }
+        slice.budgetApp.reader.readBudgetsAnswer = ReadResult.Answered(gained)
+
+        slice.connect.chooseBudgets((slice.connect.readBudgets() as BudgetsRead.Listed).budgets, setOf("budget-household"))
+
+        assertTrue(slice.copyStore.periodReadOwed(budget("Household").id))
+        assertNull(slice.firstUploadMatchingStore.checks.single().comparedAt)
+        assertEquals(ConfirmOutcome.NotCompared, start.confirm())
     }
 
     // ---- The review of phase C3: Budgets stored as not served during a First Upload Matching -----------------------------
@@ -123,7 +173,8 @@ class UC003FirstUploadMatchingReadsTest : FirstUploadMatchingFixture() {
         slice.firstUploadMatchingStore.openCheck(FirstUploadMatchingCause.NewInstallation, now)
         toConfirm()
         val old = budget("Old Household")
-        slice.copyStore.owePeriodRead(old.id)
+        // Owed and not read, as a Budget the Budget App no longer lists is (UC-008 BR-006); planted, since owing it now would undo the Comparison.
+        slice.copyStore.periodOwed += old.id
 
         assertInstanceOf(ConfirmOutcome.Confirmed::class.java, start.confirm())
 

@@ -99,9 +99,9 @@ _None — opening Slussen before any Bank Account is added is handled by A10._
 **Trigger:** Operator chooses the action "Start First Upload Matching" of the Blocked Reason "Uploads wait for First Upload Matching" (step 8)  
 **Flow:**
 
-1. Slussen starts Compare With the Budget App (UC-003), which reads every Budget the Budget App lists (UC-003 BR-019), when no Comparison that read every Budget has run since First Upload Matching opened; when the Budget App cannot be read, First Upload Matching stays open and the use case ends.
-2. Slussen shows the result, the Transaction Statuses of every Budget with every Bank Transaction the Budget App already holds marked, and asks the Operator to confirm that they have looked at it and checked the Budget App.
-3. Operator confirms, or cancels and the use case ends.
+1. Slussen starts Compare With the Budget App (UC-003), which reads every Budget the Budget App lists (UC-003 BR-019), when no Comparison that read every Budget has run since First Upload Matching opened, or when the Operator asks to compare again, showing each Budget as it is read; when the Budget App cannot be read, First Upload Matching stays open, Slussen says which Budget could not be read, also one it does not serve, and the use case ends.
+2. Slussen shows the result, the Transaction Statuses of every Budget with every Bank Transaction the Budget App already holds marked, for each Budget the time of its read, the number already in the Budget App, the number that would be uploaded, the number waiting for a decision and the number not compared yet, and the time of the last Comparison that read every Budget, and asks the Operator to tick that they have looked at it and checked the Budget App.
+3. Operator ticks it and confirms, or cancels and the use case ends. While a Bank Transaction of a mapped Bank Account is not compared yet, Slussen refuses the confirmation, says how many there are in each Budget and offers to compare again.
 4. Slussen closes First Upload Matching, so that Uploads are available again, and records the confirmation in the Decision Journal.
 5. Use case ends.
 
@@ -168,7 +168,9 @@ The explanation is the same in every case, with the Budget App's name where it s
 
 Below it, Slussen shows one reason line for what it started from. After a new installation: "This is a new installation. Your earlier importer, the Budget App's own bank import or you by hand may already have added some of these transactions to the Budget App." After a restore from a device backup: "Slussen was restored from a backup. It may have uploaded transactions after the backup was made that its records no longer show." After a start from the last good copy: "Slussen's records could not be read, so it started from its last good copy, or from empty records when it had none. Anything uploaded after that copy was made is not in its records." Slussen knows neither the date of the backup nor the date of the last good copy, so no line names a date. While more than one First Upload Matching is open, the line of each cause is shown once.
 
-The Operator can confirm First Upload Matching only after a Comparison that read every Budget has run since it opened (UC-003 BR-019); one confirmation closes every open one. The confirmation is recorded in the Decision Journal.
+The Operator can confirm First Upload Matching only after a Comparison that read every Budget has run since it opened (UC-003 BR-019) and while no Bank Transaction of a mapped Bank Account is not compared yet, since after the confirmation the rules that hold only while a First Upload Matching is open no longer apply to it; one confirmation closes every open one. A read of a read period that becomes owed while First Upload Matching is open, by a longer read period (UC-010 step 5) or by a served Budget that gains a Budget Account (UC-013 step 4), undoes that Comparison: it must run again before the Operator can confirm. The confirmation is recorded in the Decision Journal.
+
+After a change that makes the read period longer while no First Upload Matching is open (UC-010 step 5), a First Upload Matching opens with its own cause, since the days added may hold transactions an earlier installation uploaded that only its rules recognise; its reason line reads "The period Slussen reads from the Budget App became longer. The days added may hold transactions uploaded before that Slussen's records do not show." It is shown as plain information.
 
 ### BR-010: Backup Size Warning
 

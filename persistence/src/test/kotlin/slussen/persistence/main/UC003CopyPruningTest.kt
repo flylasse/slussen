@@ -1,0 +1,65 @@
+package slussen.persistence.main
+
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.DisplayName
+import org.junit.jupiter.api.Test
+import slussen.core.port.BudgetAppTransactionState
+import slussen.core.port.EnteredBy
+import slussen.pluginapi.budgetapp.BudgetAppTransactionRead
+import slussen.pluginapi.budgetapp.EntryKind
+import slussen.pluginapi.budgetapp.ReadState
+import slussen.pluginapi.testfixtures.UseCase
+import slussen.pluginapi.value.Amount
+import java.time.LocalDate
+
+/**
+ * O-4's pruning after a complete first read in `slussen.db` on the JVM (UC-003 BR-004, ADR-002 §3; review C4): the body
+ * of [CopyPruningDao.pruneAfterAFirstRead] run on a list-backed subclass of the DAO (the SQL and O-4's transaction around
+ * it are proven on a device in `UC003FirstUploadMatchingReadsPersistenceIT`). Invented data only (C-005).
+ */
+@DisplayName("UC-003: Compare With the Budget App, O-4's pruning after a first read on the JVM")
+class UC003CopyPruningTest {
+    private val from: LocalDate = LocalDate.of(2026, 7, 1)
+
+    /** `budget_app_transaction` of one Budget as a list. */
+    private class ListedCopy(val rows: MutableList<BudgetAppTransactionEntity>) : CopyPruningDao() {
+        override suspend fun copyOf(budgetId: Long): List<BudgetAppTransactionEntity> = rows.toList()
+
+        override suspend fun setState(ids: List<Long>, state: String) {
+            rows.replaceAll { if (it.id in ids) it.copy(state = state) else it }
+        }
+    }
+
+    private fun row(id: Long, reference: String, date: LocalDate, state: BudgetAppTransactionState = BudgetAppTransactionState.Present) = BudgetAppTransactionEntity(
+        id = id, budgetAccountId = 7, budgetAppReference = reference, transactionDate = date, amount = -20_000, payee = "PLANTED-PAYEE",
+        memo = null, importIdentifier = null, enteredBy = EnteredBy.TypedEntry.text, transferLinkReference = null, mergedIntoReference = null,
+        cleared = false, approved = false, state = state.text,
+    )
+
+    private fun read(reference: String, date: LocalDate) =
+        BudgetAppTransactionRead(reference, "ba-checking", date, Amount(-20_000), "PLANTED-PAYEE", null, null, EntryKind.Typed, null, ReadState.Present, cleared = false, approved = false)
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-004", "BR-016"])
+    @DisplayName("BR-004: a Present transaction of the copy dated within the read period that the first read did not return is set to Deleted; one returned, one dated before the period and one already merged are left as they are")
+    fun aCompleteFirstReadPrunesWithinTheReadPeriodOnly() = runTest {
+        val copy = ListedCopy(
+            mutableListOf(
+                row(1, "ynab-gone", from.plusDays(10)),
+                row(2, "ynab-kept", from.plusDays(10)),
+                row(3, "ynab-older", from.minusDays(1)),
+                row(4, "ynab-merged", from.plusDays(3), BudgetAppTransactionState.Merged),
+                row(5, "ynab-first-day", from),
+            ),
+        )
+
+        val pruned = copy.pruneAfterAFirstRead(1, listOf(read("ynab-kept", from.plusDays(10))), from)
+
+        assertEquals(2, pruned)
+        assertEquals(
+            listOf("Deleted", "Present", "Present", "Merged", "Deleted"),
+            copy.rows.map { it.state },
+        )
+    }
+}

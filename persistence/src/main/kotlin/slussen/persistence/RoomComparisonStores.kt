@@ -203,6 +203,8 @@ class RoomComparisonStore(
         val budgetAccounts = accounts.map {
             StoredBudgetAccount(it.id, it.budgetId, it.budgetAppReference, it.name, it.manuallyKept, it.balance?.let(::Amount), it.balanceReadAt)
         }
+        // UC-003 BR-004: A complete first read takes what it no longer returns within the read period as deleted, in O-4's transaction.
+        read.firstReadFrom?.takeIf { read.startedFrom == null }?.let { from -> db.copyPruning().pruneAfterAFirstRead(read.budgetId, read.transactions, from) }
         val records = BudgetAppCopy.toStore(read.transactions, budgetAccounts, dao.copyOf(read.budgetId).map { it.stored() })
         records.forEach { record ->
             val known = dao.byReference(record.budgetAppReference)

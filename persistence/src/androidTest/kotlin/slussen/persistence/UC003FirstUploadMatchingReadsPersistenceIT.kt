@@ -125,4 +125,42 @@ class UC003FirstUploadMatchingReadsPersistenceIT {
         assertTrue(storage.comparisons.periodReadOwed(ids.getValue("Household")))
         storage.close()
     }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-004", "BR-016"])
+    @DisplayName("BR-004, O-4 (review C4): a first read (no cursor) prunes, in its own transaction, the transactions of the copy within the read period that it did not return; a read from a cursor prunes nothing")
+    fun aCompleteFirstReadPrunesWhatItDidNotReturn() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        val ids = readOnce(storage)
+        val household = ids.getValue("Household")
+        storage.comparisons.applyChangeSet(BudgetReadToStore(household, ChangeCursor("c-household"), emptyList(), ChangeCursor("c-household-2"), emptyMap(), now))
+        assertEquals(listOf("Present"), storage.comparisons.budgetAppTransactionsOf(household).map { it.state.text }, "a read from a cursor reports its deletions itself")
+
+        storage.firstUploadMatching.openCheck(FirstUploadMatchingCause.RestoredBackup, now)
+        storage.comparisons.applyChangeSet(
+            BudgetReadToStore(household, null, emptyList(), ChangeCursor("c-household-3"), emptyMap(), now, firstReadFrom = LocalDate.of(2026, 10, 1)),
+        )
+
+        assertEquals(listOf("Deleted"), storage.comparisons.budgetAppTransactionsOf(household).map { it.state.text })
+        storage.close()
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-016", "BR-019"])
+    @DisplayName("BR-016, UC-013 step 4 (review C4 item 1): a read of the read period owed while a First Upload Matching is open clears its compared_at in the same transaction; a Budget without a cursor owes none and clears nothing")
+    fun aReadOwedDuringTheMatchingClearsComparedAt() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        val ids = readOnce(storage)
+        storage.comparisons.applyComparison(ids.values.toSet(), now) { ComparisonConclusions(statuses = emptyMap()) }
+        storage.connections.serveBudgets(listOf(budget("summer", "Summer House")), setOf("summer"), now)
+        val summer = storage.connections.budgets().single { it.name == "Summer House" }.id
+
+        storage.comparisons.owePeriodRead(summer)
+        assertNotNull(storage.firstUploadMatching.openChecks().single().comparedAt)
+
+        storage.comparisons.owePeriodRead(ids.getValue("Household"))
+        assertTrue(storage.comparisons.periodReadOwed(ids.getValue("Household")))
+        assertNull(storage.firstUploadMatching.openChecks().single().comparedAt)
+        storage.close()
+    }
 }

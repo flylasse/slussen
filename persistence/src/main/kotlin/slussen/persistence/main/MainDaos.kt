@@ -32,6 +32,7 @@ import slussen.core.port.TransferDecision
 import slussen.persistence.valueOfText
 import java.time.Instant
 import java.time.LocalDate
+import slussen.persistence.stored
 
 @Dao
 abstract class OperatorSettingsDao : StateVersionDao {
@@ -1046,9 +1047,16 @@ abstract class FirstUploadMatchingDao : StateVersionDao {
     @Query("SELECT * FROM recovery_check WHERE confirmed_at IS NULL ORDER BY id")
     abstract suspend fun openChecks(): List<FirstUploadMatchingEntity>
 
-    /** UC-003 BR-019 (O-5): `compared_at` of every open First Upload Matching that has none. */
-    @Query("UPDATE recovery_check SET compared_at = :at WHERE confirmed_at IS NULL AND compared_at IS NULL")
+    /** UC-003 BR-019 (O-5): `compared_at` of every open First Upload Matching, the time of the last complete Comparison (UC-008 A9 step 2). */
+    @Query("UPDATE recovery_check SET compared_at = :at WHERE confirmed_at IS NULL")
     abstract suspend fun recordCompared(at: Instant): Int
+
+    /** UC-008 BR-009: the Bank Transactions of mapped Bank Accounts that are not Retired Accounts with no status (not compared yet). */
+    @Query(
+        "SELECT COUNT(*) FROM bank_transaction WHERE status IS NULL AND bank_account_id IN " +
+            "(SELECT m.bank_account_id FROM account_mapping m JOIN bank_account a ON a.id = m.bank_account_id WHERE a.retired = 0)",
+    )
+    protected abstract suspend fun notComparedYet(): Int
 
     @Insert
     abstract suspend fun insert(check: FirstUploadMatchingEntity): Long
@@ -1089,6 +1097,8 @@ abstract class FirstUploadMatchingDao : StateVersionDao {
         if (open.isEmpty()) return ChecksConfirmedKind.NoneOpen to open
         // UC-008 BR-009: The Operator can confirm First Upload Matching only after a Comparison that read every Budget has run since it opened; one confirmation closes every open one.
         if (open.any { it.comparedAt == null }) return ChecksConfirmedKind.NotCompared to open
+        // UC-008 BR-009: no confirmation while a Bank Transaction of a mapped Bank Account is not compared yet; after it the rules of the matching no longer apply to it.
+        notComparedYet().takeIf { it > 0 }?.let { return ChecksConfirmedKind.NotEveryTransactionCompared(it) to open }
         check(confirmOpen(at) == open.size) { "Every open First Upload Matching is confirmed together." }
         forgetReadsOwedByBudgetsNotServed()
         raiseStateVersion()
@@ -1096,7 +1106,16 @@ abstract class FirstUploadMatchingDao : StateVersionDao {
     }
 
     /** What [confirm] came to. */
-    enum class ChecksConfirmedKind { Confirmed, NotCompared, NoneOpen }
+    sealed interface ChecksConfirmedKind {
+        data object Confirmed : ChecksConfirmedKind
+
+        data object NotCompared : ChecksConfirmedKind
+
+        data object NoneOpen : ChecksConfirmedKind
+
+        /** [count] Bank Transactions of mapped Bank Accounts are not compared yet. */
+        data class NotEveryTransactionCompared(val count: Int) : ChecksConfirmedKind
+    }
 }
 
 @Dao
@@ -1141,7 +1160,19 @@ abstract class BudgetAppCopyDao {
     abstract suspend fun cursorOf(budgetId: Long): String?
 
     @Query("UPDATE budget_read_state SET period_read_owed = 1 WHERE budget_id = :budgetId")
-    abstract suspend fun owePeriodRead(budgetId: Long)
+    protected abstract suspend fun markPeriodReadOwed(budgetId: Long): Int
+
+    @Query("UPDATE recovery_check SET compared_at = NULL WHERE confirmed_at IS NULL")
+    protected abstract suspend fun compareOpenFirstUploadMatchingAgain()
+
+    /**
+     * UC-003 BR-016 (UC-013 step 4): `period_read_owed` on the existing row of [budgetId]; with it, in the same transaction,
+     * the `compared_at` of every open First Upload Matching cleared, since its Comparison read less (UC-008 BR-009).
+     */
+    @Transaction
+    open suspend fun owePeriodRead(budgetId: Long) {
+        if (markPeriodReadOwed(budgetId) > 0) compareOpenFirstUploadMatchingAgain()
+    }
 
     @Query("SELECT period_read_owed FROM budget_read_state WHERE budget_id = :budgetId")
     abstract suspend fun periodReadOwed(budgetId: Long): Boolean?
@@ -1322,4 +1353,26 @@ abstract class BudgetAppCopyDao {
     /** Sets the Transfer Partner of the Bank Account [id] (UC-005 A3 step 4); returns how many were changed, 0 or 1. */
     @Query("UPDATE bank_account SET transfer_partner_budget_account_id = :budgetAccountId WHERE id = :id")
     abstract suspend fun storeTransferPartner(id: Long, budgetAccountId: Long): Int
+}
+
+/**
+ * O-4 for a first read (UC-003 BR-004, ADR-002 §3): the stored copy of one Budget, and the transactions of it that a
+ * complete first read no longer returns within the read period, set to Deleted. Its body runs inside O-4's transaction;
+ * the JVM test runs it on a list-backed subclass.
+ */
+@Dao
+abstract class CopyPruningDao {
+    @Query("SELECT * FROM budget_app_transaction WHERE budget_account_id IN (SELECT id FROM budget_account WHERE budget_id = :budgetId) ORDER BY id")
+    abstract suspend fun copyOf(budgetId: Long): List<BudgetAppTransactionEntity>
+
+    @Query("UPDATE budget_app_transaction SET state = :state WHERE id IN (:ids)")
+    abstract suspend fun setState(ids: List<Long>, state: String)
+
+    // UC-003 BR-004: A transaction of the copy dated within the read period that a complete first read no longer returns was deleted; one dated before the period stays as last reported.
+    /** Sets to Deleted every Present transaction of [budgetId] dated from [from] on that [read] did not return; returns how many. */
+    open suspend fun pruneAfterAFirstRead(budgetId: Long, read: List<slussen.pluginapi.budgetapp.BudgetAppTransactionRead>, from: LocalDate): Int {
+        val gone = slussen.core.comparison.BudgetAppCopy.notReturnedByAFirstRead(read, copyOf(budgetId).map { it.stored() }, from).map { it.id }
+        if (gone.isNotEmpty()) setState(gone, slussen.core.port.BudgetAppTransactionState.Deleted.text)
+        return gone.size
+    }
 }

@@ -68,14 +68,22 @@ class Comparison(
     /** UC-003 step 1, BR-019: whether a First Upload Matching is open, so that every Budget the Budget App lists is read; none without it. */
     private val firstUploadMatching: FirstUploadMatchingStore? = null,
 ) {
-    /** Trigger: the Operator asks Slussen to read the Budget App again; no Bank is contacted (BR-015). */
-    suspend fun readAgain(): ComparisonStart =
+    private val reading = kotlinx.coroutines.flow.MutableStateFlow<List<BudgetProgress>>(emptyList())
+
+    /** UC-008 A9 step 1 (`first-upload-matching.html#comparing`): each Budget the running Comparison reads, as it is read; empty while none runs. */
+    val progress: kotlinx.coroutines.flow.StateFlow<List<BudgetProgress>> = reading
+
+    /**
+     * Trigger: the Operator asks Slussen to read the Budget App again; no Bank is contacted (BR-015). [onProgress] hears
+     * each Budget as it is read (UC-008 A9 step 1), as [progress] shows it.
+     */
+    suspend fun readAgain(onProgress: (List<BudgetProgress>) -> Unit = {}): ComparisonStart =
         // UC-006 BR-005: While an Upload Plan awaits confirmation or an Upload is written, the Budget App is not read again.
         when (
             val result = coordinator.run(OperationKind.Comparison, StartedBy.Operator) { permit ->
                 // ADR-007 §1: the screens show that the Budget App is read; within a Fetch they show the Fetch.
                 permit.workingOn(plugins.budgetApp.profile.name)
-                compare(permit)
+                compare(permit, onProgress)
             }
         ) {
             is OperationResult.Ran -> ComparisonStart.Ran(result.value)
@@ -132,7 +140,7 @@ class Comparison(
     }
 
     /** Steps 1-6 within the operation that holds [permit]: on its own, or as step 10 of a Fetch (UC-001). */
-    internal suspend fun compare(permit: OperationPermit): ComparisonReport {
+    internal suspend fun compare(permit: OperationPermit, onProgress: (List<BudgetProgress>) -> Unit = {}): ComparisonReport {
         val bankAccounts = connections.bankAccounts()
         val stored = connections.budgets()
         // Step 1: every served Budget that a Bank Account is mapped to, and every Budget a send names that no read after it confirmed (BR-004, BR-017).
@@ -176,10 +184,23 @@ class Comparison(
         // UC-003 BR-017: A Budget the Budget App no longer lists is not read until it lists it again; its statuses are kept (A1).
         val (budgets, notListed) = named.partition { it.budgetAppReference in listedReferences }
         val outcomes: MutableList<BudgetReadOutcome> = notListed.map { notRead(it, null) }.toMutableList()
-        for (budget in budgets) {
-            val outcome = readOne(budget, listed, context)
-            if (outcome == null) return refused(outcomes.filterIsInstance<BudgetReadOutcome.Read>().map { it.budgetId }.toSet(), pendingBefore)
-            outcomes += outcome
+        // UC-008 A9 step 1: each Budget is shown as it is read (`first-upload-matching.html#comparing`).
+        reading.value = budgets.map { BudgetProgress(it.name, BudgetProgress.State.Waiting) }
+        fun progressed(index: Int, state: BudgetProgress.State) {
+            reading.value = reading.value.mapIndexed { i, budget -> if (i == index) budget.copy(state = state) else budget }
+            onProgress(reading.value)
+        }
+        try {
+            for ((index, budget) in budgets.withIndex()) {
+                progressed(index, BudgetProgress.State.Reading)
+                val outcome = readOne(budget, listed, context)
+                if (outcome == null) return refused(outcomes.filterIsInstance<BudgetReadOutcome.Read>().map { it.budgetId }.toSet(), pendingBefore)
+                progressed(index, if (outcome is BudgetReadOutcome.Read) BudgetProgress.State.Read else BudgetProgress.State.NotRead)
+                outcomes += outcome
+            }
+        } finally {
+            reading.value = emptyList()
+            onProgress(emptyList())
         }
         val read = outcomes.filterIsInstance<BudgetReadOutcome.Read>().map { it.budgetId }.toSet()
         // UC-003 BR-019: A Comparison that read every Budget the Budget App lists records that it ran; one in which a Budget could not be read records nothing.
@@ -188,8 +209,16 @@ class Comparison(
         val changed = if (read.isEmpty() && !pendingBefore) 0 else concludeWith(read, pendingBefore, comparedAt).size
         // The screens show the Budgets Slussen serves; one read only for a send or for First Upload Matching is not among them.
         val served = named.filter { it.served }.map { it.id }.toSet()
-        return noted(ComparisonReport.Compared(outcomes.filter { it.budgetId in served }, changed))
+        return noted(
+            ComparisonReport.Compared(
+                outcomes.filter { it.budgetId in served },
+                changed,
+                everyListedRead = everyListedRead,
+                notServedNotRead = outcomes.filter { it.budgetId !in served && it is BudgetReadOutcome.NotRead }.map { it.budgetName },
+            ),
+        )
     }
+
 
     private fun BudgetRead.toServe() = BudgetToServe(reference, name, currency, budgetAccounts.map { BudgetAccountToStore(it.reference, it.name, it.balance) })
 
@@ -224,8 +253,10 @@ class Comparison(
                     ?.budgetAccounts?.associate { it.reference to it.balance }
                     .orEmpty()
                 val readAt = clock.instant()
+                // UC-003 BR-004: A complete first read (no cursor) takes a transaction of the copy within the read period that it no longer returns as deleted (O-4).
+                val firstReadFrom = from.takeIf { since == null }
                 // UC-003 BR-020: The copy and the point up to which the Budget App was read are stored together.
-                when (copies.applyChangeSet(BudgetReadToStore(budget.id, since, read.value.transactions, read.value.next, balances, readAt))) {
+                when (copies.applyChangeSet(BudgetReadToStore(budget.id, since, read.value.transactions, read.value.next, balances, readAt, firstReadFrom))) {
                     is ChangeSetApplied.Stored -> BudgetReadOutcome.Read(budget.id, budget.name, readAt)
                     ChangeSetApplied.CursorMoved -> notRead(budget, null)
                 }

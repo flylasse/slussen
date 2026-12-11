@@ -166,8 +166,8 @@ class UC010OperatorSettingsViewModelTest {
 
         assertEquals("$app must be read first", owed?.first)
         assertEquals(
-            "The read period is now longer than the days Slussen's copy of $app covers: a setting made it longer, or the Budget " +
-                "gained a Budget Account. Until $app is read again, the Transaction Statuses stay and nothing is uploaded from " +
+            "The read period is now longer than the days Slussen's copy of $app covers: a setting made it longer, the Budget " +
+                "gained a Budget Account, or the Budget is served again. Until $app is read again, the Transaction Statuses stay and nothing is uploaded from " +
                 "Household. Read $app again · no Bank Fetch",
             owed?.second,
         )

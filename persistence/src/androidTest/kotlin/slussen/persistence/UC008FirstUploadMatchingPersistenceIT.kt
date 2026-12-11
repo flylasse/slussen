@@ -109,4 +109,54 @@ class UC008FirstUploadMatchingPersistenceIT {
         assertTrue(restarted.firstUploadMatching.openChecks().isEmpty())
         restarted.close()
     }
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "A9: Operator Confirms First Upload Matching", businessRules = ["BR-009"])
+    @DisplayName("A9 step 3, BR-009, O-12 (review C4 item 1): the confirmation is refused, storing nothing, while a Bank Transaction of a mapped Bank Account has no status, with how many; once it has one, it is confirmed")
+    fun theConfirmationWaitsForEveryBankTransactionToBeCompared() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        val profile = slussen.testing.ExampleData.feedsProfile
+        val feeds = storage.registry.reconcile(
+            listOf(
+                slussen.core.port.DataProviderRegistration(
+                    profile.name, profile.sourceKey, profile.givesStableReference, profile.needsBankConsent, profile.defaultFetchCooldownMinutes, profile.requestLimit,
+                ),
+            ),
+            emptyList(),
+        ).dataProviders.single().id
+        storage.connections.serveBudgets(listOf(budget("household", "Household")), setOf("household"), now)
+        val household = storage.connections.budgets().single()
+        val added = storage.connections.addBankAccount(
+            slussen.core.port.NewBankAccount(
+                generatedIdentifier = "6f1c2a4e-0b7d-4c1e-9a55-2f8e3b1c0d4a", bank = slussen.core.port.BankChoice.Named("Kestrel Bank"), providerBankId = null,
+                dataProviderId = feeds, fileFormatId = null, balanceDataProviderId = null, balanceProviderReference = null, name = "Kestrel Checking",
+                currency = usd, type = slussen.core.port.BankAccountType.Checking, providerReference = "acct-4410", bankAccountFingerprint = null,
+                identifiedAt = now, startDate = null, budgetAccountId = household.budgetAccounts.single().id,
+                importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("6f1c2a4e-0b7d-4c1e-9a55-2f8e3b1c0d4a"),
+            ),
+        ) as slussen.core.port.AddOutcome.Added
+        val fetch = storage.fetches.recordFetch(slussen.core.port.NewFetch(feeds, now, slussen.core.port.StartedBy.Operator, slussen.core.port.FetchOutcome.Fetched), keep = 60)
+        storage.fetches.storeBankAccountDelivery(
+            slussen.core.port.BankAccountDelivery(
+                fetch, added.bankAccountId, slussen.core.port.FetchResultOutcome.Fetched, 1, balance = null,
+                transactions = slussen.core.port.DeliveredTransactions(
+                    "example-feeds", null, now,
+                    listOf(slussen.core.port.DeliveredTransaction("TX-1", LocalDate.of(2026, 10, 14), Amount(-50000), usd, "ONLINE TRANSFER", null)), emptyList(),
+                ),
+            ),
+        )
+        comparedEveryBudget(storage, mapOf("Household" to household.id))
+        val version = storage.stateVersion()
+
+        assertEquals(ChecksConfirmed.NotEveryTransactionCompared(1), storage.firstUploadMatching.confirmChecks(now))
+        assertEquals(1, storage.firstUploadMatching.openChecks().size)
+        assertEquals(version, storage.stateVersion())
+
+        val transaction = storage.fetches.bankTransactionsOf(added.bankAccountId).single().id
+        storage.comparisons.applyComparison(setOf(household.id), now) {
+            ComparisonConclusions(statuses = mapOf(transaction to slussen.core.port.TransactionStatus.New))
+        }
+        assertTrue(storage.firstUploadMatching.confirmChecks(now) is ChecksConfirmed.Confirmed)
+        storage.close()
+    }
 }

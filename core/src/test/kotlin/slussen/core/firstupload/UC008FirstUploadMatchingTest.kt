@@ -18,6 +18,7 @@ import slussen.core.port.BankAccountType
 import slussen.core.port.BudgetAccountToStore
 import slussen.core.port.BudgetToServe
 import slussen.core.port.FirstUploadMatchingCause
+import slussen.core.comparison.BudgetProgress
 import slussen.core.port.JournalEventKind
 import slussen.core.port.NumberSetting
 import slussen.core.port.StableReferenceKind
@@ -204,5 +205,97 @@ class UC008FirstUploadMatchingTest : FirstUploadMatchingFixture() {
         assertEquals(ConfirmOutcome.NotStored, start.confirm())
         assertTrue(slice.firstUploadMatching.uploadsWait())
         assertTrue(slice.journalRecorder.entries.none { "First Upload Matching confirmed" in it.details })
+    }
+
+    // ---- The review of phase C4 -------------------------------------------------------------------------------------
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "A9: Operator Confirms First Upload Matching", businessRules = ["BR-009"])
+    @DisplayName("A9 steps 1-3, BR-009 (review C4 item 1): after a complete Comparison, a Bank Transaction stored later whose read failed stays not compared yet; Compare again answers its failure, the result counts it for its Budget, and the confirmation is refused until a Comparison gives it a status")
+    fun aBankTransactionNotComparedYetStopsTheConfirmation() = runTest {
+        ready()
+        val checking = checking()
+        slice.firstUploadMatchingStore.openCheck(FirstUploadMatchingCause.RestoredBackup, now)
+        toConfirm()
+        val firstComparedAt = slice.firstUploadMatchingStore.checks.single().comparedAt
+        val later = stored(checking, "TX-LATER", oct13, amount(-42))
+        failing += "budget-household"
+        slice.clock.advance(Duration.ofMinutes(5))
+
+        val outcome = assertInstanceOf(CompareOutcome.NotEveryBudgetRead::class.java, start.compare())
+
+        assertEquals(listOf("Household"), outcome.notRead)
+        assertNull(status(later))
+        val step = assertInstanceOf(FirstUploadMatchingStep.ToConfirm::class.java, start.step())
+        assertEquals(firstComparedAt, step.comparedAt, "the time of the last complete Comparison")
+        assertEquals(1, step.budgets.single { it.name == "Household" }.notComparedYet)
+        assertEquals(ConfirmOutcome.NotEveryTransactionCompared(1), start.confirm())
+        assertTrue(slice.firstUploadMatching.uploadsWait())
+
+        failing.clear()
+        slice.clock.advance(Duration.ofMinutes(5))
+        val compared = toConfirm()
+        assertEquals(slice.clock.instant(), compared.comparedAt, "a later complete Comparison gives its time")
+        assertEquals(0, compared.budgets.single { it.name == "Household" }.notComparedYet)
+        assertInstanceOf(ConfirmOutcome.Confirmed::class.java, start.confirm())
+    }
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "A9: Operator Confirms First Upload Matching", businessRules = ["BR-009"])
+    @DisplayName("A9 step 1 (review C4 item 4): when only a Budget Slussen does not serve cannot be read, the answer names it as a Budget not served, and First Upload Matching stays open")
+    fun aBudgetNotServedThatCannotBeReadIsNamed() = runTest {
+        ready(served = setOf("budget-household"))
+        checking()
+        slice.budgetApp.reader.readBudgetsAnswer = ReadResult.Answered(ExampleData.budgetsRead() + elsewhereBudget())
+        slice.firstUploadMatchingStore.openCheck(FirstUploadMatchingCause.NewInstallation, now)
+        failing += "budget-old"
+
+        val outcome = assertInstanceOf(CompareOutcome.NotEveryBudgetRead::class.java, start.compare())
+
+        assertEquals(emptyList<String>(), outcome.notRead)
+        assertEquals(listOf("Old Household"), outcome.notServed)
+        assertNull(slice.firstUploadMatchingStore.checks.single().comparedAt)
+    }
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "A9: Operator Confirms First Upload Matching", businessRules = ["BR-009"], requirements = ["NFR-023"])
+    @DisplayName("A9 step 4, NFR-023 (review C4 item 2): a confirmation whose storage fails before the operation is admitted is answered as not stored, never thrown")
+    fun aStorageThatFailsBeforeTheConfirmationIsAnswered() = runTest {
+        ready()
+        checking()
+        slice.firstUploadMatchingStore.openCheck(FirstUploadMatchingCause.NewInstallation, now)
+        toConfirm()
+        slice.coordinatorStore.failsToRead = true
+
+        assertEquals(ConfirmOutcome.NotStored, start.confirm())
+        assertEquals(CompareOutcome.NotStored, start.compare())
+        slice.coordinatorStore.failsToRead = false
+        assertTrue(slice.firstUploadMatching.uploadsWait())
+    }
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "A9: Operator Confirms First Upload Matching", businessRules = ["BR-009"])
+    @DisplayName("A9 step 1 (review C4 item 5, first-upload-matching.html#comparing): while it compares, each Budget is shown as read, being read or waiting")
+    fun eachBudgetIsShownAsItIsRead() = runTest {
+        ready()
+        checking()
+        slice.firstUploadMatchingStore.openCheck(FirstUploadMatchingCause.NewInstallation, now)
+        val seen = mutableListOf<List<BudgetProgress>>()
+        slice.budgetApp.reader.changesAnswer = { _ ->
+            seen += slice.comparison.progress.value
+            ReadResult.Answered(ChangeSet(emptyList(), ChangeCursor("c-${cursor++}")))
+        }
+
+        toConfirm()
+
+        assertEquals(
+            listOf(BudgetProgress("Household", BudgetProgress.State.Reading), BudgetProgress("Summer House", BudgetProgress.State.Waiting), BudgetProgress("Care Fund", BudgetProgress.State.Waiting)),
+            seen.first(),
+        )
+        assertEquals(
+            listOf(BudgetProgress("Household", BudgetProgress.State.Read), BudgetProgress("Summer House", BudgetProgress.State.Read), BudgetProgress("Care Fund", BudgetProgress.State.Reading)),
+            seen.last(),
+        )
+        assertEquals(emptyList<BudgetProgress>(), slice.comparison.progress.value, "nothing is shown once it has ended")
     }
 }

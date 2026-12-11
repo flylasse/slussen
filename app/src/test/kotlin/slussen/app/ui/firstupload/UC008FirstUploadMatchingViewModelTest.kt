@@ -41,7 +41,7 @@ class UC008FirstUploadMatchingViewModelTest {
     private val failing = mutableSetOf<String>()
 
     /** Household and Summer House served, Kestrel Checking added into Household; every read answers nothing new, or fails for [failing]. */
-    private fun household() = runBlocking {
+    private fun household(): Long = runBlocking {
         slice.enterCredentials()
         val listed = ExampleData.budgetsRead().map { budget ->
             BudgetToServe(budget.reference, budget.name, budget.currency, budget.budgetAccounts.map { BudgetAccountToStore(it.reference, it.name, it.balance) })
@@ -50,10 +50,11 @@ class UC008FirstUploadMatchingViewModelTest {
         val bank = slice.connectionStore.bankNamed("Kestrel Bank").id
         slice.offeredStore.replaceOffered(slice.feedsId, null, listOf(ExampleData.offered("acct-4410", "CHK", "checking", USD, "4410", null, bank, slice.clock.instant())))
         val checking = slice.connectionStore.budgets().flatMap { it.budgetAccounts }.single { it.name == "Checking" }.id
-        slice.connect.add(slice.offeredStore.offered().single().id, checking, "Kestrel Checking", BankAccountType.Checking, BankChoice.Known(bank), null) as PairOutcome.Added
+        val added = slice.connect.add(slice.offeredStore.offered().single().id, checking, "Kestrel Checking", BankAccountType.Checking, BankChoice.Known(bank), null) as PairOutcome.Added
         slice.budgetApp.reader.changesAnswer = { asked ->
             if (asked.budgetReference in failing) ReadResult.TransientFailure(FailureKind.ServiceUnavailable) else ReadResult.Answered(ChangeSet(emptyList(), ChangeCursor("c")))
         }
+        added.bankAccountId
     }
 
     private fun opened(vararg causes: FirstUploadMatchingCause) = runBlocking {
@@ -129,7 +130,8 @@ class UC008FirstUploadMatchingViewModelTest {
             ui.budgets.map { it.name to it.line },
         )
         assertEquals("I have looked at the result and checked $app.", ui.statement)
-        assertEquals(StepButtonUi("Confirm First Upload Matching", enabled = true, running = false), ui.confirmButton)
+        assertFalse(ui.acknowledged)
+        assertEquals(StepButtonUi("Confirm First Upload Matching", enabled = false, running = false), ui.confirmButton, "enabled once the acknowledgement is ticked")
         assertNull(ui.confirmLine)
     }
 
@@ -176,6 +178,7 @@ class UC008FirstUploadMatchingViewModelTest {
         opened(FirstUploadMatchingCause.NewInstallation)
         val viewModel = screen()
         viewModel.compare()
+        viewModel.acknowledge(true)
         var seen: StepButtonUi? = null
         slice.firstUploadMatchingStore.beforeConfirm = { seen = viewModel.state.value!!.confirmButton }
 
@@ -197,6 +200,7 @@ class UC008FirstUploadMatchingViewModelTest {
         opened(FirstUploadMatchingCause.NewInstallation)
         val viewModel = screen()
         viewModel.compare()
+        viewModel.acknowledge(true)
         slice.firstUploadMatchingStore.failsToConfirm = true
 
         viewModel.confirm()
@@ -236,5 +240,108 @@ class UC008FirstUploadMatchingViewModelTest {
             "First Upload Matching could not be shown: the data stored on this device could not be read, and nothing was changed. Tap Try again.",
             viewModel.notOpened.value,
         )
+    }
+
+    // ---- The review of phase C4 -------------------------------------------------------------------------------------
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "A9: Operator Confirms First Upload Matching", businessRules = ["BR-009"])
+    @DisplayName("A9 step 3 (review C4 item 5, first-upload-matching.html#confirming): the acknowledgement is a control the Operator ticks; until it is ticked the confirmation is not enabled and a tap confirms nothing; unticked again, it is disabled again")
+    fun theAcknowledgementIsTickedBeforeTheConfirmation() {
+        household()
+        opened(FirstUploadMatchingCause.NewInstallation)
+        val viewModel = screen()
+        viewModel.compare()
+
+        viewModel.confirm()
+        assertTrue(runBlocking { slice.firstUploadMatching.uploadsWait() }, "a tap without the tick confirms nothing")
+
+        viewModel.acknowledge(true)
+        assertTrue(viewModel.state.value!!.acknowledged)
+        assertTrue(viewModel.state.value!!.confirmButton.enabled)
+        viewModel.acknowledge(false)
+        assertFalse(viewModel.state.value!!.confirmButton.enabled)
+    }
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "A9: Operator Confirms First Upload Matching", businessRules = ["BR-009"])
+    @DisplayName("A9 step 1 (review C4 item 5, first-upload-matching.html#comparing): while it compares, each Budget is shown as read, being read or waiting, at the Compare control")
+    fun eachBudgetIsShownAsItIsRead() {
+        household()
+        opened(FirstUploadMatchingCause.NewInstallation)
+        val viewModel = screen()
+        var seen: List<String>? = null
+        slice.budgetApp.reader.changesAnswer = { asked ->
+            if (asked.budgetReference == "budget-summer") seen = viewModel.state.value!!.progress
+            ReadResult.Answered(ChangeSet(emptyList(), ChangeCursor("c")))
+        }
+
+        viewModel.compare()
+
+        assertEquals(listOf("Household read", "Summer House reading", "Care Fund waiting"), seen)
+        assertEquals(emptyList<String>(), viewModel.state.value!!.progress)
+    }
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "A9: Operator Confirms First Upload Matching", businessRules = ["BR-009"])
+    @DisplayName("A9 steps 1-3 (review C4 item 1): Compare again that fails is answered at its control also after a complete Comparison, the time shown stays that of the last complete one, each Budget counts what is not compared yet, and the confirmation is not enabled while any is")
+    fun aTransactionNotComparedYetIsCountedAndStopsTheConfirmation() {
+        val checking = household()
+        opened(FirstUploadMatchingCause.RestoredBackup)
+        val viewModel = screen()
+        viewModel.compare()
+        val time = fixture.services.formats.time(slice.clock.instant())
+        slice.importStatusStore.bankTransactions += slussen.core.port.StoredBankTransaction(
+            id = 9001, bankAccountId = checking, stableReference = "TX-LATER", referenceKind = slussen.core.port.StableReferenceKind.Supplied,
+            occurrenceNumber = 1, importIdentifier = "SLS2-${"b".repeat(26)}", bookedDate = java.time.LocalDate.of(2026, 10, 14), amount = ExampleData.amount(-42),
+            currency = USD, payee = "PLANTED-PAYEE", memo = null, firstSeenAt = slice.clock.instant(), status = null, transferId = null,
+        )
+        failing += "budget-household"
+        slice.clock.advance(Duration.ofMinutes(10))
+        viewModel.acknowledge(true)
+
+        viewModel.compare()
+
+        val ui = viewModel.state.value!!
+        assertEquals("$app could not be read for Household · First Upload Matching stays open · try again later", ui.compareLine)
+        assertEquals("Compared with every Budget $app lists at $time.", ui.comparedLine)
+        assertTrue(ui.budgets.single { it.name == "Household" }.line.endsWith(" · not compared yet 1"))
+        assertFalse(ui.confirmButton.enabled)
+        assertEquals("1 transaction is not compared yet · compare again before you confirm", ui.confirmLine)
+    }
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "A9: Operator Confirms First Upload Matching", businessRules = ["BR-009"])
+    @DisplayName("A9 step 1 (review C4 item 4): when only a Budget Slussen does not serve cannot be read, the answer names it as one Slussen does not serve")
+    fun aBudgetNotServedThatCannotBeReadIsNamedAsSuch() {
+        household()
+        opened(FirstUploadMatchingCause.NewInstallation)
+        failing += "budget-care"
+        val viewModel = screen()
+
+        viewModel.compare()
+
+        assertEquals(
+            "$app could not be read for Care Fund, a Budget Slussen does not serve · First Upload Matching stays open · try again later",
+            viewModel.state.value!!.compareLine,
+        )
+    }
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "A9: Operator Confirms First Upload Matching", businessRules = ["BR-009"], requirements = ["NFR-023"])
+    @DisplayName("A9 step 4, NFR-023 (review C4 item 2): a confirmation whose storage fails before the operation is admitted is answered at the Confirm control, never a crash")
+    fun aConfirmationThatFailsBeforeItIsAdmittedIsAnswered() {
+        household()
+        opened(FirstUploadMatchingCause.NewInstallation)
+        val viewModel = screen()
+        viewModel.compare()
+        viewModel.acknowledge(true)
+        slice.coordinatorStore.failsToRead = true
+
+        viewModel.confirm()
+
+        assertEquals("Not confirmed: the confirmation could not be stored; First Upload Matching stays open. Try again.", viewModel.state.value!!.confirmLine)
+        slice.coordinatorStore.failsToRead = false
+        assertTrue(runBlocking { slice.firstUploadMatching.uploadsWait() })
     }
 }

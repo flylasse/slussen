@@ -30,6 +30,8 @@ data class BudgetCompared(
     val alreadyInBudgetApp: Int,
     val eligible: Int,
     val waitingForDecision: Int,
+    /** UC-008 A9 step 2: its Bank Transactions not compared yet (UC-003 A1), which stop the confirmation. */
+    val notComparedYet: Int = 0,
 )
 
 /** Where First Upload Matching stands, from stored data only (UC-008 A9). */
@@ -56,7 +58,7 @@ sealed interface CompareOutcome {
      * A9 step 1, UC-003 A1, BR-019: a Budget could not be read, so First Upload Matching stays open; [notRead] names the
      * served Budgets whose read failed (empty when only one Slussen does not serve failed).
      */
-    data class NotEveryBudgetRead(val notRead: List<String>) : CompareOutcome
+    data class NotEveryBudgetRead(val notRead: List<String>, val notServed: List<String> = emptyList()) : CompareOutcome
 
     /** UC-014 BR-005: no credentials of the Budget App are entered; nothing was read. */
     data object CredentialsMissing : CompareOutcome
@@ -81,6 +83,9 @@ sealed interface ConfirmOutcome {
 
     /** None is open. */
     data object NoneOpen : ConfirmOutcome
+
+    /** BR-009: [count] Bank Transactions of mapped Bank Accounts are not compared yet; none is closed. */
+    data class NotEveryTransactionCompared(val count: Int) : ConfirmOutcome
 
     /** UC-006 BR-005: the coordinator did not admit the confirmation. */
     data class Unavailable(val reason: OperationRefusal) : ConfirmOutcome
@@ -119,15 +124,20 @@ class StartFirstUploadMatching(
      * App lists while First Upload Matching is open and fills `compared_at` only when it read them all (BR-019); then the
      * result. Nothing is read while none is open.
      */
-    suspend fun compare(): CompareOutcome = answered {
+    suspend fun compare(onProgress: (List<slussen.core.comparison.BudgetProgress>) -> Unit = {}): CompareOutcome = answered {
         if (store.openChecks().isEmpty()) return@answered CompareOutcome.Compared(FirstUploadMatchingStep.NoneOpen)
-        when (val start = comparison.readAgain()) {
+        when (val start = comparison.readAgain(onProgress)) {
             is ComparisonStart.Unavailable -> CompareOutcome.Unavailable(start.reason)
             is ComparisonStart.Ran -> when (val report = start.report) {
                 ComparisonReport.CredentialsMissing -> CompareOutcome.CredentialsMissing
                 ComparisonReport.CredentialsRefused -> CompareOutcome.CredentialsRefused
                 ComparisonReport.NothingToCompare -> afterTheRead(emptyList())
-                is ComparisonReport.Compared -> afterTheRead(report.budgets.filterIsInstance<BudgetReadOutcome.NotRead>().map { it.budgetName })
+                // UC-003 BR-019: Only a Comparison that read every Budget the Budget App lists counts; one that failed says so, also after an earlier one completed.
+                is ComparisonReport.Compared -> if (report.everyListedRead) {
+                    CompareOutcome.Compared(step())
+                } else {
+                    CompareOutcome.NotEveryBudgetRead(report.budgets.filterIsInstance<BudgetReadOutcome.NotRead>().map { it.budgetName }, report.notServedNotRead)
+                }
             }
         }
     }
@@ -153,7 +163,16 @@ class StartFirstUploadMatching(
      * `confirmChecks` closes every open First Upload Matching when each has `compared_at`, else none, so that Uploads are
      * available again; the confirmation is recorded in the Decision Journal after it is stored.
      */
-    suspend fun confirm(): ConfirmOutcome {
+    suspend fun confirm(): ConfirmOutcome = try {
+        confirmed()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        // NFR-023: a storage that fails before the operation is admitted is answered too, never thrown.
+        ConfirmOutcome.NotStored
+    }
+
+    private suspend fun confirmed(): ConfirmOutcome {
         val result = coordinator.run(OperationKind.FirstUploadMatchingConfirmation, StartedBy.Operator) {
             val at = clock.instant()
             val confirmed = try {
@@ -166,6 +185,7 @@ class StartFirstUploadMatching(
             when (confirmed) {
                 ChecksConfirmed.NoneOpen -> ConfirmOutcome.NoneOpen
                 ChecksConfirmed.NotCompared -> ConfirmOutcome.NotCompared
+                is ChecksConfirmed.NotEveryTransactionCompared -> ConfirmOutcome.NotEveryTransactionCompared(confirmed.count)
                 is ChecksConfirmed.Confirmed -> {
                     val causes = confirmed.checks.map { it.cause }
                     journal.record(

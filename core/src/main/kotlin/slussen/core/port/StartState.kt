@@ -78,6 +78,9 @@ sealed interface ChecksConfirmed {
 
     /** None is open. */
     data object NoneOpen : ChecksConfirmed
+
+    /** [count] Bank Transactions of mapped Bank Accounts that are not Retired Accounts have no status: none is confirmed (UC-008 BR-009). */
+    data class NotEveryTransactionCompared(val count: Int) : ChecksConfirmed
 }
 
 /** The First Upload Matchings (ADR-002 §3, O-12). The start sequence of `:persistence` opens them (ADR-002 §6). */

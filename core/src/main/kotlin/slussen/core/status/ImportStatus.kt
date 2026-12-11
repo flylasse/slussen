@@ -265,6 +265,7 @@ class ImportStatus(
                 alreadyInBudgetApp = summary.alreadyInBudgetApp,
                 eligible = summary.notYetUploaded.eligible,
                 waitingForDecision = summary.notYetUploaded.waitingForDecision,
+                notComparedYet = summary.notComparedYet,
             )
         }
     }

@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -12,6 +14,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -27,6 +30,8 @@ import slussen.app.ui.theme.SlussenColors
 data class FirstUploadMatchingActions(
     val onCompare: () -> Unit,
     val onConfirm: () -> Unit,
+    /** A9 step 3: the Operator ticks or unticks that they looked at the result and checked the Budget App. */
+    val onAcknowledge: (Boolean) -> Unit,
     /** A9 step 3: cancel, and back once it is closed: the screen is left and nothing is stored. */
     val onBack: () -> Unit,
     /** A9 step 2: the Transaction Statuses of one Budget, on its tab. */
@@ -55,6 +60,9 @@ fun FirstUploadMatchingScreen(ui: FirstUploadMatchingScreenUi, actions: FirstUpl
         item {
             SlussenCard {
                 Step("1", "Compare with ${ui.budgetAppName}", ui.compareLine)
+                // `#comparing`: each Budget as it is read.
+                ui.progress.forEach { Muted(it) }
+                ui.comparedLine?.takeIf { it != ui.compareLine }?.let { Muted(it) }
                 StepButton(ui.compareButton, actions.onCompare)
             }
         }
@@ -69,7 +77,14 @@ fun FirstUploadMatchingScreen(ui: FirstUploadMatchingScreenUi, actions: FirstUpl
         }
         item {
             SlussenCard {
-                Step("3", "Confirm", ui.statement)
+                Step("3", "Confirm", null)
+                // A9 step 3: the acknowledgement is ticked before the confirmation is enabled.
+                ui.statement?.let { statement ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.toggleable(ui.acknowledged, role = Role.Checkbox, onValueChange = actions.onAcknowledge)) {
+                        Checkbox(checked = ui.acknowledged, onCheckedChange = null)
+                        Text(statement, color = SlussenColors.Text, fontSize = 12.sp)
+                    }
+                }
                 StepButton(ui.confirmButton, actions.onConfirm)
                 ui.confirmLine?.let { Muted(it) }
                 // A9 step 3: Cancel ends the use case; nothing is stored.

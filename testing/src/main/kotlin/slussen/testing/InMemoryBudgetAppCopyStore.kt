@@ -30,6 +30,7 @@ import slussen.core.port.TransferRuling
 import slussen.core.port.TransferStore
 import slussen.core.port.StoredUnreadableTransaction
 import slussen.core.port.UnreadableTransactionStatus
+import slussen.core.port.BudgetAppTransactionState
 import slussen.pluginapi.budgetapp.ChangeCursor
 import java.time.Instant
 
@@ -85,12 +86,19 @@ class InMemoryBudgetAppCopyStore(
         firstUploadMatching?.forgetReadsOwedByBudgetsNotServed = {
             periodOwed.removeAll { id -> connections.budgetList.none { it.id == id && it.served } }
         }
+        firstUploadMatching?.notComparedYet = {
+            val mapped = connections.bankAccountList.filter { it.mapping != null && !it.retired }.map { it.id }.toSet()
+            transactions.bankTransactions.count { it.bankAccountId in mapped && it.status == null }
+        }
     }
 
     override suspend fun changeCursorOf(budgetId: Long): ChangeCursor? = cursors[budgetId]
 
     override suspend fun owePeriodRead(budgetId: Long) {
-        if (budgetId in cursors) periodOwed += budgetId
+        if (budgetId !in cursors) return
+        periodOwed += budgetId
+        // UC-008 BR-009: a read owed while a First Upload Matching is open undoes its Comparison, as the Room store does.
+        firstUploadMatching?.clearCompared()
     }
 
     override suspend fun periodReadOwed(budgetId: Long): Boolean = budgetId in periodOwed
@@ -100,6 +108,11 @@ class InMemoryBudgetAppCopyStore(
         val budget = connections.budgetList.single { it.id == read.budgetId }
         val accountIds = budget.budgetAccounts.map { it.id }.toSet()
         val records = BudgetAppCopy.toStore(read.transactions, budget.budgetAccounts, copy.filter { it.budgetAccountId in accountIds })
+        // UC-003 BR-004: A complete first read takes what it no longer returns within the read period as deleted, as the Room store does.
+        read.firstReadFrom?.takeIf { read.startedFrom == null }?.let { from ->
+            val gone = BudgetAppCopy.notReturnedByAFirstRead(read.transactions, copy.filter { it.budgetAccountId in accountIds }, from).map { it.id }.toSet()
+            copy.replaceAll { if (it.id in gone) it.copy(state = BudgetAppTransactionState.Deleted) else it }
+        }
         records.forEach { record ->
             val index = copy.indexOfFirst { it.budgetAppReference == record.budgetAppReference }
             val stored = StoredBudgetAppTransaction(

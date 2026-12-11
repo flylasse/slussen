@@ -57,7 +57,7 @@ class UC008FirstUploadMatchingScreenIT {
         setContent {
             SlussenTheme {
                 viewModel.state.collectAsState().value?.let {
-                    FirstUploadMatchingScreen(it, FirstUploadMatchingActions(viewModel::compare, viewModel::confirm, onBack = { left = true }, onBudget = {}))
+                    FirstUploadMatchingScreen(it, FirstUploadMatchingActions(viewModel::compare, viewModel::confirm, viewModel::acknowledge, onBack = { left = true }, onBudget = {}))
                 }
             }
         }
@@ -71,6 +71,9 @@ class UC008FirstUploadMatchingScreenIT {
         onNodeWithText("Compare now").assertIsEnabled().performClick()
         waitUntilExactlyOneExists(hasText("I have looked at the result and checked", substring = true))
         onNodeWithText("Care Fund").assertExists()
+        // A9 step 3 (review C4 item 5): not enabled until the acknowledgement is ticked.
+        onNodeWithText("Confirm First Upload Matching").assertIsNotEnabled()
+        onNodeWithText("I have looked at the result and checked", substring = true).performClick()
 
         onNodeWithText("Confirm First Upload Matching").assertIsEnabled().performClick()
         waitUntilExactlyOneExists(hasText("First Upload Matching confirmed · Uploads available again"))
@@ -96,7 +99,7 @@ class UC008FirstUploadMatchingScreenIT {
         setContent {
             SlussenTheme {
                 viewModel.state.collectAsState().value?.let {
-                    FirstUploadMatchingScreen(it, FirstUploadMatchingActions(viewModel::compare, viewModel::confirm, onBack = {}, onBudget = {}))
+                    FirstUploadMatchingScreen(it, FirstUploadMatchingActions(viewModel::compare, viewModel::confirm, viewModel::acknowledge, onBack = {}, onBudget = {}))
                 }
             }
         }

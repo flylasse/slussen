@@ -10,6 +10,7 @@ import slussen.app.ui.Formats
 import slussen.app.ui.Texts
 import slussen.app.ui.UiServices
 import slussen.app.ui.components.FirstUploadMatchingUi
+import slussen.core.comparison.BudgetProgress
 import slussen.core.firstupload.BudgetCompared
 import slussen.core.firstupload.CompareOutcome
 import slussen.core.firstupload.ConfirmOutcome
@@ -25,9 +26,11 @@ data class BudgetComparedUi(val budgetId: Long, val name: String, val line: Stri
 /**
  * The First Upload Matching screen (UC-008 A9, `first-upload-matching.html`): [subtitle] names the cause of each open
  * one, [notice] shows the Blocked Reason with the explanation and the reason lines in the tone of BR-009; step 1 is the
- * Comparison ([compareLine], [compareButton]), step 2 the result of each Budget ([budgets]), step 3 the confirmation
- * ([statement], [confirmButton], [confirmLine]). [closed] says that none is open, or that the Operator just confirmed it.
- * [budgetAppName] is the name the Budget App's part declares (C-010).
+ * Comparison ([compareLine] with its answer, [progress] of each Budget while it runs, [compareButton]), [comparedLine]
+ * the time of the last Comparison that read every Budget; step 2 the result of each Budget ([budgets]); step 3 the
+ * acknowledgement the Operator ticks ([statement], [acknowledged]) and the confirmation ([confirmButton], [confirmLine]).
+ * [closed] says that none is open, or that the Operator just confirmed it. [budgetAppName] is the name the Budget App's
+ * part declares (C-010).
  */
 data class FirstUploadMatchingScreenUi(
     val budgetAppName: String,
@@ -40,6 +43,9 @@ data class FirstUploadMatchingScreenUi(
     val confirmButton: StepButtonUi,
     val confirmLine: String?,
     val closed: String?,
+    val comparedLine: String? = null,
+    val progress: List<String> = emptyList(),
+    val acknowledged: Boolean = false,
 )
 
 /**
@@ -58,6 +64,9 @@ class FirstUploadMatchingViewModel(private val services: UiServices) : ViewModel
     private val app = services.budgetAppName
     private val formats: Formats = services.formats
 
+    /** A9 step 3: whether the Operator ticked that they looked at the result and checked the Budget App; untouched by a new Comparison it is false. */
+    private var acknowledged = false
+
     /** Shows where First Upload Matching stands, from stored data only (UC-008 BR-001). */
     fun load() {
         viewModelScope.launch {
@@ -74,31 +83,60 @@ class FirstUploadMatchingViewModel(private val services: UiServices) : ViewModel
 
     private suspend fun step(): FirstUploadMatchingStep = services.firstUploadMatching?.step() ?: FirstUploadMatchingStep.NoneOpen
 
-    /** A9 steps 1-2: Compare now, which reads every Budget the Budget App lists; its state at once, then its answer. */
+    /** A9 step 3: the Operator ticks, or unticks, the acknowledgement; the confirmation is enabled only while it is ticked. */
+    fun acknowledge(ticked: Boolean) {
+        val current = mutableState.value ?: return
+        if (current.statement == null || current.confirmButton.running) return
+        acknowledged = ticked
+        mutableState.value = current.copy(acknowledged = ticked, confirmButton = current.confirmButton.copy(enabled = confirmable(current.budgets, ticked)))
+    }
+
+    /** A9 steps 1-2: Compare now, which reads every Budget the Budget App lists; its state at once, each Budget as it is read, then its answer. */
     fun compare() {
         val current = mutableState.value ?: return
         val start = services.firstUploadMatching ?: return
         if (!current.compareButton.enabled) return
+        // A9 step 3: a new result is looked at anew before it is confirmed.
+        acknowledged = false
         mutableState.value = current.copy(
             compareLine = "Comparing every Budget with $app…",
             compareButton = StepButtonUi(COMPARING, enabled = false, running = true),
             confirmButton = current.confirmButton.copy(enabled = false),
             confirmLine = null,
+            acknowledged = false,
         )
         viewModelScope.launch {
-            val answer: String? = when (val outcome = start.compare()) {
-                is CompareOutcome.Compared -> null
-                // A9 step 1: when the Budget App cannot be read, First Upload Matching stays open.
-                is CompareOutcome.NotEveryBudgetRead ->
-                    "$app could not be read for ${outcome.notRead.joinToString(", ").ifEmpty { "every Budget it lists" }} · " +
-                        "First Upload Matching stays open · try again later"
-                CompareOutcome.CredentialsMissing -> "Not compared: credentials of $app missing · enter them in Settings · First Upload Matching stays open"
-                CompareOutcome.CredentialsRefused -> "Not compared: credentials refused · enter them again in Settings · First Upload Matching stays open"
-                is CompareOutcome.Unavailable -> "Not compared: ${Texts.refusal(outcome.reason)}"
-                CompareOutcome.NotStored -> NOT_COMPARED_STORAGE
+            val answer: String? = try {
+                // A9 of UC-008: each Budget is shown as it is read (`first-upload-matching.html#comparing`).
+                val onProgress: (List<BudgetProgress>) -> Unit = { budgets -> mutableState.value = mutableState.value?.copy(progress = budgets.map(::progressLine)) }
+                when (val outcome = start.compare(onProgress)) {
+                    is CompareOutcome.Compared -> null
+                    // A9 step 1: when the Budget App cannot be read, First Upload Matching stays open, and Slussen says which Budget, also one it does not serve.
+                    is CompareOutcome.NotEveryBudgetRead -> notRead(outcome)
+                    CompareOutcome.CredentialsMissing -> "Not compared: credentials of $app missing · enter them in Settings · First Upload Matching stays open"
+                    CompareOutcome.CredentialsRefused -> "Not compared: credentials refused · enter them again in Settings · First Upload Matching stays open"
+                    is CompareOutcome.Unavailable -> "Not compared: ${Texts.refusal(outcome.reason)}"
+                    CompareOutcome.NotStored -> NOT_COMPARED_STORAGE
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                NOT_COMPARED_STORAGE
             }
             showAgain(compareAnswer = answer)
         }
+    }
+
+    private fun notRead(outcome: CompareOutcome.NotEveryBudgetRead): String {
+        val names = outcome.notRead + outcome.notServed.map { "$it, a Budget Slussen does not serve" }
+        return "$app could not be read for ${names.joinToString(", ").ifEmpty { "every Budget it lists" }} · First Upload Matching stays open · try again later"
+    }
+
+    private fun progressLine(budget: BudgetProgress): String = budget.budgetName + when (budget.state) {
+        BudgetProgress.State.Waiting -> " waiting"
+        BudgetProgress.State.Reading -> " reading"
+        BudgetProgress.State.Read -> " read"
+        BudgetProgress.State.NotRead -> " could not be read"
     }
 
     /** A9 steps 3-4: the Operator confirms; its state at once, then the answer, or First Upload Matching closed. */
@@ -112,7 +150,15 @@ class FirstUploadMatchingViewModel(private val services: UiServices) : ViewModel
             confirmLine = null,
         )
         viewModelScope.launch {
-            val answer: String? = when (val outcome = start.confirm()) {
+            val outcome = try {
+                start.confirm()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                // NFR-023: also a failure before the operation is admitted is answered at the control.
+                ConfirmOutcome.NotStored
+            }
+            val answer: String? = when (outcome) {
                 is ConfirmOutcome.Confirmed -> {
                     mutableState.value = closed(CONFIRMED)
                     return@launch
@@ -122,12 +168,16 @@ class FirstUploadMatchingViewModel(private val services: UiServices) : ViewModel
                     return@launch
                 }
                 ConfirmOutcome.NotCompared -> "Not confirmed: compare with $app first · First Upload Matching stays open"
+                is ConfirmOutcome.NotEveryTransactionCompared -> "Not confirmed: ${notComparedYet(outcome.count)}"
                 is ConfirmOutcome.Unavailable -> "Not confirmed: ${Texts.refusal(outcome.reason)}"
                 ConfirmOutcome.NotStored -> "Not confirmed: the confirmation could not be stored; First Upload Matching stays open. Try again."
             }
             showAgain(confirmAnswer = answer)
         }
     }
+
+    private fun notComparedYet(count: Int): String =
+        (if (count == 1) "1 transaction is" else "$count transactions are") + " not compared yet · compare again before you confirm"
 
     /** The stored state again after an action, with [compareAnswer] or [confirmAnswer] at its control. */
     private suspend fun showAgain(compareAnswer: String? = null, confirmAnswer: String? = null) {
@@ -141,12 +191,20 @@ class FirstUploadMatchingViewModel(private val services: UiServices) : ViewModel
         val shown = step?.let(::shown) ?: mutableState.value?.copy(
             compareButton = StepButtonUi(COMPARE_NOW, enabled = true, running = false),
             confirmButton = StepButtonUi(CONFIRM, enabled = false, running = false),
+            progress = emptyList(),
         ) ?: return
         mutableState.value = shown.copy(
             compareLine = if (step == null) NOT_COMPARED_STORAGE else compareAnswer ?: shown.compareLine,
             confirmLine = confirmAnswer ?: shown.confirmLine,
         )
     }
+
+    /** A9 step 3: the confirmation is enabled only with the acknowledgement ticked and every Bank Transaction compared. */
+    private fun confirmable(budgets: List<BudgetComparedUi>, ticked: Boolean): Boolean = ticked && notComparedOf(budgets) == 0
+
+    private var notComparedByBudget: Map<Long, Int> = emptyMap()
+
+    private fun notComparedOf(budgets: List<BudgetComparedUi>): Int = budgets.sumOf { notComparedByBudget[it.budgetId] ?: 0 }
 
     private fun shown(step: FirstUploadMatchingStep): FirstUploadMatchingScreenUi = when (step) {
         FirstUploadMatchingStep.NoneOpen -> closed(NONE_OPEN)
@@ -163,25 +221,35 @@ class FirstUploadMatchingViewModel(private val services: UiServices) : ViewModel
             closed = null,
         )
         // A9 of UC-008: Slussen shows the result, the Transaction Statuses of every Budget with every Bank Transaction the Budget App already holds marked, and asks the Operator to confirm that they have looked at it and checked the Budget App.
-        is FirstUploadMatchingStep.ToConfirm -> FirstUploadMatchingScreenUi(
-            budgetAppName = app,
-            subtitle = subtitle(step.notice.causes),
-            notice = Texts.firstUploadMatching(step.notice, app),
-            compareLine = "Compared with every Budget $app lists at ${formats.time(step.comparedAt)}.",
-            compareButton = StepButtonUi(COMPARE_AGAIN, enabled = true, running = false),
-            budgets = step.budgets.map(::line),
-            statement = "I have looked at the result and checked $app.",
-            confirmButton = StepButtonUi(CONFIRM, enabled = true, running = false),
-            confirmLine = null,
-            closed = null,
-        )
+        is FirstUploadMatchingStep.ToConfirm -> {
+            notComparedByBudget = step.budgets.associate { it.budgetId to it.notComparedYet }
+            val budgets = step.budgets.map(::line)
+            val notCompared = step.budgets.sumOf { it.notComparedYet }
+            val compared = "Compared with every Budget $app lists at ${formats.time(step.comparedAt)}."
+            FirstUploadMatchingScreenUi(
+                budgetAppName = app,
+                subtitle = subtitle(step.notice.causes),
+                notice = Texts.firstUploadMatching(step.notice, app),
+                compareLine = compared,
+                compareButton = StepButtonUi(COMPARE_AGAIN, enabled = true, running = false),
+                budgets = budgets,
+                statement = "I have looked at the result and checked $app.",
+                // UC-008 BR-009: no confirmation while a Bank Transaction of a mapped Bank Account is not compared yet.
+                confirmButton = StepButtonUi(CONFIRM, enabled = confirmable(budgets, acknowledged), running = false),
+                confirmLine = notComparedYet(notCompared).takeIf { notCompared > 0 },
+                closed = null,
+                comparedLine = compared,
+                acknowledged = acknowledged,
+            )
+        }
     }
 
     private fun line(budget: BudgetCompared) = BudgetComparedUi(
         budget.budgetId,
         budget.name,
         (budget.readAt?.let { "Read ${formats.time(it)}" } ?: "Not read") +
-            " · already in $app ${budget.alreadyInBudgetApp} · Eligible ${budget.eligible} · waiting for a decision ${budget.waitingForDecision}",
+            " · already in $app ${budget.alreadyInBudgetApp} · Eligible ${budget.eligible} · waiting for a decision ${budget.waitingForDecision}" +
+            (if (budget.notComparedYet > 0) " · not compared yet ${budget.notComparedYet}" else ""),
     )
 
     private fun closed(text: String) = FirstUploadMatchingScreenUi(

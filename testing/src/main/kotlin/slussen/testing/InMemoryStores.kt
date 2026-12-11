@@ -1072,6 +1072,9 @@ class InMemoryFirstUploadMatchingStore : FirstUploadMatchingStore {
     /** O-12's `period_read_owed` cleared on every Budget not served at the confirmation, set by the stored copy this store is given to. */
     internal var forgetReadsOwedByBudgetsNotServed: () -> Unit = {}
 
+    /** O-12's count of the Bank Transactions of mapped Bank Accounts, not Retired Accounts, with no status, set by the stored copy this store is given to. */
+    internal var notComparedYet: () -> Int = { 0 }
+
     fun open(cause: FirstUploadMatchingCause, at: Instant) {
         checks += StoredFirstUploadMatching(checks.size + 1L, cause, at, comparedAt = null, confirmedAt = null)
     }
@@ -1092,14 +1095,16 @@ class InMemoryFirstUploadMatchingStore : FirstUploadMatchingStore {
         val open = checks.filter { it.confirmedAt == null }
         if (open.isEmpty()) return ChecksConfirmed.NoneOpen
         if (open.any { it.comparedAt == null }) return ChecksConfirmed.NotCompared
+        // UC-008 BR-009: no confirmation while a Bank Transaction of a mapped Bank Account is not compared yet.
+        notComparedYet().takeIf { it > 0 }?.let { return ChecksConfirmed.NotEveryTransactionCompared(it) }
         checks.replaceAll { if (it.confirmedAt == null) it.copy(confirmedAt = at) else it }
         forgetReadsOwedByBudgetsNotServed()
         return ChecksConfirmed.Confirmed(open)
     }
 
-    /** UC-003 BR-019, as O-5 records it: `compared_at` of every open First Upload Matching that has none. */
+    /** UC-003 BR-019, as O-5 records it: `compared_at` of every open First Upload Matching, the time of the last complete Comparison. */
     fun recordCompared(at: Instant) {
-        checks.replaceAll { if (it.confirmedAt == null && it.comparedAt == null) it.copy(comparedAt = at) else it }
+        checks.replaceAll { if (it.confirmedAt == null) it.copy(comparedAt = at) else it }
     }
 
     /** As O-13 with a longer read period while one is open: `compared_at` of every open one cleared. */

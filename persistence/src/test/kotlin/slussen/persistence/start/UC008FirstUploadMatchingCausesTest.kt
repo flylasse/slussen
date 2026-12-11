@@ -64,8 +64,12 @@ import java.time.LocalDate
  * Upload Matching on the core's fakes with what that start leaves, and the Budget App holds Slussen's earlier Uploads:
  * Kestrel Checking's, under the `P:` key its Data Provider gives again (ADR-008 §2a), are Already In Budget App by their
  * Import Identifiers; Harbor HSA's, a File Format Bank Account added again with a new `G:` key, are found by resemblance
- * and held for review (UC-003 BR-008); nothing the Budget App already holds is New, nothing is uploaded before the
- * confirmation, and nothing is written to the Budget App. Every name, amount and identifier is invented (C-005).
+ * and held for review (UC-003 BR-008); and four cases each of which only one rule of the matching holds back (review
+ * C4 item 6): an earlier Upload in a Budget not served (BR-019), one in another Budget Account than the mapping now
+ * names, its date moved in the Budget App beyond the Matching Date Window (BR-003), a Typed Entry (BR-006), and a File
+ * Format Bank Account with a `B:` key mapped elsewhere than its earlier Upload (ADR-008 §2a, BR-003). Nothing the Budget
+ * App already holds is New, nothing is uploaded before the confirmation, and nothing is written to the Budget App. Every
+ * name, amount and identifier is invented (C-005).
  */
 @DisplayName("UC-008: Check Import Status, A9 First Upload Matching after each cause")
 class UC008FirstUploadMatchingCausesTest {
@@ -84,17 +88,36 @@ class UC008FirstUploadMatchingCausesTest {
 
     private val hsaLine = StandardImportTransaction("ref:2026-10-14:-42000", ReferenceKind.Derived, oct14, amount(-42), USD, "HARBOR PHARMACY", null, true)
 
+    /** The `B:` key of Harbor HSA Two, a File Format Bank Account with its balance from Kestrel Feeds' acct-7702, written out from ADR-008 §2a. */
+    private val hsaTwoKey = IdentifierKey("B:13:example-feeds9:acct-7702")
+
+    private val hsaTwoLine = StandardImportTransaction("ref:2026-10-14:-55000", ReferenceKind.Derived, oct14, amount(-55), USD, "HARBOR CLINIC", null, true)
+
+    /** A date the Operator moved an earlier Upload to in the Budget App, beyond the Matching Date Window, so that only its Import Identifier finds it. */
+    private val moved = oct14.minusDays(40)
+
+    /** Old Household: a Budget the Budget App lists that the data Slussen starts from does not hold (UC-003 BR-019). */
+    private val oldHousehold = slussen.pluginapi.budgetapp.BudgetRead(
+        "budget-old", "Old Household", USD, listOf(slussen.pluginapi.budgetapp.BudgetAccountRead("ba-old", "Old Checking", amount(0))),
+    )
+
     private fun checkingIdentifier(reference: String) =
         ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(checkingKey, "example-feeds", reference))
+
+    private fun TestSlice.hsaTwoIdentifier() =
+        ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(hsaTwoKey, plugins.fileFormats.single().sourceKey, hsaTwoLine.reference))
 
     private fun TestSlice.hsaIdentifier(key: IdentifierKey) =
         ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(key, plugins.fileFormats.single().sourceKey, hsaLine.reference))
 
-    private fun budgetAppRead(reference: String, account: String, money: Amount, identifier: String) =
-        BudgetAppTransactionRead(reference, account, oct14, money, "PLANTED-PAYEE", null, identifier, EntryKind.Imported, null, ReadState.Present, true, true)
+    private fun budgetAppRead(reference: String, account: String, money: Amount, identifier: String?, date: LocalDate = oct14) =
+        BudgetAppTransactionRead(
+            reference, account, date, money, "PLANTED-PAYEE", null, identifier, if (identifier == null) EntryKind.Typed else EntryKind.Imported, null, ReadState.Present, true, true,
+        )
 
     /** The Budget App holds what an earlier installation, or this one after its backup, uploaded; before that, nothing. */
     private fun TestSlice.budgetAppHolds(earlierUploads: Boolean) {
+        budgetApp.reader.readBudgetsAnswer = ReadResult.Answered(ExampleData.budgetsRead() + oldHousehold)
         budgetApp.reader.changesAnswer = { asked ->
             val held = if (!earlierUploads) {
                 emptyList()
@@ -103,8 +126,18 @@ class UC008FirstUploadMatchingCausesTest {
                     "budget-household" -> listOf(
                         budgetAppRead("ynab-1", "ba-checking", amount(-64, 180), checkingIdentifier("TX-UPLOADED-1")),
                         budgetAppRead("ynab-2", "ba-checking", amount(-12), checkingIdentifier("TX-UPLOADED-2")),
+                        // BR-003: uploaded through a mapping to Reserve Savings that the data started from lacks, its date moved since.
+                        budgetAppRead("ynab-moved", "ba-reserve", amount(-31), checkingIdentifier("TX-MOVED"), moved),
+                        // BR-006: typed by hand.
+                        budgetAppRead("ynab-typed", "ba-checking", amount(-18), null),
                     )
-                    "budget-care" -> listOf(budgetAppRead("ynab-hsa", "ba-health", amount(-42), hsaIdentifier(earlierHsaKey)))
+                    "budget-care" -> listOf(
+                        budgetAppRead("ynab-hsa", "ba-health", amount(-42), hsaIdentifier(earlierHsaKey)),
+                        // ADR-008 §2a, BR-003: Harbor HSA Two's earlier Upload, in another Budget Account than it is mapped to now, its date moved since.
+                        budgetAppRead("ynab-hsa-two", "ba-health", amount(-55), hsaTwoIdentifier(), moved),
+                    )
+                    // BR-019: uploaded into a Budget the data started from does not hold.
+                    "budget-old" -> listOf(budgetAppRead("ynab-old", "ba-old", amount(-27), checkingIdentifier("TX-ELSEWHERE")))
                     else -> emptyList()
                 }
             }
@@ -130,7 +163,9 @@ class UC008FirstUploadMatchingCausesTest {
     }
 
     private fun TestSlice.answerFeeds(vararg references: String) {
-        val all = listOf("TX-UPLOADED-1" to amount(-64, 180), "TX-UPLOADED-2" to amount(-12))
+        val all = listOf(
+            "TX-UPLOADED-1" to amount(-64, 180), "TX-UPLOADED-2" to amount(-12), "TX-MOVED" to amount(-31), "TX-TYPED" to amount(-18), "TX-ELSEWHERE" to amount(-27),
+        )
         val transactions = all.filter { it.first in references }.map { (reference, money) ->
             ProviderTransaction.Interpretable(reference, oct14, money, USD, "Corner Grocer", null, true)
         }
@@ -159,6 +194,29 @@ class UC008FirstUploadMatchingCausesTest {
         return hsa
     }
 
+    /** Harbor HSA Two, added from Transaction Files with its balance from Kestrel Feeds (its `B:` key), mapped to Reserve Savings, and its file imported. */
+    private suspend fun TestSlice.hsaTwoAddedAndImported(): Long {
+        // The Offered Bank Account of its balance, as the last Fetch of Kestrel Feeds left it.
+        val bank = connectionStore.bankNamed("Kestrel Bank").id
+        offeredStore.replaceOffered(
+            feedsId, null,
+            listOf(
+                ExampleData.offered("acct-4410", "CHK", "checking", USD, null, amount(100), bank, clock.instant(), fingerprint = null),
+                ExampleData.offered("acct-7702", "HSA BAL", "savings", USD, null, amount(900), bank, clock.instant(), fingerprint = null),
+            ),
+        )
+        val balance = offeredStore.offered().single { it.providerReference == "acct-7702" }.id
+        val added = connect.addFromTransactionFiles(
+            plugins.fileFormats.single().id, BankAccountType.Savings, BankChoice.Named("Harbor Health Trust"), balance,
+            budgetAccountId("Reserve Savings"), "Harbor HSA Two", null, USD,
+        )
+        val hsaTwo = assertInstanceOf(PairOutcome.Added::class.java, added).bankAccountId
+        assertEquals(hsaTwoKey, connectionStore.bankAccounts().single { it.id == hsaTwo }.importIdentifierKey, "the B: key, derived again from the same Source")
+        fileFormat.answer = { ConversionResult.Converted(StandardImportFile(listOf(hsaTwoLine))) }
+        assertInstanceOf(FileImportOutcome.Imported::class.java, fileImport.import(hsaTwo, "another invented file".toByteArray()))
+        return hsaTwo
+    }
+
     /**
      * From the start that opened the First Upload Matching of [cause] through the Comparison to the confirmation: what the
      * Budget App holds is marked, Harbor HSA's line is held for review, nothing is New or Eligible before or after the
@@ -171,6 +229,11 @@ class UC008FirstUploadMatchingCausesTest {
         assertEquals(TransactionStatus.AlreadyInBudgetApp, statuses[checkingIdentifier("TX-UPLOADED-1")])
         assertEquals(TransactionStatus.AlreadyInBudgetApp, statuses[checkingIdentifier("TX-UPLOADED-2")])
         assertEquals(listOf(TransactionStatus.NeedsReview), importStatusStore.bankTransactionsOf(hsa).map { it.status }, "held for review by resemblance (UC-003 BR-008)")
+        assertEquals(TransactionStatus.NeedsReview, statuses[checkingIdentifier("TX-ELSEWHERE")], "BR-019: its earlier Upload is in a Budget not served")
+        assertEquals(TransactionStatus.NeedsReview, statuses[checkingIdentifier("TX-MOVED")], "BR-003: held only in another Budget Account")
+        assertEquals(TransactionStatus.NeedsReview, statuses[checkingIdentifier("TX-TYPED")], "BR-006: a Typed Entry waits while First Upload Matching is open")
+        val hsaTwo = connectionStore.bankAccounts().single { it.name == "Harbor HSA Two" }.id
+        assertEquals(listOf(TransactionStatus.NeedsReview), importStatusStore.bankTransactionsOf(hsaTwo).map { it.status }, "ADR-008 §2a, BR-003: the B: key finds its earlier Upload in another Budget Account")
         assertTrue(importStatusStore.bankTransactions.none { it.status == TransactionStatus.New }, "nothing the Budget App holds is New")
         assertTrue(importStatusStore.transactionCounts().filter { it.bankAccountId in setOf(checking, hsa) }.all { it.eligible == 0 })
         assertEquals(2, step.budgets.single { it.name == "Household" }.alreadyInBudgetApp)
@@ -199,21 +262,23 @@ class UC008FirstUploadMatchingCausesTest {
         assertEquals(ConfirmOutcome.NotCompared, startFirstUploadMatching.confirm())
         budgetAppHolds(earlierUploads = true)
         val reads = budgetApp.reader.changeReads.size
-        answerFeeds("TX-UPLOADED-1", "TX-UPLOADED-2")
+        answerFeeds("TX-UPLOADED-1", "TX-UPLOADED-2", "TX-MOVED", "TX-TYPED", "TX-ELSEWHERE")
         fetchFeeds()
         assertTrue(budgetApp.reader.changeReads.drop(reads).all { it.since == null }, "the next read of every Budget is a first read over the read period")
         val hsa = hsaAddedAndImported()
+        hsaTwoAddedAndImported()
         comparedAndConfirmed(cause, checking, hsa)
     }
 
     /** A new installation or Start Over: empty data, the same Bank Accounts added again, the Budget App holding the earlier Uploads. */
     private suspend fun TestSlice.afterAStartFromEmptyData(cause: FirstUploadMatchingCause) {
         firstUploadMatchingStore.openCheck(cause, clock.instant())
-        val checking = checkingInUse("TX-UPLOADED-1", "TX-UPLOADED-2")
+        val checking = checkingInUse("TX-UPLOADED-1", "TX-UPLOADED-2", "TX-MOVED", "TX-TYPED", "TX-ELSEWHERE")
         assertEquals(checkingKey, connectionStore.bankAccounts().single { it.id == checking }.importIdentifierKey, "derived again from the same Source")
         budgetAppHolds(earlierUploads = true)
         fetchFeeds()
         val hsa = hsaAddedAndImported()
+        hsaTwoAddedAndImported()
         comparedAndConfirmed(cause, checking, hsa)
     }
 

@@ -469,6 +469,7 @@ class RoomFirstUploadMatchingStore(private val dao: FirstUploadMatchingDao) : Fi
             FirstUploadMatchingDao.ChecksConfirmedKind.Confirmed -> ChecksConfirmed.Confirmed(open.map { it.stored() })
             FirstUploadMatchingDao.ChecksConfirmedKind.NotCompared -> ChecksConfirmed.NotCompared
             FirstUploadMatchingDao.ChecksConfirmedKind.NoneOpen -> ChecksConfirmed.NoneOpen
+            is FirstUploadMatchingDao.ChecksConfirmedKind.NotEveryTransactionCompared -> ChecksConfirmed.NotEveryTransactionCompared(kind.count)
         }
     }
 

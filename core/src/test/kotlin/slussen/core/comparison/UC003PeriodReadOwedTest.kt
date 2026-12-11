@@ -351,7 +351,7 @@ class UC003PeriodReadOwedTest {
 
     @Test
     @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-016"])
-    @DisplayName("BR-016 (S-B-21, review C3): a Budget read before and no longer served owes no read while it is not served, and owes it once served again, so that its next read covers the longer period")
+    @DisplayName("BR-016, UC-013 step 4 (S-B-21, S-B-103): with no First Upload Matching open, a Budget read before and no longer served owes no read of its read period when the period becomes longer; served again it owes one, so that its next read covers the longer period (while one is open it owes it at once: UC003FirstUploadMatchingReadsTest)")
     fun aBudgetNoLongerServedOwesTheReadToo() = runTest {
         fixture.readOnce()
         val summer = fixture.budgetId("Summer House")
@@ -367,7 +367,8 @@ class UC003PeriodReadOwedTest {
 
         slice.generalSettings.change(NumberSetting.FileUploadWindow, 90)
 
-        assertFalse(slice.copyStore.periodReadOwed(summer))
+        assertTrue(slice.firstUploadMatchingStore.checks.none { it.confirmedAt == null }, "no First Upload Matching is open")
+        assertFalse(slice.copyStore.periodReadOwed(summer), "a Budget not served owes its period read only while a First Upload Matching is open")
         val again = (slice.connect.readBudgets() as slussen.core.connection.BudgetsRead.Listed).budgets
         slice.connect.chooseBudgets(again, listed.map { it.budgetAppReference }.toSet())
         assertTrue(slice.copyStore.periodReadOwed(summer))
