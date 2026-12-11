@@ -309,6 +309,8 @@ The plan's G table has no column of its own for a question. Each row records a g
 
 **Owed by the plan's closing** (AGENTS.md §1, §6): every item still open in this list becomes a GitHub issue with its label, and the plan moves to `docs/archive/`. One small debt to add: `ComparisonStore.comparisonDataOf` has no instrumented test of its own (phase A-2).
 
+- **Requirement statuses.** Left as they are: a requirement's status follows the `**Status:**` of the use cases that link it, and the strict check fails the build on any other value. The code's markers and tests show UC-001, UC-004, UC-008 and UC-013 complete. Gaps in the others, to close before their use cases are raised to Implemented: UC-002 (BR-004, BR-005 have no marker; BR-004 no test); UC-003 (BR-015 no marker); UC-005 (A6 no test; BR-009 no test under UC-005); UC-006 (A12 no test; BR-014 no marker); UC-007 (BR-001, BR-005 no marker); UC-009 (BR-002, BR-006, BR-010 no marker; BR-002 no test; BR-006 tested on the device only); UC-010 (BR-005 no marker); UC-011 (BR-004, BR-006 no test under UC-011); UC-012 (mostly process rules without a marker; A6 no test); UC-014 (BR-001, BR-004, BR-006 no marker). Every one also waits on a check of §7.
+
 ## 5. Roadmap (RM-nn)
 
 - **RM-01:** No Data Provider can reach Skatteverket's skattekonto (the tax balance), since Skatteverket is not a Bank. Keep it as a Manually Kept Account for now. Later, look first for a file export (then a File Format), and only then at Skatteverket's own API, if a private person may use it.
