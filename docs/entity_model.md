@@ -696,6 +696,7 @@ The check Slussen requires before any Upload after it started from data that may
 - `confirmed_at` is filled only after `compared_at` is filled.
 - Damage to stored data that is not Decision-Critical Data, such as the Decision Journal, opens no First Upload Matching.
 - A First Upload Matching is opened at every start from the last good copy after Decision-Critical Data could not be read, from data restored from a device backup, or from the empty data of a new installation, also when an earlier one is still open.
+- One of the cause Read Period Lengthened is opened, after a confirmed First Upload Matching and while none is open, when the read period of UC-003 BR-016 becomes longer than the one the stored copy was read with: by the Operator's change of an Operator Setting (UC-010 step 5), or at a start, when the read period that the stored Operator Settings and the Budget App's part give is longer than the one stored with the last full read of a Budget, or none is stored, as after the Migration to `slussen.db` version 8 (ADR-002 §2, §3 O-11; S-B-116 amended, proposed).
 
 ### DECISION_JOURNAL_ENTRY
 
@@ -759,7 +760,7 @@ The values the Operator can change inside the app, each with its allowed range a
 - `upload_window_days` applies to Bank Transactions from a Data Provider and `file_upload_window_days` to Bank Transactions from a Transaction File, whatever its File Format.
 - The Fetch Cooldown is an Operator Setting per Data Provider, kept as `DATA_PROVIDER.fetch_cooldown_minutes`; it starts at the default the Data Provider's part declares and is kept like the other Operator Settings.
 - The Card Payment and Bank Transfer Descriptions are Operator Settings too; because each is a list, they are kept as `TRANSFER_DESCRIPTION` records rather than as attributes here.
-- Numbers fixed by an outside party are not Operator Settings: the PSD2 access limit (C-006), the consent length the Bank or Data Provider reports (C-007), the Budget App's own rules (C-009) and the backup size limit Android sets (C-015). The one exception is `matching_date_window_days`, an Operator Setting that follows a rule of the Budget App: the value the Budget App's part declares is its default and its floor, so it is never set below that value and a lower value read back is used as that value (UC-010 BR-012; S-B-116, proposed).
+- Numbers fixed by an outside party are not Operator Settings: the PSD2 access limit (C-006), the consent length the Bank or Data Provider reports (C-007), the Budget App's own rules (C-009) and the backup size limit Android sets (C-015). The one exception is `matching_date_window_days`, an Operator Setting that follows a rule of the Budget App: the value the Budget App's part declares is its default and its floor, so it is never set below that value, a lower value read back is used as that value and a value read back above 366 days is used as 366 days (UC-010 BR-012; S-B-116, amended, proposed). A larger value, set by the Operator or declared by a later build's part, lengthens the read period and owes the read of the Budget App (UC-003 BR-016; S-B-116 amended, proposed).
 
 ### TRANSFER_DESCRIPTION
 
