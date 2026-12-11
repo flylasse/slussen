@@ -2,7 +2,7 @@
 
 For the merge of draft PR #37 (branch `build-out`). Drawn from `docs/build_out_plan.md` §0, §6 and §7 and from the reviews in `docs/reviews/build_out_reviews/`, as of 2026-12-11 (commit 73cf3da, before Wave 7's closing).
 
-**Answered on 2026-12-11:** every S-B row approved as amended (S-B-63 and S-B-85 subject to §7 A1's audit); the answers to the questions are in the plan's §0 (2026-12-11). New rows from those answers, S-B-112 to S-B-116, are in group L, to approve.
+**Answered on 2026-12-11:** every S-B row approved as amended (S-B-63 and S-B-85 subject to §7 A1's audit); the answers to the questions are in the plan's §0 (2026-12-11). New rows from those answers, S-B-112 to S-B-116, are in group L, approved the same day.
 
 ## 1. How to use this list
 
@@ -184,15 +184,15 @@ All 111 rows of plan §6 (S-B-01 to S-B-111). "Status" says whether you have alr
 |---|---|---|---|
 | S-B-111 | The temporary "-this-build" mockup states are gone (issue #27). Three drawings the app still follows stay as permanent states: the Bank Account's list by date (your decision of 2026-10-28), "What the statuses mean", and the sheet of a Match For Typed Entry. Mockups no longer say "later version" for what is built. | `docs/mockups/` | Approved 2026-12-11 |
 
-### L. The operator's answers of 2026-12-11 (proposed, to approve)
+### L. The operator's answers of 2026-12-11 (approved 2026-12-11)
 
 | Id | What changes, and why | Files | Status |
 |---|---|---|---|
-| S-B-112 | Start Over is confirmed by typing DELETE, not by two taps (your answer 5). | UC-010 A12, `settings.html` | To approve |
-| S-B-113 | The Matching Date Window is an Operator Setting; its default and floor are what the Budget App's part declares (YNAB: 10); raising it owes a full read; the plain explanation with its example (your answer 6 and its addition). | UC-010, UC-002, UC-003, UC-004, UC-011, requirements, glossary, vision, mockups | To approve |
-| S-B-114 | The backup warning says what a lost phone loses since the last backup (your answer 7). | UC-008, `overview.html` | To approve |
-| S-B-115 | The last-good-copy notice also says settings and decisions went back (your answer 8). | UC-008 BR-012, `overview.html` | To approve |
-| S-B-116 | `slussen.db` version 8, its own change: the setting's column, and the read period each full read covered, so a later build with a larger window can never leave Slussen's copy of the Budget App short. The first start on version 8 reads every Budget once more. | ADR-002, entity model | To approve |
+| S-B-112 | Start Over is confirmed by typing DELETE, not by two taps (your answer 5). | UC-010 A12, `settings.html` | Approved 2026-12-11 |
+| S-B-113 | The Matching Date Window is an Operator Setting; its default and floor are what the Budget App's part declares (YNAB: 10); raising it owes a full read; the plain explanation with its example (your answer 6 and its addition). | UC-010, UC-002, UC-003, UC-004, UC-011, requirements, glossary, vision, mockups | Approved 2026-12-11 |
+| S-B-114 | The backup warning says what a lost phone loses since the last backup (your answer 7). | UC-008, `overview.html` | Approved 2026-12-11 |
+| S-B-115 | The last-good-copy notice also says settings and decisions went back (your answer 8). | UC-008 BR-012, `overview.html` | Approved 2026-12-11 |
+| S-B-116 | `slussen.db` version 8, its own change: the setting's column, and the read period each full read covered, so a later build with a larger window can never leave Slussen's copy of the Budget App short. The first start on version 8 reads every Budget once more. | ADR-002, entity model | Approved 2026-12-11 |
 
 ### Rows amended by later rows
 
