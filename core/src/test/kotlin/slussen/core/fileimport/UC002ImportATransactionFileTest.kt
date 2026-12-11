@@ -987,6 +987,68 @@ class UC002ImportATransactionFileTest {
             assertEquals(listOf(TransactionStatus.New, TransactionStatus.NeedsReview), later.takenIn.map { it.status })
         }
 
+        // ---- UC-002 BR-003 (S-B-96): a stored transaction vanished just before the file's oldest date ----------------
+
+        private val oct11: LocalDate = LocalDate.of(2026, 10, 11)
+        private val oct10Pharmacy = line(oct10, -12_340)
+        private val oct15Interest = line(LocalDate.of(2026, 10, 15), 800, payee = "INTEREST EARNED")
+
+        @Test
+        @UseCase(id = "UC-002", scenario = "A4: Transactions That Cannot Be Told Apart", businessRules = ["BR-003"])
+        @DisplayName("BR-003 (S-B-96): a line whose date the Bank moved forward, now the oldest line of a next export that does not overlap the stored ones, is held for review, not New; the same file again brings nothing new")
+        fun aLineMovedToTheOldestDateOfANextExportIsNeedsReview() = runTest {
+            ready()
+            val harbor = fileBankAccount()
+            imported(import(harbor, oct10Pharmacy))
+            val before = identities()
+            val moved = line(oct11, -12_340)
+
+            val later = imported(import(harbor, oct15Interest, moved))
+            val again = imported(import(harbor, oct15Interest, moved))
+
+            assertEquals(
+                before + listOf(
+                    Identity(2, harbor, r(oct15Interest.reference), oct15Interest.reference, StableReferenceKind.Derived, 1),
+                    Identity(3, harbor, f(moved, 1), null, StableReferenceKind.None, 1),
+                ),
+                identities(),
+            )
+            assertEquals(listOf(TransactionStatus.New, TransactionStatus.NeedsReview), later.takenIn.map { it.status })
+            assertTrue(again.takenIn.isEmpty())
+            assertEquals(3, identities().size)
+        }
+
+        @Test
+        @UseCase(id = "UC-002", scenario = "Main Success Scenario", businessRules = ["BR-002", "BR-003"])
+        @DisplayName("BR-003 (S-B-96): a new line on the file's oldest date with no vanished one within the Matching Date Window before it is New, with its Stable Reference")
+        fun aLineOnTheOldestDateWithoutAVanishedOneIsNew() = runTest {
+            ready()
+            val harbor = fileBankAccount()
+            imported(import(harbor, line(LocalDate.of(2026, 9, 20), -12_340)))
+            val onOldest = line(oct11, -12_340)
+
+            val later = imported(import(harbor, oct15Interest, onOldest))
+
+            assertEquals(Identity(3, harbor, r(onOldest.reference), onOldest.reference, StableReferenceKind.Derived, 1), identities().last())
+            assertEquals(listOf(TransactionStatus.New, TransactionStatus.New), later.takenIn.map { it.status })
+        }
+
+        @Test
+        @UseCase(id = "UC-002", scenario = "Main Success Scenario", businessRules = ["BR-002", "BR-003"])
+        @DisplayName("BR-003 (S-B-96), the stated limit: a new line not on the file's oldest date, beside a stored one vanished before the file, is New with its Stable Reference")
+        fun aMovedLineNotOnTheOldestDateIsNew() = runTest {
+            ready()
+            val harbor = fileBankAccount()
+            imported(import(harbor, oct10Pharmacy))
+            val moved = line(oct12, -12_340)
+            val oldest = line(oct11, 150_000, payee = "PARTIC CONTR CURRENT PARTICIPANT CUR YR")
+
+            val later = imported(import(harbor, moved, oldest))
+
+            assertEquals(Identity(2, harbor, r(moved.reference), moved.reference, StableReferenceKind.Derived, 1), identities()[1])
+            assertEquals(listOf(TransactionStatus.New, TransactionStatus.New), later.takenIn.map { it.status })
+        }
+
         @Test
         @UseCase(id = "UC-002", scenario = "Main Success Scenario", businessRules = ["BR-003"])
         @DisplayName("BR-003 (S-B-80): a later export whose line is pending (left out at step 5) and holds nothing new changes nothing")

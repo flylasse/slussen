@@ -47,7 +47,7 @@ internal enum class YnabWriteEvent : LogEvent {
     /** A request got no answer, so every item it carried is Unknown; fact: how it ended. */
     AnswerLost,
 
-    /** Items were settled without being sent; facts: how many were refused before sending and how many are Unknown. */
+    /** Items were settled without being sent; fact: how many, each NotSent. */
     SettledUnsent,
 
     /** A clearing was answered; fact: its status. */
@@ -89,7 +89,7 @@ internal class YnabWriter(
         when (val read = readBudgetAccounts(budgetReference, context)) {
             is AccountsRead.Read -> items.indices.filter { outcomes[it] == null }.forEach { index ->
                 val item = items[index]
-                // UC-006 BR-007: an item whose Budget Account is not in the Budget named, as read in this call, is never sent and is Unknown, never Rejected (S-B-79).
+                // UC-006 BR-007: an item whose Budget Account is not in the Budget named, as read in this call, is never sent and is NotSent, never Rejected (S-B-79, S-B-85).
                 if (!read.holds(item.budgetAccountReference)) {
                     outcomes[index] = ItemOutcome.NotSent(NOT_IN_THE_BUDGET)
                     return@forEach
@@ -112,11 +112,8 @@ internal class YnabWriter(
         val toSend = items.indices.filter { outcomes[it] == null }
         val unsent = items.size - toSend.size
         if (unsent > 0) {
-            log.event(
-                YnabWriteEvent.SettledUnsent,
-                LogFact.Count(outcomes.count { it is ItemOutcome.Rejected }.toLong()),
-                LogFact.Count(outcomes.count { it == ItemOutcome.Unknown }.toLong()),
-            )
+            // Every item settled before the send is NotSent: the writer's own checks and the read of the Budget Accounts (S-B-85).
+            log.event(YnabWriteEvent.SettledUnsent, LogFact.Count(outcomes.count { it is ItemOutcome.NotSent }.toLong()))
         }
         if (toSend.isEmpty()) return answered(outcomes)
 

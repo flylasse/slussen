@@ -84,7 +84,7 @@ object TransactionFileCounting {
             }
         }
 
-        val vanished = vanishedOf(stored, transactions, claimed, notCountedYet)
+        val vanished = vanishedOf(stored, transactions, claimed, notCountedYet, file.matchingDateWindowDays)
 
         // ADR-008 §5: the number of identical transactions without a Stable Reference of the Bank Account, the new ones of this file included.
         // UC-002 BR-003: Step 3: every transaction left is new; it has its reference as its Stable Reference only when no other transaction of the file has that reference, otherwise none, and then the next occurrence_number after the stored identical ones.
@@ -96,9 +96,10 @@ object TransactionFileCounting {
         transactions.forEachIndexed { index, transaction ->
             if (counted[index]) return@forEachIndexed
             // UC-002 BR-003: a new transaction of the same amount as a stored one that vanished from the file, within the Matching Date Window the Budget App's part declares (the Comparison's window), has no Stable Reference.
-            val resemblesVanished = vanished.any { (date, amount) ->
-                amount == transaction.amount.thousandths &&
-                    abs(ChronoUnit.DAYS.between(date, transaction.bookedDate)) <= file.matchingDateWindowDays
+            val resemblesVanished = vanished.any { one ->
+                one.amount == transaction.amount.thousandths &&
+                    abs(ChronoUnit.DAYS.between(one.bookedDate, transaction.bookedDate)) <= file.matchingDateWindowDays &&
+                    (!one.beforeTheFile || transaction.bookedDate == oldestOf(transactions))
             }
             val alone = sharedInFile.getValue(transaction.reference) == 1 && !resemblesVanished
             val occurrenceNumber: Int
@@ -133,24 +134,35 @@ object TransactionFileCounting {
         return FileCounting.Counted(inserts)
     }
 
+    /** A stored Bank Transaction that vanished from the file, as its date and amount, and whether it lies before the file's dates. */
+    private data class Vanished(val bookedDate: LocalDate, val amount: Long, val beforeTheFile: Boolean)
+
+    private fun oldestOf(transactions: List<FileTransaction>): LocalDate? = transactions.minOfOrNull { it.bookedDate }
+
     /**
-     * The stored Bank Transactions that vanished from the file, each as its date and amount: dated within the file's
-     * dates, from its oldest to its newest transaction, and matched by no transaction of it, neither by its Stable
-     * Reference ([claimed], step 1) nor among its identical ones ([notCountedYet], what step 2 left of each).
+     * The stored Bank Transactions that vanished from the file, matched by no transaction of it, neither by its Stable
+     * Reference ([claimed], step 1) nor among its identical ones ([notCountedYet], what step 2 left of each): those dated
+     * within the file's dates, from its oldest to its newest transaction, and those dated within [windowDays] before its
+     * oldest, which a new transaction resembles only when it is dated on that oldest date.
      */
     private fun vanishedOf(
         stored: List<StoredBankTransaction>,
         transactions: List<FileTransaction>,
         claimed: Set<String>,
         notCountedYet: Map<Identical, Int>,
-    ): List<Pair<LocalDate, Long>> {
-        val from = transactions.minOfOrNull { it.bookedDate } ?: return emptyList()
+        windowDays: Int,
+    ): List<Vanished> {
+        val from = oldestOf(transactions) ?: return emptyList()
         val to = transactions.maxOf { it.bookedDate }
-        fun within(date: LocalDate) = !date.isBefore(from) && !date.isAfter(to)
-        val named = stored.filter { it.stableReference != null && it.stableReference !in claimed && within(it.bookedDate) }
-            .map { it.bookedDate to it.amount.thousandths }
-        val unnamed = notCountedYet.filter { (identical, left) -> left > 0 && within(identical.bookedDate) }
-            .keys.map { it.bookedDate to it.amount }
+        // UC-002 BR-003: a stored one dated within the Budget App's Matching Date Window before the file's oldest transaction counts as vanished too, but only for a new transaction dated on that oldest date.
+        val earliest = from.minusDays(windowDays.toLong())
+        fun vanishedAt(date: LocalDate, amount: Long): Vanished? = when {
+            date.isBefore(earliest) || date.isAfter(to) -> null
+            else -> Vanished(date, amount, beforeTheFile = date.isBefore(from))
+        }
+        val named = stored.filter { it.stableReference != null && it.stableReference !in claimed }
+            .mapNotNull { vanishedAt(it.bookedDate, it.amount.thousandths) }
+        val unnamed = notCountedYet.filter { (_, left) -> left > 0 }.keys.mapNotNull { vanishedAt(it.bookedDate, it.amount) }
         return named + unnamed
     }
 }

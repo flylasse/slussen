@@ -165,6 +165,21 @@ class UC002ImportTransactionFileWithTheRealFileFormatTest {
     }
 
     @Test
+    @UseCase(id = "UC-002", scenario = "A4: Transactions That Cannot Be Told Apart", businessRules = ["BR-003"])
+    @DisplayName("BR-003 (S-B-96): a purchase whose date the Bank moved forward, now the oldest line of a next export that does not overlap the first, is held for review, not New")
+    fun aPurchaseMovedToTheOldestLineOfANextExportIsNeedsReview() = runTest {
+        val harbor = harborAccount()
+        comparedLate()
+        import(harbor, export(listOf(L2, L1), "11/20/2026 9:15 am"))
+        val before = identities()
+
+        val later = import(harbor, export(listOf(L3, L2_MOVED), "11/27/2026 9:15 am"))
+
+        assertEquals(before + unnamed("2026-11-21", -12_340, "DEBIT CARD PURCHASE HARBOR PHARMACY", 1), identities().filter { it.stableReference == null || it in before })
+        assertEquals(listOf(TransactionStatus.New, TransactionStatus.NeedsReview), later.takenIn.map { it.status })
+    }
+
+    @Test
     @UseCase(id = "UC-002", scenario = "Main Success Scenario", businessRules = ["BR-002", "BR-003"])
     @DisplayName("BR-003 (S-B-80): a genuine new purchase of another amount in place of a vanished one is stored with its derived reference as its Stable Reference and is New")
     fun aNewPurchaseOfAnotherAmountIsNew() = runTest {
