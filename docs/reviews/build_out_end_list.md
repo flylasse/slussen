@@ -178,7 +178,7 @@ All 111 rows of plan §6 (S-B-01 to S-B-111). "Status" says whether you have alr
 
 ### K. The mockups at the close
 
-| Row | What it changes | Where | Status |
+| Id | What changes, and why | Files | Status |
 |---|---|---|---|
 | S-B-111 | The temporary "-this-build" mockup states are gone (issue #27). Three drawings the app still follows stay as permanent states: the Bank Account's list by date (your decision of 2026-10-28), "What the statuses mean", and the sheet of a Match For Typed Entry. Mockups no longer say "later version" for what is built. | `docs/mockups/` | To approve |
 
