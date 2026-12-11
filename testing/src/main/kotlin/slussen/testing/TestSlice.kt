@@ -165,8 +165,6 @@ class TestSlice(
     /** The removal at a start of the Banks an attempt to grant a Bank Consent left behind (ADR-002 §3 O-10). */
     val leftBehindBanks = LeftBehindBanks(connectionStore, consentStore, offeredStore)
     val mappings = AccountMappings(plugins, connectionStore, connectionStore, offeredStore, coordinator, journal, comparison, clock)
-    /** Whether a Bank Account has no identifier key (UC-008 BR-006): the stored key answers it; a test may set another answer. */
-    var lacksIdentifierKey: (slussen.core.port.StoredBankAccount) -> Boolean = slussen.core.identity.IdentifierKeys::lacksKey
 
     val status = ImportStatus(
         budgetAppName = plugins.budgetApp.profile.name,
@@ -187,7 +185,6 @@ class TestSlice(
         comparisonNotices = comparisonNotices,
         periodReadOwed = { copyStore.periodReadOwed(it) },
         offered = { offeredStore.offered() },
-        lacksIdentifierKey = { lacksIdentifierKey(it) },
     )
 
     /** UC-008 step 5: the transactions of one Bank Account with their statuses and reasons, weeks from Monday. */

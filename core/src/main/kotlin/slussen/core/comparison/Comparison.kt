@@ -24,6 +24,7 @@ import java.time.Instant
 import slussen.core.port.OperatorSettingsStore
 import slussen.core.port.ServiceKey
 import slussen.core.port.StartedBy
+import slussen.core.port.SentRecordOutcome
 import slussen.core.port.StatusChange
 import slussen.core.port.StoredBankAccount
 import slussen.core.port.StoredBudget
@@ -338,7 +339,9 @@ class Comparison(
             val identifier = one.record.importIdentifier ?: return@forEach
             journal.record(
                 JournalEventKind.BudgetAppOutcome,
-                "Sent Record settled by a read of the Budget App: outcome ${one.record.outcome.text} became ${one.outcome.text}, the Budget App holds it under its Import Identifier",
+                "Sent Record settled by a read of the Budget App: outcome ${one.record.outcome.text} became ${one.outcome.text}, the Budget App holds it under its Import Identifier" +
+                    // UC-003 BR-001: what a read shows wins over "It is not", and the Re-upload of that answer is cleared (UC-004 A13).
+                    (if (one.record.outcome == SentRecordOutcome.OperatorSetAside) "; the Re-upload decision of \"It is not\" no longer applies and is cleared" else ""),
                 identifier,
                 name,
             )

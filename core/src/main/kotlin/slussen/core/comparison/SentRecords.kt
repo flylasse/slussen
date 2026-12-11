@@ -73,6 +73,16 @@ class SentGround(val data: ComparisonData) {
     private val byReference: Map<String, StoredBudgetAppTransaction> = copy.associateBy { it.budgetAppReference }
     private val transactions: Map<Long, StoredBankTransaction> = data.bankTransactions.associateBy { it.id }
 
+    /** UC-004 BR-006: the Budget App Transaction each Bank Transaction's Import Anyway keeps, by the Bank Transaction. */
+    private val keptByImportAnyway: Map<Long, String> = data.reviewDecisions
+        .filter { it.choice == ReviewChoice.ImportAnyway && it.ruledOn != null }
+        .associate { it.storedBankTransaction to it.ruledOn!! }
+
+    /** Entity model `SENT_RECORD`: the Sent Record that holds each Budget Account and Import Identifier, which no other may hold. */
+    private val heldBySentRecord: Map<Pair<Long, String>, Long> = data.sentRecords
+        .mapNotNull { record -> identifierOf(record)?.let { (record.budgetAccountId to it) to record.id } }
+        .toMap()
+
     /** BR-017, A6: the stored Sent Records that the copy settles, as O-5 writes them. */
     val settled: List<SentRecordSettled> = data.sentRecords.mapNotNull(::settle)
 
@@ -115,12 +125,22 @@ class SentGround(val data: ComparisonData) {
     // UC-003 BR-017: A send not yet known, unknown or Rejected that its Budget Account holds becomes Written with the Budget App's identifier; an Already Present one without that identifier gets it.
     private fun settle(record: StoredSentRecord): SentRecordSettled? {
         val identifier = identifierOf(record) ?: return null
-        if (record.outcome == SentRecordOutcome.OperatorConfirmed || record.outcome == SentRecordOutcome.OperatorSetAside) return null
-        val holders = holding(identifier)
+        // UC-004 BR-001: "It is in the Budget App" (A13) is kept as it is; a read neither confirms nor overturns it.
+        if (record.outcome == SentRecordOutcome.OperatorConfirmed) return null
+        // UC-003 BR-017: A send is never settled on the Budget App Transaction its Bank Transaction's Import Anyway keeps, the one the Operator chose to import beside (S-B-90 as amended).
+        val kept = keptByImportAnyway[record.storedBankTransaction]
+        val holders = holding(identifier).filter { it.budgetAppReference != kept }
+        // UC-003 BR-017: nor onto a Budget Account and Import Identifier another Sent Record holds: the send then stays unsettled.
+        fun free(budgetAccountId: Long) = heldBySentRecord[budgetAccountId to identifier].let { it == null || it == record.id }
+        val presentInOwn = holders.firstOrNull { it.state == BudgetAppTransactionState.Present && it.budgetAccountId == record.budgetAccountId }
         // UC-003 BR-017: A present transaction of another Budget Account holding the Import Identifier of a send, when its own holds none present (the Operator moved it there by hand), settles it as Written there: never retried, never Deleted In Budget App (S-B-90).
-        val moved = holders.firstOrNull { it.state == BudgetAppTransactionState.Present && it.budgetAccountId != record.budgetAccountId }
-            .takeIf { holders.none { it.state == BudgetAppTransactionState.Present && it.budgetAccountId == record.budgetAccountId } }
-        if (moved != null) return SentRecordSettled(record, SentRecordOutcome.Written, moved.budgetAppReference, moved.budgetAccountId)
+        val moved = holders.firstOrNull { it.state == BudgetAppTransactionState.Present && it.budgetAccountId != record.budgetAccountId }.takeIf { presentInOwn == null }
+        // UC-003 BR-001: What a read shows wins over "It is not" (UC-004 A13): a set-aside send found present, in its Budget Account or anywhere in the copy, is settled as Written there.
+        if (record.outcome == SentRecordOutcome.OperatorSetAside) {
+            val found = presentInOwn ?: moved ?: return null
+            return SentRecordSettled(record, SentRecordOutcome.Written, found.budgetAppReference, found.budgetAccountId).takeIf { free(found.budgetAccountId) }
+        }
+        if (moved != null) return SentRecordSettled(record, SentRecordOutcome.Written, moved.budgetAppReference, moved.budgetAccountId).takeIf { free(moved.budgetAccountId) }
         val held = holders.firstOrNull { it.budgetAccountId == record.budgetAccountId } ?: return null
         return when (record.outcome) {
             SentRecordOutcome.NotYetKnown, SentRecordOutcome.Unknown, SentRecordOutcome.Rejected ->

@@ -820,6 +820,13 @@ class InMemoryConnectionStore(val stateVersion: InMemoryStateVersion = InMemoryS
      * As O-13 does: every Import Anyway of a Bank Transaction of [bankAccountId] that has not been sent is cleared
      * (UC-009 BR-015, UC-004 BR-006); a send Rejected or set aside by the Operator is no send. Returns how many.
      */
+    override suspend fun importAnywayNotSent(bankAccountId: Long): List<String> {
+        val own = transactionStore?.bankTransactions.orEmpty().filter { it.bankAccountId == bankAccountId }
+        val sent = sentRecords.filter { it.outcome != SentRecordOutcome.Rejected && it.outcome != SentRecordOutcome.OperatorSetAside }.map { it.storedBankTransaction }.toSet()
+        val importAnyway = reviewDecisions.filter { it.choice == ReviewChoice.ImportAnyway }.map { it.storedBankTransaction }.toSet()
+        return own.filter { it.id in importAnyway && it.id !in sent }.sortedBy { it.id }.map { it.importIdentifier }
+    }
+
     private fun clearImportAnywayNotSent(bankAccountId: Long): Int {
         val own = transactionStore?.bankTransactions.orEmpty().filter { it.bankAccountId == bankAccountId }.map { it.id }.toSet()
         val sent = sentRecords.filter { it.outcome != SentRecordOutcome.Rejected && it.outcome != SentRecordOutcome.OperatorSetAside }.map { it.storedBankTransaction }.toSet()

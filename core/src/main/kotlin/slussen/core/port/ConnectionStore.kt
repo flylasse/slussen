@@ -412,6 +412,12 @@ interface MappingStore {
     suspend fun sentThrough(bankAccountId: Long): SentThrough
 
     /**
+     * BR-015: the Import Identifiers of the Bank Transactions of [bankAccountId] with an Import Anyway decision and no
+     * Sent Record other than Rejected and Operator Set Aside: those a move, a removal or a new identification clears.
+     */
+    suspend fun importAnywayNotSent(bankAccountId: Long): List<String>
+
+    /**
      * BR-007: what a new identification of [bankAccountId] states: its written sends to any Budget Account, mapped or
      * not ([SentThrough.of] with no Budget Account); none when there is no such Bank Account.
      */

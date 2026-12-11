@@ -575,6 +575,14 @@ abstract class ConnectionDao : StateVersionDao {
     )
     protected abstract suspend fun deleteImportAnywayNotSent(bankAccountId: Long, importAnyway: String, rejected: String, setAside: String): Int
 
+    /** The Import Identifiers of the Bank Transactions [deleteImportAnywayNotSent] would clear, in the order of their ids. */
+    @Query(
+        "SELECT bt.import_identifier FROM review_decision rd JOIN bank_transaction bt ON bt.id = rd.bank_transaction_id " +
+            "WHERE rd.choice = :importAnyway AND bt.bank_account_id = :bankAccountId " +
+            "AND NOT EXISTS (SELECT 1 FROM sent_record sr WHERE sr.bank_transaction_id = bt.id AND sr.outcome NOT IN (:rejected, :setAside)) ORDER BY bt.id",
+    )
+    abstract suspend fun importAnywayNotSent(bankAccountId: Long, importAnyway: String, rejected: String, setAside: String): List<String>
+
     /** Inside the caller's transaction: every Import Anyway of a Bank Transaction of [bankAccountId] that has not been sent is cleared; returns how many. */
     private suspend fun clearImportAnywayNotSent(bankAccountId: Long): Int =
         // UC-009 BR-015: A move or removal of the Account Mapping, or identifying it again, clears every Import Anyway of its Bank Transactions that have not been sent.
@@ -1215,6 +1223,10 @@ abstract class BudgetAppCopyDao {
     /** UC-003 BR-017: the outcome and the Budget App's identifier O-5 settles a Sent Record with; returns how many were changed, 0 or 1. */
     @Query("UPDATE sent_record SET outcome = :outcome, budget_app_reference = :budgetAppReference, budget_account_id = :budgetAccountId WHERE id = :id AND outcome = :was")
     abstract suspend fun settleSentRecord(id: Long, was: String, outcome: String, budgetAppReference: String?, budgetAccountId: Long): Int
+
+    /** UC-004 A13: the Re-upload decision [reUpload] of [bankTransaction], which a read that settles its set-aside send voids; returns how many were removed. */
+    @Query("DELETE FROM review_decision WHERE bank_transaction_id = :bankTransaction AND choice = :reUpload")
+    abstract suspend fun deleteReUploadOf(bankTransaction: Long, reUpload: String): Int
 
     /** Whether a First Upload Matching is open (`recovery_check` without `confirmed_at`). */
     @Query("SELECT COUNT(*) > 0 FROM recovery_check WHERE confirmed_at IS NULL")

@@ -2,6 +2,8 @@ package slussen.core.mapping
 
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import slussen.core.comparison.ComparisonStart
@@ -123,5 +125,28 @@ class UC009MovesAfterLinkedSendsTest {
         val reserve = linkedSend(SentRecordOutcome.OperatorSetAside)
 
         assertEquals(SentThrough.NONE, slice.mappings.moveSheet(reserve)!!.sentThrough)
+    }
+
+    @Test
+    @UseCase(id = "UC-009", scenario = "A8: Move an Account Mapping or Map a Bank Account Again", businessRules = ["BR-015"])
+    @DisplayName("BR-015, UC-004 BR-005 (review of C3's third round, item 4): each Import Anyway a move clears is recorded in the Decision Journal with its Bank Account and Import Identifier, never a payee or memo")
+    fun aMoveJournalsTheImportAnywayItClears() = runTest {
+        val reserve = linkedSend(SentRecordOutcome.Rejected)
+        val decided = nextId++
+        val identifier = ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(null, "example-feeds", "TX-$decided"))
+        slice.importStatusStore.bankTransactions += StoredBankTransaction(
+            decided, reserve, "TX-$decided", StableReferenceKind.Supplied, 1, identifier,
+            LocalDate.of(2026, 10, 13), amount(-7), USD, "PLANTED-PAYEE", "PLANTED-MEMO", now.minus(Duration.ofHours(1)), null, null,
+        )
+        slice.copyStore.reviewDecisions += slussen.core.port.StoredReviewDecision(decided, slussen.core.port.ReviewChoice.ImportAnyway, null, now)
+        val journaled = slice.journalRecorder.entries.size
+
+        slice.mappings.move(reserve, budgetAccountId("Rewards Card"))
+
+        val cleared = slice.journalRecorder.entries.drop(journaled).filter { it.eventKind == slussen.core.port.JournalEventKind.OperatorDecision }
+        assertEquals(1, cleared.size, "${slice.journalRecorder.entries.drop(journaled)}")
+        assertEquals(identifier, cleared.single().importIdentifier)
+        assertTrue("Import Anyway" in cleared.single().details && "cleared" in cleared.single().details, cleared.single().details)
+        assertFalse("PLANTED" in cleared.single().details, cleared.single().details)
     }
 }

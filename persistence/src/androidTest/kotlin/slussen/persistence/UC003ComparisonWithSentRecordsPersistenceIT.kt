@@ -26,6 +26,9 @@ import slussen.core.port.FirstUploadMatchingCause
 import slussen.core.port.NewBankAccount
 import slussen.core.port.NewFetch
 import slussen.core.port.ReviewDecisionWrite
+import slussen.core.port.MappingStored
+import slussen.core.port.ReviewChoice
+import slussen.core.port.StoredReviewDecision
 import slussen.core.port.ReviewRuling
 import slussen.core.port.SentRecordChange
 import slussen.core.port.SentRecordOutcome
@@ -131,7 +134,16 @@ class UC003ComparisonWithSentRecordsPersistenceIT {
     }
 
     /** A confirmed Upload Plan of [budget] and one Sent Record of [transaction] to Checking, planted as the Uploads will write them; returns its id. */
-    private suspend fun sent(storage: SlussenStorage, budget: Long, transaction: Long, outcome: SentRecordOutcome, sentAt: Instant, asTransfer: Boolean = false): Long {
+    private suspend fun sent(
+        storage: SlussenStorage,
+        budget: Long,
+        transaction: Long,
+        outcome: SentRecordOutcome,
+        sentAt: Instant,
+        asTransfer: Boolean = false,
+        account: String = "Checking",
+        budgetAppReference: String? = null,
+    ): Long {
         val uploads = storage.main.uploads()
         val plan = uploads.insertPlan(
             UploadPlanEntity(
@@ -140,11 +152,11 @@ class UC003ComparisonWithSentRecordsPersistenceIT {
             ),
         )
         val identifier = storage.fetches.bankTransactionsOf(storage.connections.bankAccounts().single().id).single { it.id == transaction }.importIdentifier
-        val checking = storage.connections.budgets().single { it.id == budget }.budgetAccounts.single { it.name == "Checking" }.id
+        val sentTo = storage.connections.budgets().single { it.id == budget }.budgetAccounts.single { it.name == account }.id
         return uploads.insertSentRecord(
             SentRecordEntity(
-                bankTransaction = transaction, uploadPlanId = plan, budgetAccountId = checking, importIdentifier = identifier, occurrence = 0,
-                bookedDate = oct14, amount = -50_000, sentAsTransfer = asTransfer, sentAt = sentAt, outcome = outcome.text, budgetAppReference = null,
+                bankTransaction = transaction, uploadPlanId = plan, budgetAccountId = sentTo, importIdentifier = identifier, occurrence = 0,
+                bookedDate = oct14, amount = -50_000, sentAsTransfer = asTransfer, sentAt = sentAt, outcome = outcome.text, budgetAppReference = budgetAppReference,
             ),
         )
     }
@@ -275,5 +287,124 @@ class UC003ComparisonWithSentRecordsPersistenceIT {
         assertEquals(SentRecordOutcome.OperatorConfirmed.text, restarted.main.uploads().sentRecord(record)!!.outcome)
         assertNull(restarted.main.reviewDecisions().of(transaction))
         restarted.close()
+    }
+
+    // ---- The review of C3's third round (item 7): what the rules of S-B-88 to S-B-101 store, on the device ------------
+
+    private suspend fun identifierOf(storage: SlussenStorage): String =
+        storage.fetches.bankTransactionsOf(storage.connections.bankAccounts().single().id).single().importIdentifier
+
+    private suspend fun reserveOf(storage: SlussenStorage, budget: Long): Long =
+        storage.connections.budgets().single { it.id == budget }.budgetAccounts.single { it.name == "Reserve Savings" }.id
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "A4: Review Decision No Longer Holds", businessRules = ["BR-009"])
+    @DisplayName("UC-004 BR-006 (O-13, S-B-89): an Import Anyway against a reason that says never New keeps the Budget App Transaction it rests on in chosen_budget_app_reference, read back after a restart")
+    fun anImportAnywayKeepsItsTransactionOnTheDevice() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        val (budget, _, transaction) = household(storage)
+        storage.comparisons.applyChangeSet(
+            BudgetReadToStore(budget, null, listOf(read("ynab-9", -50000, importIdentifier = identifierOf(storage), account = "ba-reserve")), ChangeCursor("1"), emptyMap(), now),
+        )
+        storage.comparisons.applyComparison(setOf(budget)) { data -> ComparisonRules.conclude(data, windows) }
+
+        storage.reviews.decide(setOf(budget)) { data ->
+            val decision = StoredReviewDecision(transaction, ReviewChoice.ImportAnyway, null, now, ruledOn = "ynab-9")
+            ReviewRuling(ReviewDecisionWrite(transaction, decision, ComparisonRules.conclude(data.copy(reviewDecisions = listOf(decision)), windows)), Unit)
+        }
+        storage.close()
+
+        val restarted = SlussenStorage.open(DeviceFiles.context, clock)
+        val stored = restarted.comparisons.comparisonDataOf(setOf(budget)).reviewDecisions.single()
+        assertEquals(ReviewChoice.ImportAnyway, stored.choice)
+        assertEquals("ynab-9", stored.ruledOn)
+        assertNull(stored.chosen)
+        assertEquals(TransactionStatus.New, restarted.fetches.bankTransactionsOf(restarted.connections.bankAccounts().single().id).single().status)
+        restarted.close()
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "A6: Outcome of an Earlier Send Found", businessRules = ["BR-017"])
+    @DisplayName("BR-017 (O-5, S-B-90): a send its Budget Account does not hold, held present in another, is settled as Written there: settleSentRecord writes that Budget Account, read back after a restart")
+    fun aSendMovedByHandIsSettledThereOnTheDevice() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        val (budget, _, transaction) = household(storage)
+        val record = sent(storage, budget, transaction, SentRecordOutcome.Unknown, now.minusSeconds(600))
+        storage.comparisons.applyChangeSet(
+            BudgetReadToStore(budget, null, listOf(read("ynab-m", -50000, importIdentifier = identifierOf(storage), account = "ba-reserve")), ChangeCursor("1"), emptyMap(), now),
+        )
+
+        storage.comparisons.applyComparison(setOf(budget)) { data -> ComparisonRules.conclude(data, windows) }
+        storage.close()
+
+        val restarted = SlussenStorage.open(DeviceFiles.context, clock)
+        val settled = restarted.main.uploads().sentRecord(record)!!
+        assertEquals(SentRecordOutcome.Written.text, settled.outcome)
+        assertEquals("ynab-m", settled.budgetAppReference)
+        assertEquals(reserveOf(restarted, budget), settled.budgetAccountId)
+        restarted.close()
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "A6: Outcome of an Earlier Send Found", businessRules = ["BR-017"])
+    @DisplayName("BR-017 (O-5, S-B-90 as amended after the review of C3's third round, item 3): a send is never settled onto a Budget Account and Import Identifier another Sent Record holds; it stays unsettled and O-5 commits")
+    fun aSendIsNotSettledOntoAnotherSentRecordOnTheDevice() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        val (budget, checking, transaction) = household(storage)
+        val lost = sent(storage, budget, transaction, SentRecordOutcome.Unknown, now.minusSeconds(600))
+        val other = sent(storage, budget, transaction, SentRecordOutcome.Written, now.minusSeconds(900), account = "Reserve Savings", budgetAppReference = "ynab-r")
+        storage.comparisons.applyChangeSet(
+            BudgetReadToStore(budget, null, listOf(read("ynab-r", -50000, importIdentifier = identifierOf(storage), account = "ba-reserve")), ChangeCursor("1"), emptyMap(), now),
+        )
+
+        storage.comparisons.applyComparison(setOf(budget)) { data -> ComparisonRules.conclude(data, windows) }
+
+        assertEquals(SentRecordOutcome.Unknown.text, storage.main.uploads().sentRecord(lost)!!.outcome)
+        assertEquals(storage.main.uploads().sentRecord(lost)!!.budgetAccountId, storage.connections.bankAccounts().single { it.id == checking }.mapping!!.budgetAccountId)
+        assertEquals(reserveOf(storage, budget), storage.main.uploads().sentRecord(other)!!.budgetAccountId)
+        storage.close()
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "A6: Outcome of an Earlier Send Found", businessRules = ["BR-001", "BR-017"])
+    @DisplayName("UC-004 A13, UC-003 BR-001 (O-5, review of C3's third round, item 1): a read that finds a set-aside send settles it as Written and removes the Re-upload of \"It is not\" in the same commit")
+    fun aSetAsideSendFoundIsSettledOnTheDevice() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        val (budget, _, transaction) = household(storage)
+        val record = sent(storage, budget, transaction, SentRecordOutcome.OperatorSetAside, now.minusSeconds(600))
+        storage.reviews.decide(setOf(budget)) { data ->
+            val reUpload = StoredReviewDecision(transaction, ReviewChoice.ReUpload, null, now.minusSeconds(300))
+            ReviewRuling(ReviewDecisionWrite(transaction, reUpload, ComparisonConclusions(emptyMap())), Unit)
+        }
+        storage.comparisons.applyChangeSet(
+            BudgetReadToStore(budget, null, listOf(read("ynab-s", -50000, importIdentifier = identifierOf(storage))), ChangeCursor("1"), emptyMap(), now),
+        )
+
+        storage.comparisons.applyComparison(setOf(budget)) { data -> ComparisonRules.conclude(data, windows) }
+        storage.close()
+
+        val restarted = SlussenStorage.open(DeviceFiles.context, clock)
+        assertEquals(SentRecordOutcome.Written.text, restarted.main.uploads().sentRecord(record)!!.outcome)
+        assertNull(restarted.main.reviewDecisions().of(transaction))
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, restarted.fetches.bankTransactionsOf(restarted.connections.bankAccounts().single().id).single().status)
+        restarted.close()
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "A4: Review Decision No Longer Holds", businessRules = ["BR-009"])
+    @DisplayName("UC-009 BR-015 (O-13): a move clears, in its own transaction, the Import Anyway of a Bank Transaction not sent, which importAnywayNotSent names beforehand for the Decision Journal")
+    fun aMoveClearsTheImportAnywayOnTheDevice() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        val (budget, checking, transaction) = household(storage)
+        storage.reviews.decide(setOf(budget)) { _ ->
+            ReviewRuling(ReviewDecisionWrite(transaction, StoredReviewDecision(transaction, ReviewChoice.ImportAnyway, null, now), ComparisonConclusions(emptyMap())), Unit)
+        }
+        assertEquals(listOf(identifierOf(storage)), storage.mappings.importAnywayNotSent(checking))
+
+        assertEquals(MappingStored.Stored, storage.mappings.move(checking, reserveOf(storage, budget), confirmed = null))
+
+        assertNull(storage.main.reviewDecisions().of(transaction))
+        assertEquals(emptyList<String>(), storage.mappings.importAnywayNotSent(checking))
+        storage.close()
     }
 }

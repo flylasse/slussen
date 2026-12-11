@@ -755,4 +755,212 @@ class UC004ReviewDecisionsWithSentRecordsTest {
 
         assertEquals(TransactionStatus.New, status(later))
     }
+
+    // ---- The review of C3's third round: what a read shows wins over "It is not", A13 never without a choice ----------
+
+    /** "It is not" answered for the A13 send of [unknownThatCannotBeRetried], with Household served again and read through Kestrel Reserve. */
+    private suspend fun setAsideThenHouseholdReadAgain(): Pair<Long, StoredSentRecord> {
+        val (bought, record) = unknownThatCannotBeRetried()
+        assertEquals(ReviewOutcome.Stored(ReviewChoice.ReUpload, TransactionStatus.New), slice.review.decideUnknownOutcome(bought, inTheBudgetApp = false))
+        slice.connectionStore.budgetList.replaceAll { if (it.name == "Household") it.copy(served = true) else it }
+        bankAccount("Kestrel Reserve", "Reserve Savings")
+        return bought to record
+    }
+
+    @Test
+    @UseCase(id = "UC-004", scenario = "A13: Unknown Outcome That Cannot Be Retried", businessRules = ["BR-001", "BR-003"])
+    @DisplayName("A13, UC-003 BR-001 (review of C3's third round, item 1): a read that finds a set-aside send in its Budget Account settles it as Written there: Already In Budget App, the Re-upload of \"It is not\" cleared and journaled, and no Re-upload of it is ever planned, also after it is deleted there")
+    fun aReadThatFindsASetAsideSendSettlesIt() = runTest {
+        val (bought, record) = setAsideThenHouseholdReadAgain()
+        val own = transaction(bought).importIdentifier
+        answers["budget-household"] = listOf(read("ynab-s", oct12, amount(-20), importIdentifier = own))
+        val journaled = slice.journalRecorder.entries.size
+
+        compare()
+
+        val settled = slice.copyStore.sentRecords.single { it.id == record.id }
+        assertEquals(SentRecordOutcome.Written, settled.outcome)
+        assertEquals("ynab-s", settled.budgetAppReference)
+        assertEquals(budgetAccountId("Checking"), settled.budgetAccountId)
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, status(bought))
+        assertTrue(slice.copyStore.reviewDecisions.isEmpty())
+        assertTrue(slice.journalRecorder.entries.drop(journaled).any { it.eventKind == JournalEventKind.BudgetAppOutcome && it.importIdentifier == own })
+        assertEquals(0, eligible(transaction(bought).bankAccountId))
+
+        answers["budget-household"] = listOf(read("ynab-s", oct12, amount(-20), importIdentifier = own, state = ReadState.Deleted))
+        slice.clock.advance(Duration.ofMinutes(5))
+        compare()
+
+        assertEquals(TransactionStatus.DeletedInBudgetApp, status(bought))
+        assertEquals(0, eligible(transaction(bought).bankAccountId))
+    }
+
+    @Test
+    @UseCase(id = "UC-004", scenario = "A13: Unknown Outcome That Cannot Be Retried", businessRules = ["BR-001"])
+    @DisplayName("A13, UC-003 BR-017 (review of C3's third round, item 1): a set-aside send a read finds anywhere in the copy is settled as Written where it is found")
+    fun aSetAsideSendFoundElsewhereIsSettledThere() = runTest {
+        val (bought, record) = setAsideThenHouseholdReadAgain()
+        answers["budget-household"] = listOf(read("ynab-s", oct12, amount(-20), account = "ba-rewards", importIdentifier = transaction(bought).importIdentifier))
+
+        compare()
+
+        val settled = slice.copyStore.sentRecords.single { it.id == record.id }
+        assertEquals(SentRecordOutcome.Written, settled.outcome)
+        assertEquals(budgetAccountId("Rewards Card"), settled.budgetAccountId)
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, status(bought))
+        assertTrue(slice.copyStore.reviewDecisions.isEmpty())
+    }
+
+    /** Slussen's own Imports in Health Savings, which no Bank Transaction and no Sent Record holds: [count] of them, one reason that says never New. */
+    private fun unknownImportsInHealthSavings(count: Int) {
+        answers["budget-care"] = (1..count).map { read("ynab-u$it", oct13, amount(-20), account = "ba-health", importIdentifier = identifier("EARLIER-$it")) }
+    }
+
+    @Test
+    @UseCase(id = "UC-004", scenario = "A13: Unknown Outcome That Cannot Be Retried", businessRules = ["BR-001"])
+    @DisplayName("A13 step 1, BR-001 (review of C3's third round, item 2): while a reason that says never New applies, \"It is not\" is not offered and is refused with nothing stored; \"It is in the Budget App\" is")
+    fun itIsNotIsNotOfferedWhileANeverNewReasonApplies() = runTest {
+        val (bought, record) = unknownThatCannotBeRetried()
+        unknownImportsInHealthSavings(1)
+        compare()
+
+        val shown = sheet(bought)
+        assertTrue(shown.itIsInOffered)
+        assertFalse(shown.itIsNotOffered)
+        assertTrue(slice.review.decideUnknownOutcome(bought, inTheBudgetApp = false) is ReviewOutcome.NotOffered)
+        assertEquals(record, slice.copyStore.sentRecords.single { it.id == record.id })
+        assertTrue(slice.copyStore.reviewDecisions.isEmpty())
+        assertTrue(slice.review.decideUnknownOutcome(bought, inTheBudgetApp = true) is ReviewOutcome.Stored)
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, status(bought))
+    }
+
+    @Test
+    @UseCase(id = "UC-004", scenario = "A13: Unknown Outcome That Cannot Be Retried", businessRules = ["BR-001", "BR-006"])
+    @DisplayName("A13 step 3, BR-001 (review of C3's third round, item 2): a reason that arises after \"It is not\" and before its Re-upload is sent voids the Re-upload; \"It is in the Budget App\" and the withdrawal are offered, and \"It is in\" records Operator Confirmed and clears the Re-upload")
+    fun aReasonAfterItIsNotOffersItIsIn() = runTest {
+        val (bought, record) = unknownThatCannotBeRetried()
+        slice.review.decideUnknownOutcome(bought, inTheBudgetApp = false)
+        unknownImportsInHealthSavings(1)
+        compare()
+        assertEquals(TransactionStatus.DecisionNoLongerHolds, status(bought))
+
+        val shown = sheet(bought)
+        assertTrue(shown.itIsInOffered)
+        assertFalse(shown.itIsNotOffered)
+        assertTrue(shown.canWithdraw)
+
+        assertTrue(slice.review.decideUnknownOutcome(bought, inTheBudgetApp = true) is ReviewOutcome.Stored)
+        assertEquals(SentRecordOutcome.OperatorConfirmed, slice.copyStore.sentRecords.single { it.id == record.id }.outcome)
+        assertTrue(slice.copyStore.reviewDecisions.isEmpty())
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, status(bought))
+    }
+
+    /** One state of A13 ([answers]: the Operator's answers in order, null for "the reason arises here") with [imports] of Slussen's own unknown Imports, as its sheet shows it. */
+    private suspend fun a13State(imports: Int, steps: List<String>): ReviewSheet {
+        val (bought, _) = unknownThatCannotBeRetried()
+        steps.forEach { step ->
+            when (step) {
+                "reason" -> {
+                    unknownImportsInHealthSavings(imports)
+                    compare()
+                }
+                "in" -> slice.review.decideUnknownOutcome(bought, inTheBudgetApp = true)
+                "not" -> slice.review.decideUnknownOutcome(bought, inTheBudgetApp = false)
+                "withdraw" -> slice.review.withdrawUnknownOutcome(bought)
+            }
+        }
+        return sheet(bought)
+    }
+
+    @Test
+    @UseCase(id = "UC-004", scenario = "A13: Unknown Outcome That Cannot Be Retried", businessRules = ["BR-001"])
+    @DisplayName("A13, BR-001 (review of C3's third round, item 2): over the reasons and every order of the answers and their withdrawal, no state of A13 is left without a choice, and \"It is not\" is never offered while a reason applies")
+    fun noStateOfA13IsWithoutAChoice() = runTest {
+        val orders = listOf(
+            listOf("reason"), listOf("reason", "in"), listOf("reason", "not"), listOf("not", "reason"), listOf("in", "reason"),
+            listOf("not", "reason", "withdraw"), listOf("in", "reason", "withdraw"), listOf("not", "reason", "in"), listOf("not", "reason", "in", "withdraw"),
+            listOf("not", "withdraw", "reason"), listOf("in", "withdraw", "reason"),
+        )
+        val stuck = mutableListOf<String>()
+        listOf(0, 1, 2).forEach { imports ->
+            orders.forEach { order ->
+                val shown = UC004ReviewDecisionsWithSentRecordsTest().a13State(imports, order)
+                val offers = shown.choices.isNotEmpty() || shown.itIsInOffered || shown.itIsNotOffered || shown.canWithdraw || shown.canClear || shown.locked
+                if (!offers) stuck += "$imports imports, $order: no choice (${shown.status})"
+                if (imports > 0 && order.last() == "reason" && shown.itIsNotOffered) stuck += "$imports imports, $order: \"It is not\" offered against a reason"
+            }
+        }
+        assertEquals(emptyList<String>(), stuck)
+    }
+
+    @Test
+    @UseCase(id = "UC-004", scenario = "A13: Unknown Outcome That Cannot Be Retried", businessRules = ["BR-001"])
+    @DisplayName("A13 step 3 (review of C3's third round, item 5): \"It is not\" for a linked send is not withdrawn once a Bank Transaction that could be its other side, no Transfer Leg of it, was sent since the answer")
+    fun itIsNotIsNotWithdrawnOnceALateSideWasSentSince() = runTest {
+        ready()
+        val checking = bankAccount("Kestrel Checking", "Checking", transferPartner = "Reserve Savings")
+        val reserve = bankAccount("Kestrel Reserve", "Reserve Savings")
+        val leg = stored(checking, "TX-1", oct12, amount(-500), payee = "ONLINE TRANSFER TO RESERVE")
+        compare()
+        sent(leg, "Checking", SentRecordOutcome.Unknown, asTransfer = true, sentAt = slice.clock.instant())
+        slice.budgetApp.reader.readBudgetsAnswer = ReadResult.Answered(
+            ExampleData.budgetsRead().map { budget ->
+                if (budget.reference == "budget-household") budget.copy(budgetAccounts = budget.budgetAccounts.filterNot { it.reference == "ba-checking" }) else budget
+            },
+        )
+        compare()
+        slice.review.decideUnknownOutcome(leg, inTheBudgetApp = false)
+        slice.clock.advance(Duration.ofDays(30))
+        val later = stored(reserve, "TX-2", LocalDate.of(2026, 11, 12), amount(500))
+        compare()
+        assertTrue(sheet(leg).canWithdraw)
+
+        slice.clock.advance(Duration.ofMinutes(5))
+        sent(later, "Reserve Savings", SentRecordOutcome.Written, sentAt = slice.clock.instant())
+
+        assertFalse(sheet(leg).canWithdraw)
+        assertTrue(slice.review.withdrawUnknownOutcome(leg) is ReviewOutcome.NotOffered)
+    }
+
+    @Test
+    @UseCase(id = "UC-004", scenario = "A1: Import Anyway", businessRules = ["BR-001", "BR-006"])
+    @DisplayName("BR-001, BR-006 (review of C3's third round, item 7): a late side without a Stable Reference whose Transfer Counterpart is in the copy offers Import Anyway, which keeps that counterpart and holds at later Comparisons")
+    fun aLateSideWithoutAStableReferenceKeepsItsCounterpart() = runTest {
+        ready()
+        val checking = bankAccount("Kestrel Checking", "Checking", transferPartner = "Reserve Savings")
+        val reserve = bankAccount("Kestrel Reserve", "Reserve Savings")
+        val leg = stored(checking, "TX-1", oct12, amount(-500), payee = "ONLINE TRANSFER TO RESERVE")
+        compare()
+        sent(leg, "Checking", SentRecordOutcome.Written, asTransfer = true, sentAt = slice.clock.instant())
+        slice.clock.advance(Duration.ofDays(30))
+        answers["budget-household"] = listOf(
+            read("ynab-l", oct12, amount(-500), importIdentifier = identifier("TX-1"), link = TransferLink("ynab-c", "ba-reserve")),
+            read("ynab-c", oct12, amount(500), account = "ba-reserve", entry = EntryKind.TransferSide, link = TransferLink("ynab-l", "ba-checking")),
+        )
+        val late = stored(reserve, null, LocalDate.of(2026, 11, 12), amount(500))
+        compare()
+
+        val shown = sheet(late)
+        assertEquals(listOf(ReviewChoice.ImportAnyway, ReviewChoice.Defer, ReviewChoice.AlreadyPresent), shown.choices)
+        assertEquals(ReviewOutcome.Stored(ReviewChoice.ImportAnyway, TransactionStatus.New), slice.review.decide(late, ReviewChoice.ImportAnyway))
+        assertEquals("ynab-c", slice.copyStore.reviewDecisions.single().ruledOn)
+        compare()
+        assertEquals(TransactionStatus.New, status(late))
+    }
+
+    @Test
+    @UseCase(id = "UC-004", scenario = "A4: Transaction Needs Review or Its Transfer Counterpart Changed", businessRules = ["BR-001", "BR-002"])
+    @DisplayName("BR-001 (review of C3's third round, decided without asking): for its Import Identifier held only in another Budget Account, Already Present choosing that transaction is offered beside Import Anyway and Defer, and writes nothing")
+    fun heldElsewhereOffersAlreadyPresent() = runTest {
+        ready()
+        val checking = bankAccount("Kestrel Checking", "Checking")
+        val bought = stored(checking, "TX-1", oct12, amount(-20))
+        answers["budget-household"] = listOf(read("ynab-9", oct12, amount(-20), account = "ba-reserve", importIdentifier = identifier("TX-1")))
+        compare()
+        assertEquals(TransactionStatus.NeedsReview, status(bought))
+
+        assertEquals(listOf(ReviewChoice.ImportAnyway, ReviewChoice.Defer, ReviewChoice.AlreadyPresent), sheet(bought).choices)
+        assertEquals(ReviewOutcome.Stored(ReviewChoice.AlreadyPresent, TransactionStatus.AlreadyInBudgetApp), slice.review.decide(bought, ReviewChoice.AlreadyPresent, "ynab-9"))
+        assertTrue(slice.copyStore.sentRecords.isEmpty())
+    }
 }

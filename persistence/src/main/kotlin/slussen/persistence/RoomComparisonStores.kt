@@ -270,6 +270,8 @@ class RoomComparisonStore(
                 settled.record.id, settled.record.outcome.text, settled.outcome.text, settled.budgetAppReference, settled.budgetAccountId ?: settled.record.budgetAccountId,
             )
             check(settledNow == 1) { "O-5 settles only a stored Sent Record with the outcome it read." }
+            // UC-003 BR-001: What a read shows wins over "It is not": the Re-upload of that answer no longer applies (UC-004 A13).
+            if (settled.record.outcome == SentRecordOutcome.OperatorSetAside) dao.deleteReUploadOf(settled.record.storedBankTransaction, ReviewChoice.ReUpload.text)
         }
         conclusions.counterparts.forEach { counterpart ->
             val entity = TransferCounterpartEntity(

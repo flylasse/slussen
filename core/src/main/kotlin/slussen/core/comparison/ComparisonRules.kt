@@ -88,6 +88,8 @@ data class OwnStatus(
      * side of a Transfer: an Import Anyway, with the reference it keeps ([ruledOn]), or a Re-upload not yet sent.
      */
     val decisionToCheck: DecisionToCheck? = null,
+    /** UC-004 A13: its status stands before the reasons that say never New, which are worked out only for its choices (Outcome Unknown). */
+    val reasonsOnly: Boolean = false,
 )
 
 /** UC-004 BR-006: a Review Decision that a side not settled of a Transfer can still make no longer hold. */
@@ -176,6 +178,8 @@ object ComparisonRules {
         val laterThanASide: Set<Long>,
         val decisions: Map<Long, DecisionToCheck>,
         val neverNew: Map<Long, List<NeverNewReason>>,
+        /** UC-004 A13: the Bank Transactions whose reasons are worked out for their choices only, never for their status. */
+        val reasonsOnly: Set<Long>,
     )
 
     /** What the rules conclude: the statuses, the Transfers detected in each Budget, the stored Transfers kept or dropped, and the late sides of BR-010. */
@@ -228,12 +232,12 @@ object ComparisonRules {
                 val id = candidate.transaction.id
                 val own = part.neverNew[id].orEmpty()
                 val matching = sides.filter { it.budgetAccountId == candidate.bankAccount.mapping?.budgetAccountId && it.amount == candidate.transaction.amount.thousandths }
-                    .takeIf { id !in legsOfKept && (id in part.laterThanASide || id in part.decisions) }
+                    .takeIf { id !in legsOfKept && (id in part.laterThanASide || id in part.decisions || id in part.reasonsOnly) }
                     .orEmpty()
                 val late = matching.takeIf { it.isNotEmpty() }?.let { NeverNewReason(NeverNewKind.SideNotSettled, it.mapNotNull { side -> side.counterpart }.distinctBy { c -> c.id }) }
                 val reasons = own + listOfNotNull(late)
                 if (reasons.isNotEmpty()) neverNew[id] = NeverNewFor(reasons, deferOnly = matching.any { it.linkedSendUnsettled })
-                if (late == null) return@forEach
+                if (late == null || id in part.reasonsOnly) return@forEach
                 when (val decision = part.decisions[id]) {
                     // UC-004 BR-006: An Import Anyway holds against a side not settled only while every reason rests on the Budget App Transaction it keeps alone; a Re-upload not yet sent stops applying (UC-003 A4).
                     is DecisionToCheck.ImportAnyway -> if (!holds(decision.ruledOn, reasons)) statuses[id] = TransactionStatus.DecisionNoLongerHolds
@@ -264,6 +268,7 @@ object ComparisonRules {
         val laterThanASide = mutableSetOf<Long>()
         val toCheck = mutableMapOf<Long, DecisionToCheck>()
         val neverNew = mutableMapOf<Long, List<NeverNewReason>>()
+        val reasonsOnly = mutableSetOf<Long>()
         val byBankAccount = data.bankAccounts.associateBy { it.id }
         data.bankTransactions
             // UC-003 BR-021: A Bank Transaction with a Sent Record is compared in the Budget of its Sent Record's Budget Account when the Budget it is mapped into has not been read, or it is mapped into none.
@@ -277,13 +282,14 @@ object ComparisonRules {
                 if (own.laterThanASide) laterThanASide += transaction.id
                 own.decisionToCheck?.let { toCheck[transaction.id] = it }
                 if (own.neverNew.isNotEmpty()) neverNew[transaction.id] = own.neverNew
+                if (own.reasonsOnly) reasonsOnly += transaction.id
                 // UC-005 BR-002: Whether two Bank Transactions form a Transfer does not depend on the Upload Window or on any other rule that gives a Bank Transaction its Transaction Status.
                 compared[transaction.id] = TransferCandidate(
                     transaction, bankAccount, earlier = own.status.takeIf { own.beforeTransferLeg }, givesOtherLegs = own.givesOtherLegs,
                     withoutReUpload = own.withoutReUpload, decided = own.decided, own = own.status,
                 )
             }
-        return Compared(budget, accountIds, bankAccounts, compared, laterThanASide, toCheck, neverNew)
+        return Compared(budget, accountIds, bankAccounts, compared, laterThanASide, toCheck, neverNew, reasonsOnly)
     }
 
     /**
@@ -362,8 +368,14 @@ object ComparisonRules {
             // UC-003 BR-005: A Bank Transaction the Budget App merged into a Typed Entry after it was sent is Merged In Budget App.
             if (merged) return before(TransactionStatus.MergedInBudgetApp)
         }
-        // UC-003 BR-017: One whose earlier send has an unknown outcome is Outcome Unknown.
-        if (records.any { it.outcome in UNSETTLED }) return before(TransactionStatus.OutcomeUnknown)
+        // UC-003 BR-017: One whose earlier send has an unknown outcome is Outcome Unknown; the reasons that say never New that apply to it decide whether "It is not" is offered (UC-004 A13).
+        if (records.any { it.outcome in UNSETTLED }) {
+            val reasons = neverNewReasons(
+                transaction, bankAccount, budget, windows, ground, allRecords, ownAccounts, underIt,
+                resembling(transaction, ground.copyOf(bankAccount.mapping?.budgetAccountId), windows),
+            )
+            return OwnStatus(TransactionStatus.OutcomeUnknown, beforeTransferLeg = true, neverNew = reasons, reasonsOnly = true)
+        }
         // UC-003 BR-018: A Bank Transaction dated before the Start Date of its Bank Account is Before Start Date.
         bankAccount.startDate?.let { startDate -> if (transaction.bookedDate.isBefore(startDate)) return before(TransactionStatus.BeforeStartDate) }
         // UC-003 BR-011: Outside the Upload Window, or the file upload window for a file-imported Bank Account, a Bank Transaction is Too Old or In The Future.

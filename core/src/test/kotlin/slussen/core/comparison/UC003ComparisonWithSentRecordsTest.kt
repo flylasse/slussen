@@ -17,6 +17,7 @@ import slussen.core.port.BudgetToServe
 import slussen.core.port.FirstUploadMatchingCause
 import slussen.core.port.JournalEventKind
 import slussen.core.port.ReviewChoice
+import slussen.core.review.ReviewOutcome
 import slussen.core.port.SentRecordOutcome
 import slussen.core.port.StableReferenceKind
 import slussen.core.port.StoredAccountMapping
@@ -1352,7 +1353,57 @@ class UC003ComparisonWithSentRecordsTest {
         compare()
 
         assertEquals(TransactionStatus.OutcomeUnknown, status(old))
+        val data = slice.copyStore.comparisonDataOf(setOf(budget("Household").id))
+        assertEquals(UnknownRetry.Retried, SentRecords.unknownRetry(old, data, refusesReusedImportIdentifier = true))
+        assertEquals(UnknownRetry.WaitsForDecision, SentRecords.unknownRetry(old, data, refusesReusedImportIdentifier = false))
+        // Review of C3's third round, item 7: dated also before the Start Date, it stays Outcome Unknown and waits for nothing but its retry.
+        slice.connectionStore.bankAccountList.replaceAll { if (it.id == checking) it.copy(startDate = LocalDate.of(2026, 10, 1)) else it }
+        slice.clock.advance(Duration.ofMinutes(1))
+        compare()
+        assertEquals(TransactionStatus.OutcomeUnknown, status(old))
         assertEquals(UnknownRetry.Retried, SentRecords.unknownRetry(old, slice.copyStore.comparisonDataOf(setOf(budget("Household").id)), refusesReusedImportIdentifier = true))
+        assertTrue(slice.review.sheet(old)!!.choices.isEmpty())
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "A6: Outcome of an Earlier Send Found", businessRules = ["BR-017"])
+    @DisplayName("BR-017 (S-B-90 as amended after the review of C3's third round, item 3): a send is never settled on the Budget App Transaction its Bank Transaction's Import Anyway keeps; it stays unsettled")
+    fun aSendIsNotSettledOnTheTransactionItsImportAnywayKeeps() = runTest {
+        ready()
+        val checking = checking()
+        val bought = stored(checking, "TX-1", oct12, amount(-20))
+        household(read("ynab-9", oct12, amount(-20), account = "ba-reserve", importIdentifier = identifier("TX-1")))
+        compare()
+        assertEquals(ReviewOutcome.Stored(ReviewChoice.ImportAnyway, TransactionStatus.New), slice.review.decide(bought, ReviewChoice.ImportAnyway))
+        val lost = sent(bought, "Checking", SentRecordOutcome.Unknown, sentAt = slice.clock.instant())
+        slice.clock.advance(Duration.ofMinutes(1))
+
+        compare()
+
+        assertEquals(lost, record(lost.id))
+        assertEquals(TransactionStatus.OutcomeUnknown, status(bought))
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "A6: Outcome of an Earlier Send Found", businessRules = ["BR-017"])
+    @DisplayName("BR-017 (S-B-90 as amended after the review of C3's third round, item 3): a send is never settled onto a Budget Account and Import Identifier another Sent Record holds; it stays unsettled and O-5 does not fail")
+    fun aSendIsNotSettledOntoAnotherSentRecordsIdentifier() = runTest {
+        ready()
+        val checking = checking()
+        val reserve = reserve()
+        val mine = stored(checking, "TX-1", oct12, amount(-20))
+        val theirs = stored(reserve, "TX-1", oct12, amount(-20))
+        assertEquals(transaction(mine).importIdentifier, transaction(theirs).importIdentifier)
+        sent(theirs, "Reserve Savings", SentRecordOutcome.Written, budgetAppReference = "ynab-r")
+        val lost = sent(mine, "Checking", SentRecordOutcome.Unknown)
+        household(read("ynab-r", oct12, amount(-20), account = "ba-reserve", importIdentifier = identifier("TX-1")))
+
+        compare()
+
+        assertEquals(lost, record(lost.id))
+        assertEquals(TransactionStatus.OutcomeUnknown, status(mine))
+        compare()
+        assertEquals(lost, record(lost.id))
     }
 
     // ---- The one engine: the same status from the same stored data (ADR-007 §3a) --------------------------------------

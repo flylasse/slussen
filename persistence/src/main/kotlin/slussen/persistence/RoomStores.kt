@@ -28,6 +28,7 @@ import slussen.core.port.IdentificationStored
 import slussen.core.port.KeptOutcome
 import slussen.core.port.MappingStored
 import slussen.core.port.NewIdentification
+import slussen.core.port.ReviewChoice
 import slussen.core.port.SentRecordOutcome
 import slussen.core.port.SentThrough
 import slussen.core.port.MappingStore
@@ -368,6 +369,9 @@ class RoomMappingStore(private val dao: ConnectionDao) : MappingStore {
         }
 
     override suspend fun sentThrough(bankAccountId: Long): SentThrough = dao.sentThrough(bankAccountId)
+
+    override suspend fun importAnywayNotSent(bankAccountId: Long): List<String> =
+        dao.importAnywayNotSent(bankAccountId, ReviewChoice.ImportAnyway.text, SentRecordOutcome.Rejected.text, SentRecordOutcome.OperatorSetAside.text)
 
     override suspend fun sentForIdentification(bankAccountId: Long): SentThrough = dao.sentForIdentification(bankAccountId)
 

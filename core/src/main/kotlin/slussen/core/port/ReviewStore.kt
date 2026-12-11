@@ -28,9 +28,11 @@ object SentRecordChanges {
     private val unknown = setOf(SentRecordOutcome.NotYetKnown, SentRecordOutcome.Unknown)
     private val answers = setOf(SentRecordOutcome.OperatorConfirmed, SentRecordOutcome.OperatorSetAside)
 
-    // UC-004 BR-001: The Operator answers "It is in the Budget App" or "It is not" only for a send whose outcome is not known, and a withdrawal turns only his own answer back to Unknown.
+    // UC-004 BR-001: The Operator answers "It is in the Budget App" or "It is not" only for a send whose outcome is not known, "It is in the Budget App" also for one he set aside whose Re-upload a reason that says never New voided (A13), and a withdrawal turns only his own answer back to Unknown.
     fun allowed(change: SentRecordChange): Boolean =
-        (change.record.outcome in unknown && change.outcome in answers) || (change.record.outcome in answers && change.outcome == SentRecordOutcome.Unknown)
+        (change.record.outcome in unknown && change.outcome in answers) ||
+            (change.record.outcome == SentRecordOutcome.OperatorSetAside && change.outcome == SentRecordOutcome.OperatorConfirmed) ||
+            (change.record.outcome in answers && change.outcome == SentRecordOutcome.Unknown)
 }
 
 /**

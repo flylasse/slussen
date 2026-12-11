@@ -136,6 +136,8 @@ class ReviewDecisions(
             // UC-004 BR-001: the Operator's answer for its send, and whether it can be withdrawn now (A13 step 3).
             operatorAnswer = standing.answered?.outcome,
             canWithdraw = standing.canWithdraw,
+            itIsInOffered = standing.itIsInOffered,
+            itIsNotOffered = standing.itIsNotOffered,
             sentLookalike = standing.own.takeIf { it == TransactionStatus.NeedsReview }?.let {
                 ReviewRules.sentLookalikeOf(transaction.id, data, windows)?.let { one -> SentLookalike(one.id, one.bookedDate, one.amount, one.payee, one.memo) }
             },

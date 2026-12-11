@@ -467,6 +467,8 @@ class AccountMappings(
         // UC-009 BR-012: Like every change of Manage Account Mappings, it is not possible while an Upload Plan awaits confirmation or an Upload is written.
         val result = coordinator.run(OperationKind.AccountMappingChange, StartedBy.Operator) {
             var recorded = ""
+            var clearedOnIdentify = emptyList<String>()
+            var identifiedName = ""
             val outcome = unlessStorageFails<IdentifyOutcome>(IdentifyOutcome.NotStored) {
                 val snapshot = reads.snapshot()
                 val bankAccount = snapshot.bankAccounts.firstOrNull { it.id == bankAccountId } ?: return@run IdentifyOutcome.NotFound
@@ -478,6 +480,8 @@ class AccountMappings(
                 val identification = NewIdentification(offer.providerReference, offer.bankAccountFingerprint, offer.bankId, clock.instant())
                 // The numbers as the storage checks them: no Upload runs while the coordinator holds this operation (ADR-007 §2).
                 val through = store.sentForIdentification(bankAccountId)
+                // UC-009 BR-015: identifying it again clears the Import Anyway of its Bank Transactions not sent.
+                val clearing = store.importAnywayNotSent(bankAccountId)
                 // UC-009 BR-007: Once a transaction sent through its Account Mapping was written, already present, not yet known or unknown, the Bank Account is identified again only after the Operator confirms their number; until then the current identification stays in use.
                 when (val stored = store.identify(bankAccountId, identification, confirmed)) {
                     is IdentificationStored.ToConfirm -> IdentifyOutcome.ToConfirm(stored.sentThrough)
@@ -488,12 +492,17 @@ class AccountMappings(
                     IdentificationStored.Stored -> {
                         recorded = "Bank Account ${bankAccount.name} identified as the Offered Bank Account ${offer.name ?: "without a name"} of " +
                             "${reads.sourceNameOf(bankAccount)}, confirmed by the Operator" + identifiedStatement(through)
+                        clearedOnIdentify = clearing
+                        identifiedName = bankAccount.name
                         IdentifyOutcome.Identified
                     }
                 }
             }
             // Step 7: the confirmation is recorded in the Decision Journal; it never names the Data Provider's reference (NFR-012).
-            if (outcome == IdentifyOutcome.Identified) journal.record(JournalEventKind.AccountMappingChange, recorded)
+            if (outcome == IdentifyOutcome.Identified) {
+                journal.record(JournalEventKind.AccountMappingChange, recorded)
+                journalCleared(clearedOnIdentify, identifiedName)
+            }
             outcome
         }
         return when (result) {
@@ -636,13 +645,19 @@ class AccountMappings(
         // UC-009 BR-012: Like every change of Manage Account Mappings, it is not possible while an Upload Plan awaits confirmation or an Upload is written.
         val result = comparison.statusesAgainAfter(OperationKind.AccountMappingChange) {
             // NFR-023: O-13 is the last step that can fail here, so "not stored" is only ever said of a change that was not stored.
+            var clearing = emptyList<String>()
+            var bankAccountName = ""
             val (outcome, recorded) = unlessStorageFails<Pair<MoveOutcome, String?>>(MoveOutcome.NotStored to null) {
                 val snapshot = reads.snapshot()
                 val bankAccount = snapshot.bankAccounts.firstOrNull { it.id == bankAccountId } ?: return@unlessStorageFails MoveOutcome.NotFound to null
+                bankAccountName = bankAccount.name
+                // UC-009 BR-015: a move or removal of an Account Mapping clears the Import Anyway of its Bank Transactions not sent; read under the same operation, so that no Upload or decision runs between.
+                if (bankAccount.mapping != null) clearing = store.importAnywayNotSent(bankAccountId)
                 change(bankAccount, snapshot)
             }
             // A8 step 5, A11 step 4: the change is recorded, with its number, before the statuses are given again.
             if (outcome is MoveOutcome.Stored && recorded != null) journal.record(JournalEventKind.AccountMappingChange, recorded)
+            if (outcome is MoveOutcome.Stored) journalCleared(clearing, bankAccountName)
             outcome
         }
         return when (result) {
@@ -656,6 +671,19 @@ class AccountMappings(
     }
 
     private val moveStored = MoveOutcome.Stored(statusesGiven = true)
+
+    // UC-004 BR-005: Every Review Decision, change and clearing is recorded in the Decision Journal, also an Import Anyway that a change of the Account Mapping clears (UC-009 BR-015).
+    /** One entry for each Import Anyway cleared, naming the Bank Account and the Import Identifier, never a payee or memo (UC-011 BR-003). */
+    private suspend fun journalCleared(importIdentifiers: List<String>, bankAccountName: String) {
+        importIdentifiers.forEach { identifier ->
+            journal.record(
+                JournalEventKind.OperatorDecision,
+                "Review Decision Import Anyway cleared: it was decided under the Account Mapping or identification of the Bank Account as it was before this change",
+                identifier,
+                bankAccountName,
+            )
+        }
+    }
 
     private fun counted(n: Int): String = if (n == 1) "1 transaction" else "$n transactions"
 

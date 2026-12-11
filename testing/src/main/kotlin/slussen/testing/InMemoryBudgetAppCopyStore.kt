@@ -16,6 +16,7 @@ import slussen.core.port.StoredBankTransaction
 import slussen.core.port.StoredBudgetAppTransaction
 import slussen.core.port.StoredReviewDecision
 import slussen.core.port.SentRecordChanges
+import slussen.core.port.ReviewChoice
 import slussen.core.port.SentRecordOutcome
 import slussen.core.port.StoredSentRecord
 import slussen.core.port.StoredTransferCounterpart
@@ -210,6 +211,15 @@ class InMemoryBudgetAppCopyStore(
             sentRecords[index] = settled.record.copy(
                 outcome = settled.outcome, budgetAppReference = settled.budgetAppReference, budgetAccountId = settled.budgetAccountId ?: settled.record.budgetAccountId,
             )
+            // As the unique index of `sent_record` refuses it: two Sent Records never hold one Budget Account and Import Identifier.
+            val settledNow = sentRecords[index]
+            check(sentRecords.none { it.id != settledNow.id && it.budgetAccountId == settledNow.budgetAccountId && it.importIdentifier != null && it.importIdentifier == settledNow.importIdentifier }) {
+                "A Budget Account and Import Identifier belong to one Sent Record."
+            }
+            // UC-003 BR-001: What a read shows wins over "It is not": the Re-upload of that answer no longer applies (UC-004 A13).
+            if (settled.record.outcome == SentRecordOutcome.OperatorSetAside) {
+                reviewDecisions.removeAll { it.storedBankTransaction == settled.record.storedBankTransaction && it.choice == ReviewChoice.ReUpload }
+            }
         }
         conclusions.counterparts.forEach { counterpart ->
             check(counterpart.state != TransferCounterpartState.Cleared || counterpart.clearedAt != null) { "cleared_at is filled exactly when the state is Cleared." }

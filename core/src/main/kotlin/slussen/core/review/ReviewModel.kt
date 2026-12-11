@@ -133,6 +133,10 @@ data class ReviewSheet(
     val operatorAnswer: SentRecordOutcome? = null,
     /** A13 step 3, BR-001: that answer can be withdrawn now ([ReviewDecisions.withdrawUnknownOutcome]). */
     val canWithdraw: Boolean = false,
+    /** A13, BR-001: "It is in the Budget App" is offered ([ReviewDecisions.decideUnknownOutcome] with true). */
+    val itIsInOffered: Boolean = false,
+    /** A13, BR-001: "It is not" is offered; never while a reason that says never New applies. */
+    val itIsNotOffered: Boolean = false,
 )
 
 /** A4 step 1 (W4-12, S-B-73): a Bank Transaction already sent that the one reviewed differs from only in payee or memo, or only in its date. */

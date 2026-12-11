@@ -58,6 +58,10 @@ data class Standing(
     val answered: StoredSentRecord? = null,
     /** UC-004 A13 step 3: that answer can be withdrawn now. */
     val canWithdraw: Boolean = false,
+    /** UC-004 A13, BR-001: "It is in the Budget App" is offered, for its unknown send or for the send it set aside. */
+    val itIsInOffered: Boolean = false,
+    /** UC-004 A13, BR-001: "It is not" is offered: never while a reason that says never New applies. */
+    val itIsNotOffered: Boolean = false,
 ) {
     /** UC-003 BR-009: its Already Present decision does not hold any more, and no rule before the decision gives its status. */
     val noLongerHolds: Boolean get() = decision != null && withDecision == TransactionStatus.DecisionNoLongerHolds
@@ -139,9 +143,9 @@ object ReviewRules {
         // UC-004 BR-001: While a reason that says never New applies, Import Anyway is offered only when exactly one reason applies and rests on exactly one Budget App Transaction; otherwise Already Present, choosing one the reasons rest on, and Defer.
         val single = neverNew.reasons.singleOrNull()?.takeIf { it.restsOn.size == 1 }
             ?: return listOfNotNull(ReviewChoice.Defer, ReviewChoice.AlreadyPresent.takeIf { neverNew.reasons.any { it.restsOn.isNotEmpty() } })
-        // UC-004 BR-001: and Re-upload is not offered; a side not settled of a Transfer offers Already Present too.
-        val sideNotSettled = single.kind == slussen.core.comparison.NeverNewKind.SideNotSettled
-        return regularChoicesOf(own, noLongerHolds, resembles, budgetAppRefusesReusedImportIdentifier, sideNotSettled, retry).filterNot { it == ReviewChoice.ReUpload }
+        // UC-004 BR-001: and Re-upload is not offered; a side not settled of a Transfer offers Already Present too, and so does one whose Import Identifier is held only in another Budget Account (UC-003 BR-003), which may really be there.
+        val namesOne = single.kind == slussen.core.comparison.NeverNewKind.SideNotSettled || single.kind == slussen.core.comparison.NeverNewKind.HeldElsewhere
+        return regularChoicesOf(own, noLongerHolds, resembles, budgetAppRefusesReusedImportIdentifier, namesOne, retry).filterNot { it == ReviewChoice.ReUpload }
     }
 
     /** [choicesOf] where no reason that says never New applies. */
@@ -213,7 +217,8 @@ object ReviewRules {
         val undecidedNeverNew = ComparisonRules.neverNewOf(undecided, windows)[storedBankTransaction]?.takeIf { ordinary !in EARLIER }
         val noLongerHolds = decision != null && withDecision == TransactionStatus.DecisionNoLongerHolds
         // UC-004 BR-006: a decision that no longer holds because such a reason applies (a Re-upload not yet sent, UC-003 A4) is decided against that reason too.
-        val neverNew = undecidedNeverNew ?: ComparisonRules.neverNewOf(data, windows)[storedBankTransaction]?.takeIf { noLongerHolds }
+        val decidedNeverNew by lazy { ComparisonRules.neverNewOf(data, windows)[storedBankTransaction] }
+        val neverNew = undecidedNeverNew ?: decidedNeverNew?.takeIf { noLongerHolds }
         val own = when {
             // UC-005 BR-010: Arrived As Transfer Counterpart and Transfer Counterpart Changed come from its Transfer, and decide its choices and its lock.
             withoutDecision == TransactionStatus.ArrivedAsTransferCounterpart || withoutDecision == TransactionStatus.TransferCounterpartChanged -> withoutDecision
@@ -245,6 +250,10 @@ object ReviewRules {
                 neverNew = neverNew,
                 answered = answered,
                 canWithdraw = answered != null && canWithdraw(answered, transaction, decision, data),
+                // UC-004 BR-001: "It is in the Budget App" for an unknown send that cannot be retried, and for a send set aside whose Re-upload a reason that says never New voided (A13), so that it is never left without a choice.
+                itIsInOffered = !locked && (retry == UnknownRetry.CannotBeRetried || (setAsideReUpload && noLongerHolds)),
+                // UC-004 BR-001: "It is not" is not offered while a reason that says never New applies: the transaction may be in the Budget App (A13).
+                itIsNotOffered = !locked && retry == UnknownRetry.CannotBeRetried && decidedNeverNew == null,
             ),
         )
     }
@@ -262,12 +271,23 @@ object ReviewRules {
         val reUploadSent = data.sentRecords.any { it.storedBankTransaction == transaction.id && it != answered && it.occurrence > answered.occurrence }
         if (reUploadSent) return false
         val since = decision?.takeIf { it.choice == ReviewChoice.ReUpload }?.decidedAt ?: return true
+        val transfer = data.transfers.firstOrNull { it.id == transaction.transferId }
         val otherLegs = data.bankTransactions.filter { it.id != transaction.id && it.transferId != null && it.transferId == transaction.transferId }.map { it.id }.toSet()
-        if (otherLegs.isEmpty()) return true
-        val transferDecided = data.transfers.firstOrNull { it.id == transaction.transferId }?.decidedAt?.isAfter(since) == true
-        val otherDecided = data.reviewDecisions.any { it.storedBankTransaction in otherLegs && it.decidedAt.isAfter(since) }
+        // UC-004 BR-001: nor a Bank Transaction that could be the other side of its linked send and is no Transfer Leg of its Transfer (A13 step 3, UC-005 BR-010).
+        val lateSides = transfer?.takeIf { answered.sentAsTransfer }?.let { linked ->
+            val across = if (transaction.amount.thousandths < 0) linked.inflowBudgetAccountId else linked.outflowBudgetAccountId
+            val mappedThere = data.bankAccounts.filter { it.mapping?.budgetAccountId == across }.map { it.id }.toSet()
+            data.bankTransactions
+                .filter { it.bankAccountId in mappedThere && it.transferId != linked.id && it.amount.thousandths == -transaction.amount.thousandths }
+                .map { it.id }
+                .toSet()
+        }.orEmpty()
+        val otherSides = otherLegs + lateSides
+        if (otherSides.isEmpty()) return true
+        val transferDecided = transfer?.decidedAt?.isAfter(since) == true
+        val otherDecided = data.reviewDecisions.any { it.storedBankTransaction in otherSides && it.decidedAt.isAfter(since) }
         val otherSent = data.sentRecords.any {
-            it.storedBankTransaction in otherLegs && it.outcome != SentRecordOutcome.Rejected && (it.sentAt == null || it.sentAt.isAfter(since))
+            it.storedBankTransaction in otherSides && it.outcome != SentRecordOutcome.Rejected && (it.sentAt == null || it.sentAt.isAfter(since))
         }
         return !transferDecided && !otherDecided && !otherSent
     }
@@ -352,8 +372,10 @@ object ReviewRules {
             Ruled.NoSuchTransaction -> return null to RuledOutcome(ReviewOutcome.NotFound)
         }
         if (standing.locked) return null to RuledOutcome(ReviewOutcome.Locked)
-        // UC-004 BR-001: The two answers are offered only for an Outcome Unknown that cannot be retried.
-        val send = standing.unknownSend?.takeIf { standing.cannotBeRetried } ?: return null to RuledOutcome(ReviewOutcome.NotOffered(standing.choices))
+        // UC-004 BR-001: The two answers are offered only for an Outcome Unknown that cannot be retried, "It is not" only while no reason that says never New applies, and "It is in the Budget App" also for a set-aside send whose Re-upload such a reason voided (A13).
+        val offered = if (inTheBudgetApp) standing.itIsInOffered else standing.itIsNotOffered
+        val send = (if (standing.cannotBeRetried) standing.unknownSend else standing.answered)?.takeIf { offered }
+            ?: return null to RuledOutcome(ReviewOutcome.NotOffered(standing.choices))
         if (!inTheBudgetApp) {
             // UC-004 BR-001: "It is not" records the send Operator Set Aside and stores the Re-upload decision (A13).
             val reUpload = StoredReviewDecision(storedBankTransaction, ReviewChoice.ReUpload, null, decidedAt = now)
