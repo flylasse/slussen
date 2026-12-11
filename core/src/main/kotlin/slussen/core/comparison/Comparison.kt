@@ -184,7 +184,7 @@ class Comparison(
         // UC-003 BR-017: A Budget the Budget App no longer lists is not read until it lists it again; its statuses are kept (A1).
         val (budgets, notListed) = named.partition { it.budgetAppReference in listedReferences }
         val outcomes: MutableList<BudgetReadOutcome> = notListed.map { notRead(it, null) }.toMutableList()
-        // UC-008 A9 step 1: each Budget is shown as it is read (`first-upload-matching.html#comparing`).
+        // A9 of UC-008: each Budget is shown as it is read (`first-upload-matching.html#comparing`).
         reading.value = budgets.map { BudgetProgress(it.name, BudgetProgress.State.Waiting) }
         fun progressed(index: Int, state: BudgetProgress.State) {
             reading.value = reading.value.mapIndexed { i, budget -> if (i == index) budget.copy(state = state) else budget }

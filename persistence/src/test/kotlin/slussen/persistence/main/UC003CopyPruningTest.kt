@@ -23,15 +23,15 @@ class UC003CopyPruningTest {
     private val from: LocalDate = LocalDate.of(2026, 7, 1)
 
     /** `budget_app_transaction` of one Budget as a list. */
-    private class ListedCopy(val rows: MutableList<BudgetAppTransactionEntity>) : CopyPruningDao() {
-        override suspend fun copyOf(budgetId: Long): List<BudgetAppTransactionEntity> = rows.toList()
+    private class ListedCopy(val held: MutableList<BudgetAppTransactionEntity>) : CopyPruningDao() {
+        override suspend fun copyOf(budgetId: Long): List<BudgetAppTransactionEntity> = held.toList()
 
         override suspend fun setState(ids: List<Long>, state: String) {
-            rows.replaceAll { if (it.id in ids) it.copy(state = state) else it }
+            held.replaceAll { if (it.id in ids) it.copy(state = state) else it }
         }
     }
 
-    private fun row(id: Long, reference: String, date: LocalDate, state: BudgetAppTransactionState = BudgetAppTransactionState.Present) = BudgetAppTransactionEntity(
+    private fun stored(id: Long, reference: String, date: LocalDate, state: BudgetAppTransactionState = BudgetAppTransactionState.Present) = BudgetAppTransactionEntity(
         id = id, budgetAccountId = 7, budgetAppReference = reference, transactionDate = date, amount = -20_000, payee = "PLANTED-PAYEE",
         memo = null, importIdentifier = null, enteredBy = EnteredBy.TypedEntry.text, transferLinkReference = null, mergedIntoReference = null,
         cleared = false, approved = false, state = state.text,
@@ -46,11 +46,11 @@ class UC003CopyPruningTest {
     fun aCompleteFirstReadPrunesWithinTheReadPeriodOnly() = runTest {
         val copy = ListedCopy(
             mutableListOf(
-                row(1, "ynab-gone", from.plusDays(10)),
-                row(2, "ynab-kept", from.plusDays(10)),
-                row(3, "ynab-older", from.minusDays(1)),
-                row(4, "ynab-merged", from.plusDays(3), BudgetAppTransactionState.Merged),
-                row(5, "ynab-first-day", from),
+                stored(1, "ynab-gone", from.plusDays(10)),
+                stored(2, "ynab-kept", from.plusDays(10)),
+                stored(3, "ynab-older", from.minusDays(1)),
+                stored(4, "ynab-merged", from.plusDays(3), BudgetAppTransactionState.Merged),
+                stored(5, "ynab-first-day", from),
             ),
         )
 
@@ -59,7 +59,7 @@ class UC003CopyPruningTest {
         assertEquals(2, pruned)
         assertEquals(
             listOf("Deleted", "Present", "Present", "Merged", "Deleted"),
-            copy.rows.map { it.state },
+            copy.held.map { it.state },
         )
     }
 }
