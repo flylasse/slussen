@@ -1185,8 +1185,11 @@ class InMemoryImportStatusStore(
     /** Makes every read of the import status fail, as a storage that cannot be read would (NFR-023). */
     var failsToRead: Boolean = false
 
+    /** What a failed read of the recent Fetches throws: a storage that cannot be read, or what a test plants (ADR-002 §8 step 4). */
+    var readFailure: () -> Throwable = { IllegalStateException("The invented storage of this test cannot be read.") }
+
     override suspend fun recentFetches(): List<StoredFetch> {
-        if (failsToRead) throw IllegalStateException("The invented storage of this test cannot be read.")
+        if (failsToRead) throw readFailure()
         return fetches.sortedByDescending { it.startedAt }
     }
 

@@ -527,4 +527,124 @@ class UC006UploadWritingPersistenceIT {
         assertEquals(CoordinatorMode.PlanOpen, storage.coordinator.mode())
         storage.close()
     }
+
+    // ---- ADR-005 §7, E-05: each commit of the Upload protocol with a failure planted before it, and the process ended between them ----
+    // A process that ends leaves what its committed transactions wrote (`synchronous = FULL`, the rollback journal
+    // truncated at each commit; ADR-002 §4): here the storage is closed between two operations and opened again as the
+    // next start opens it. The checklist of the build-out plan (§7) adds a real `am force-stop` on the phone.
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "Main Success Scenario", businessRules = ["BR-002", "BR-005"])
+    @DisplayName("E-05 (O-6): a plan whose preparation fails before its commit stores nothing: no plan, no item, the mode Normal and state_version unchanged")
+    fun o6FailingBeforeTheCommitStoresNothing() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        val at = household(storage)
+        val before = storage.everything()
+
+        storage.failingBeforeTheCommit { prepared(storage, at) }
+
+        assertEquals(before, storage.everything())
+        assertEquals(CoordinatorMode.Normal, storage.coordinator.mode())
+        assertNull(storage.uploads.openPlan())
+        storage.close()
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A3: Decision Changed While the Plan Awaits Confirmation", businessRules = ["BR-005"])
+    @DisplayName("E-05 (O-6, A3): a replacing plan that fails before its commit leaves the replaced plan awaiting confirmation in Plan Open, and stores no second plan")
+    fun aReplacingO6FailingBeforeTheCommitKeepsTheOldPlan() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        val at = household(storage)
+        val planId = prepared(storage, at)
+        val before = storage.everything()
+
+        storage.failingBeforeTheCommit { storage.uploads.preparePlan(at.budget, planId) { null } }
+
+        assertEquals(before, storage.everything())
+        assertEquals(planId, storage.uploads.openPlan()?.id)
+        assertEquals(UploadPlanState.AwaitingConfirmation, storage.uploads.plan(planId)?.state)
+        storage.close()
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A2: Operator Cancels or Leaves the Upload Plan", businessRules = ["BR-019"])
+    @DisplayName("E-05 (A2, A4): a cancel or an expiry of the plan that fails before its commit leaves it awaiting confirmation in Plan Open")
+    fun aPlanEndFailingBeforeTheCommitKeepsThePlan() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        val at = household(storage)
+        val planId = prepared(storage, at)
+        val before = storage.everything()
+
+        storage.failingBeforeTheCommit { storage.uploads.endPlan(planId, UploadPlanState.Cancelled) }
+        storage.failingBeforeTheCommit { storage.uploads.endPlan(planId, UploadPlanState.Expired) }
+
+        assertEquals(before, storage.everything())
+        assertEquals(CoordinatorMode.PlanOpen, storage.coordinator.mode())
+        storage.close()
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-019"])
+    @DisplayName("E-05 (ADR-007 §8): the restart's own transaction failing before its commit changes nothing; the next start makes the send Unknown and the mode Normal")
+    fun theRestartFailingBeforeItsCommitIsDoneAtTheNextStart() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        val at = household(storage)
+        val planId = prepared(storage, at)
+        storage.uploads.confirmPlan(planId, now, true)
+        val before = storage.everything()
+
+        storage.failingBeforeTheCommit { storage.uploads.restart() }
+        assertEquals(before, storage.everything())
+        storage.close()
+
+        val restarted = SlussenStorage.open(DeviceFiles.context, clock)
+        assertEquals(planId, restarted.uploads.restart().interruptedPlan)
+        assertEquals(SentRecordOutcome.Unknown.text, restarted.main.uploads().sentRecordsOfPlan(planId).single().outcome)
+        assertEquals(CoordinatorMode.Normal, restarted.coordinator.mode())
+        restarted.close()
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-006", "BR-019"])
+    @DisplayName("E-05: the process ended after an outcome was stored (O-8) and before the Upload ended (O-9): the next start keeps Written with its reference, makes nothing Unknown and the mode Normal")
+    fun endedAfterO8KeepsTheOutcome() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        val at = household(storage)
+        val planId = prepared(storage, at)
+        storage.uploads.confirmPlan(planId, now, true)
+        storage.uploads.recordOutcomes(planId, at.checking, listOf(OutcomeToStore.Written(1, "ref-1")))
+        storage.close()
+
+        val restarted = SlussenStorage.open(DeviceFiles.context, clock)
+        val restart = restarted.uploads.restart()
+
+        assertEquals(planId, restart.interruptedPlan)
+        assertEquals(0, restart.unknownSends)
+        val record = restarted.main.uploads().sentRecordsOfPlan(planId).single()
+        assertEquals(SentRecordOutcome.Written.text, record.outcome)
+        assertEquals("ref-1", record.budgetAppReference)
+        assertEquals(CoordinatorMode.Normal, restarted.coordinator.mode())
+        restarted.close()
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A11: Marking a Transfer Counterpart Cleared Fails", businessRules = ["BR-010"])
+    @DisplayName("E-05: the process ended after the clearing was stored (O-14) and before the Upload ended (O-9): the next start keeps the counterpart Cleared and the leg Written")
+    fun endedAfterO14KeepsTheClearing() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        val at = household(storage)
+        val planId = prepared(storage, at, UploadWriteKind.LinkedTransfer)
+        storage.uploads.confirmPlan(planId, now, true)
+        storage.uploads.recordOutcomes(planId, at.checking, listOf(OutcomeToStore.Written(1, "ref-1")))
+        storage.uploads.recordClearing(ClearingToStore.NewCounterpart(planId, 1, at.reserve, "cp-1", cleared = true, at = now))
+        storage.close()
+
+        val restarted = SlussenStorage.open(DeviceFiles.context, clock)
+        restarted.uploads.restart()
+
+        assertEquals(TransferCounterpartState.Cleared.text, restarted.main.uploads().transferCounterparts().single().state)
+        assertEquals(SentRecordOutcome.Written.text, restarted.main.uploads().sentRecordsOfPlan(planId).single().outcome)
+        assertEquals(CoordinatorMode.Normal, restarted.coordinator.mode())
+        restarted.close()
+    }
 }

@@ -437,6 +437,10 @@ object Texts {
     fun budgetAccountNotListed(bankAccountName: String, budgetAppName: String) =
         "Blocked: $bankAccountName, Budget Account no longer in $budgetAppName · nothing of it is uploaded until you move its Account Mapping"
 
+    /** UC-008 step 1, BR-006 (G-45): the same Blocked Reason on the Overview, whose lines name only what is blocked. */
+    fun budgetAccountNotListedOnOverview(bankAccountName: String, budgetAppName: String) =
+        "Blocked: $bankAccountName, Budget Account no longer in $budgetAppName"
+
     fun remedy(remedy: Remedy): String? = when (remedy) {
         Remedy.GrantBankConsent -> "Grant Bank Consent"
         Remedy.IdentifyBankAccount -> "Confirm the Bank Account"

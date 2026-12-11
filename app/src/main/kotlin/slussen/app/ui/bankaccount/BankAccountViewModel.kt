@@ -283,7 +283,7 @@ class BankAccountViewModel(private val services: UiServices, private val bankAcc
     fun withdrawUnknownOutcome() {
         val key = openLine ?: return
         if (reviewPending != null || key.unreadable) return
-        decide(key, ReviewDecisionTexts.WITHDRAW) { services.review.withdrawUnknownOutcome(key.id) }
+        decide(key, ReviewDecisionTexts.WITHDRAW, ReviewDecisionTexts::withdrawn) { services.review.withdrawUnknownOutcome(key.id) }
     }
 
     /** A6, BR-007: the Operator clears the decision. */
@@ -301,7 +301,12 @@ class BankAccountViewModel(private val services: UiServices, private val bankAcc
      * One decision: the control shows at once that it stores, or what it waits for (NFR-023, ADR-007 §1), takes no second
      * tap, then answers in the same place; whatever the call throws is answered there as not stored.
      */
-    private fun decide(key: TransactionKey, what: String, call: suspend () -> ReviewOutcome) {
+    private fun decide(
+        key: TransactionKey,
+        what: String,
+        answerOf: (ReviewOutcome, String) -> String = ReviewDecisionTexts::answer,
+        call: suspend () -> ReviewOutcome,
+    ) {
         reviewPending = ReviewDecisionTexts.pending(what, services.running.value)
         reviewAnswer = null
         publish()
@@ -314,7 +319,7 @@ class BankAccountViewModel(private val services: UiServices, private val bankAcc
                 ReviewOutcome.NotStored
             }
             chooser = (outcome as? ReviewOutcome.ChooseTransaction)?.resembling
-            reviewAnswer = ReviewDecisionTexts.answer(outcome, view?.budgetAppName.orEmpty())
+            reviewAnswer = answerOf(outcome, view?.budgetAppName.orEmpty())
             reviewPending = null
             readReview(key)
             publish()

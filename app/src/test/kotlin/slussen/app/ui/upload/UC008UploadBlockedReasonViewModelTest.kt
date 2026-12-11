@@ -72,4 +72,17 @@ class UC008UploadBlockedReasonViewModelTest : UploadScreensFixture() {
             assertTrue(line.action!!.accountMappings)
         }
     }
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "Main Success Scenario", businessRules = ["BR-006"])
+    @DisplayName("UC-008 step 1, BR-006 (G-45): the Overview counts a Bank Account whose Budget Account the Budget App no longer lists as blocked, in its Budget's line only")
+    fun theOverviewShowsTheBudgetAccountNoLongerListed() {
+        grocer()
+        fixture.notListed += budgetAccountId("Checking")
+
+        val budgets = slussen.app.ui.overview.OverviewViewModel(fixture.services).also { it.load() }.state.value!!.budgets
+
+        assertTrue("Blocked: Kestrel Checking, Budget Account no longer in $app" in budgets.single { it.name == "Household" }.blocked, budgets.toString())
+        budgets.filter { it.name != "Household" }.forEach { assertTrue(it.blocked.none { line -> "no longer in" in line }, it.toString()) }
+    }
 }

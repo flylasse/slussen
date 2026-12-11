@@ -48,6 +48,7 @@ import slussen.persistence.start.SqliteDatabaseCheck
 import slussen.persistence.start.SqliteDatabaseCheck.ValueColumn
 import slussen.persistence.start.StartFiles
 import slussen.persistence.start.StartOutcome
+import slussen.persistence.start.StartBoundary
 import slussen.persistence.start.StartSequence
 import java.io.File
 import java.time.Clock
@@ -162,8 +163,11 @@ class SlussenStorage private constructor(
             ValueColumn("decision_journal_entry", "event_type", JournalEventType.entries.map { it.text }),
         )
 
-        /** Runs the start sequence (ADR-002 §6, §8), opens the databases and opens a First Upload Matching when one is due. */
-        suspend fun open(context: Context, clock: Clock): SlussenStorage {
+        /**
+         * Runs the start sequence (ADR-002 §6, §8), opens the databases and opens a First Upload Matching when one is due.
+         * [boundary] is called at each boundary of the start as it passes it; a test ends the start there (ADR-005 §7, E-12).
+         */
+        suspend fun open(context: Context, clock: Clock, boundary: (StartBoundary) -> Unit = {}): SlussenStorage {
             val mainFile = SlussenDatabases.mainFile(context)
             mainFile.parentFile?.mkdirs()
             val files = StartFiles(mainFile.parentFile!!, context.noBackupFilesDir)
@@ -174,6 +178,7 @@ class SlussenStorage private constructor(
                 SqliteDatabaseCheck(JOURNAL_VALUES),
                 clock,
                 deleteCredentialKey = KeystoreKey::delete,
+                boundary = boundary,
             )
             val outcome = sequence.run()
             val storage = SlussenStorage(
@@ -185,7 +190,10 @@ class SlussenStorage private constructor(
                 FileStartOverStore(files),
             )
             storage.start(outcome, clock)
-            if (outcome.firstUploadMatchingCause != null) sequence.finish()
+            if (outcome.firstUploadMatchingCause != null) {
+                boundary(StartBoundary.FirstUploadMatchingOpened)
+                sequence.finish()
+            }
             return storage
         }
     }

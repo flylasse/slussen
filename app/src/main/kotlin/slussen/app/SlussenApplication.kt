@@ -16,6 +16,8 @@ import slussen.app.ui.consent.ConsentAnswers
 import slussen.app.ui.settings.StartedOverNotice
 import slussen.app.ui.AppState
 import slussen.app.platform.restart.ProcessRestart
+import slussen.app.platform.restart.UnreadableDataRestart
+import slussen.persistence.start.UnreadableWhileRunning
 import slussen.persistence.start.StartNotFinished
 import java.time.Clock
 
@@ -61,11 +63,23 @@ class SlussenApplication : Application() {
     /** How many of the app's activities are started: above 0 while the app is in the foreground (ADR-002 §3 O-17 step 3). */
     private val startedActivities = java.util.concurrent.atomic.AtomicInteger(0)
 
+    /**
+     * ADR-002 §8 step 4: stored data found unreadable while Slussen runs is recorded for the next start, and the process
+     * restarts; the Fetch Schedule's worker hands it here too.
+     */
+    val unreadableData: UnreadableDataRestart by lazy {
+        val restart = ProcessRestart(this)
+        val recorder = UnreadableWhileRunning.of(this)
+        UnreadableDataRestart(recorder::record, { startedActivities.get() > 0 }, restart::reopen, restart::exit)
+    }
+
     override fun onCreate() {
         super.onCreate()
         // ADR-002 §3 O-17 step 3: the process of the activity that opens Slussen again starts nothing of Slussen's own.
         if (ProcessRestart.isRestartProcess(processNameOrNull())) return
         registerActivityLifecycleCallbacks(ForegroundCount(startedActivities))
+        // ADR-002 §8 step 4: what no code caught reaches this handler first, on every thread of the process, the start's too.
+        Thread.setDefaultUncaughtExceptionHandler(unreadableData.handler(Thread.getDefaultUncaughtExceptionHandler()))
         scope.launch {
             val services = try {
                 compositionRoot.start(this@SlussenApplication, clock, scope, appState) { startedActivities.get() > 0 }

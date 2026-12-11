@@ -414,7 +414,83 @@ Filled as the run goes: the Windows gate, `connectedDebugAndroidTest`, evidence 
 
 **Wave 3 (commit 30e393e or later).** `connectedDebugAndroidTest`: `UC010DecisionJournalPersistenceIT`, `UC011ExportTheDecisionJournalPersistenceIT`, the screen ITs of Settings, the description lists and the export. By hand: one export of the Decision Journal through Android's save dialog, with and without codes; the file opens as JSON and ends with its closing part.
 
-**Before the first real Upload.** The strongest model's audit of the Upload specification, the writer, the Comparison with Sent Records, the preparation, the confirmation and writing, and the file import's counting, after the weekly reset (§0), with its findings fixed; then every live case of E-10 run with a throwaway Budget and its result noted; then the first real Upload with one Bank Account and few transactions.
+**Before the first real Upload (phase C7 or later): the one checklist.** Work through A to G in order, on the commit of phase C7 or a later one of `build-out`. Note each result in the table's last column: the date, the commit, and passed or what was seen instead (a failure's test name and first line of the message; never a token, an account number or a real amount). A row that fails stops the list until its cause is fixed and the row passes again. No step uses the release build's signing values except E-09, and no step pastes a token anywhere but the live-test properties outside the repository.
+
+*A. The audit.* The strongest model's audit of the Upload specification, the writer, the Comparison with Sent Records, the preparation, the confirmation and writing, and the file import's counting, after the weekly reset (§0), with its findings fixed. Then every live case of E-10 run with a throwaway Budget and its result noted (F); then the first real Upload with one Bank Account and few transactions (G).
+
+| # | Run | See | Result |
+| --- | --- | --- | --- |
+| A1 | The audit, on the commit to be installed | its findings, each fixed or decided, listed in the review file it writes | |
+
+*B. The gate on Windows*, in a fresh checkout of the same commit:
+
+| # | Run | See | Result |
+| --- | --- | --- | --- |
+| B1 | `gradlew.bat --stop`, then `gradlew.bat check :app:assembleDebug :app:assembleDebugAndroidTest :persistence:assembleDebugAndroidTest --rerun-tasks --continue` | `BUILD SUCCESSFUL`; no test failed, skipped tests only those tagged `live` | |
+| B2 | `python tools\lint_specs.py --strict`, `python tools\check_project_rules.py`, `python tools\check_mockup_links.py` | each ends with 0 findings | |
+
+*C. The instrumented tests on the phone.* Running them replaces the debug app and its data: run them on an emulator with API 26 first, then on the phone only where the debug app's data may be lost. One class at a time: `gradlew :persistence:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=slussen.persistence.<Class>` (for `:app`, `gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=slussen.app.ui.<Class>`), or every class with `gradlew connectedDebugAndroidTest`. See for each: every test passed (the report under `<module>/build/reports/androidTests/connected/`).
+
+| # | Class | What it proves | Result (API 26) | Result (phone) |
+| --- | --- | --- | --- | --- |
+| C1 | `UC008LastGoodCopyPersistenceIT` | E-01 (the copy follows each start), E-02 (a failed copy keeps the previous one, the leftover is removed), E-03 (an unknown `Values:` text is set aside with its journal and the last good copy used; a damaged `journal.db` and `device.db` open no First Upload Matching; data found unreadable while running is handled by the next start; a damaged page keeps the file), E-04 (no last good copy: an empty start) | | |
+| C2 | `UC008StartInterruptedPersistenceIT` | E-12: the start ended at each boundary, for a new installation, a restored backup, a last good copy and Start Over; each next start finishes it, opens a First Upload Matching and is never a normal start | | |
+| C3 | `UC006UploadWritingPersistenceIT` | E-05 for O-6 to O-9, O-14 and the restart: a failure planted before each commit stores nothing; the process ended after O-7, O-8 or O-14 is finished by the next start; and the retry paths of review C5b's finding 2 (the reused Sent Record, the captured outcome, S-B-106, NotSent, `first_sent_at` after a move, the latest confirmed plan) | | |
+| C4 | `UC006UploadPlanPersistenceIT` | the Upload Plan's preparation, replacement, cancel and expiry in Room | | |
+| C5 | `UC003CompareWithTheBudgetAppPersistenceIT`, `UC003ComparisonWithSentRecordsPersistenceIT`, `UC003FirstUploadMatchingReadsPersistenceIT` | E-05 for O-4 and O-5: the Comparison stays pending after a restart and preparation is refused until O-5 is committed | | |
+| C6 | `SlussenDatabaseMigrationIT`, `DeviceDatabaseMigrationIT` | E-06: every installed version of `slussen.db` and `device.db` migrates keeping every row | | |
+| C7 | `UC008CheckImportStatusPersistenceIT`, `UC008FirstUploadMatchingPersistenceIT`, `UC010StartOverPersistenceIT` | E-08: a new installation opens a First Upload Matching; its confirmation; Start Over | | |
+| C8 | `UC014ManageServiceCredentialsPersistenceIT` | E-13 on the device, `device.db` version 2 | | |
+| C9 | every other class of `persistence/src/androidTest` | the stores of the other use cases | | |
+| C10 | `UC006UploadToTheBudgetAppScreenIT`, `UC008FirstUploadMatchingScreenIT`, `UC008CheckImportStatusScreenIT` | the Upload screens and First Upload Matching on a device | | |
+| C11 | every other class of `app/src/androidTest` | the other screens, `DebugPackageIT` | | |
+
+*D. By hand on the phone, with a debug build and a throwaway Budget* (connect it in Slussen with the throwaway Budget's token; the phone's own Budget is not connected yet):
+
+| # | Do | See | Result |
+| --- | --- | --- | --- |
+| D1 | Prepare an Upload Plan; on the outcome screen after the Upload, rotate the phone twice | the same outcome, no second Upload, no lost line | |
+| D2 | Prepare an Upload Plan; tap Confirm Upload Plan twice quickly | one Upload; in the throwaway Budget each transaction once | |
+| D3 | Prepare an Upload Plan of several transactions, confirm it, and while "Writing" shows run `adb shell am force-stop slussen.app.debug`; open Slussen | the sends cut short are Outcome Unknown, the mode is back to normal, nothing is sent again by itself; the throwaway Budget holds each transaction at most once (E-05 with a real end of the process) | |
+| D4 | Unreadable data while running (E-03, ADR-002 §8 step 4). With Slussen open on the Overview: `adb exec-out run-as slussen.app.debug cat databases/slussen.db > s.db`; on the computer `sqlite3 s.db "UPDATE coordinator_state SET mode = 'Mystery'"`; `adb push s.db /data/local/tmp/s.db`; `adb shell run-as slussen.app.debug cp /data/local/tmp/s.db databases/slussen.db`; then open Recent Fetches | Slussen closes and comes back by itself, says that it started from the last good copy, and First Upload Matching is open; with Slussen in the background instead, it comes back at the next opening with the same notice; `adb shell run-as slussen.app.debug ls databases` lists a `slussen.unreadable-…` file. Delete `s.db` and `/data/local/tmp/s.db` afterwards | |
+| D5 | E-07: `adb shell bmgr backupnow slussen.app.debug`; uninstall; install the same debug build (Android restores the backup at installation; if it does not, `adb shell bmgr list sets` names the backup's token for `adb shell bmgr restore <token> slussen.app.debug`); open Slussen | the start is a Restored Backup; the Bank Transactions and their Sent Records are back, seen as Already In Budget App; Service Credentials are missing (E-13); First Upload Matching holds Uploads back until Compare now and Confirm First Upload Matching | |
+| D6 | E-09 (release, on the computer that holds the keystore): build the installed version's `release` on one checkout and the new version's on a second checkout, both with the same keystore; install the old one, note the Budget tab's counts and make a Journal Export; install the new one over it with `adb install -r`; note the counts and export again | the same counts; the second export holds every entry of the first; every Sent Record and every Account Mapping's First Sent At kept | |
+| D7 | E-10 (30): see F, case 30 | | |
+
+*E. The live-test properties.* In `~/.gradle/gradle.properties` (outside the repository) set `slussenLiveTestYnabAccessToken` and `slussenLiveTestYnabBudgetId` of a Budget whose name contains "throwaway", with at least three Budget Accounts in one currency, one of them a credit card, and one closed (case 13); case 17 needs a second Budget whose name also contains "throwaway". Remove the token from that file when F is done.
+
+*F. The live cases of E-10* (ADR-005 §7), each with `gradlew :budgetapp-ynab:test -PincludeLive --tests 'slussen.budgetapp.ynab.YnabBudgetAppLiveTest.<method>'`. See: the test passed, and what it printed copied into the result (it prints no token). A test that asks for a step in YNAB's screens says which; do it and run the test again.
+
+| Case | Method | Note | Result |
+| --- | --- | --- | --- |
+| 1 | `heldImportIdentifierIsRefused` | | |
+| 2 | `deletedImportIdentifierStaysRefused` | if it fails, G-44 (3) is the Operator's to decide before G | |
+| 3 | `importIdentifierIsUniquePerBudgetAccount` | | |
+| 4 | `refusedItemOfAListIsRejectedAlone` | | |
+| 5 | `linkedTransferCreatesItsCounterpart` | note the printed `cleared` and `approved` | |
+| 6 | `linkedTransferOntoATypedOne` | Q-04: matched, or a second pair | |
+| 7 | `matchingDateWindow` | | |
+| 8 | `approvedMatchReadsAsMerged` | needs a step in YNAB's screens | |
+| 9 | `deletionIsReportedByServerKnowledgeOnly` | | |
+| 10 | `markingClearedChangesNothingElse` | | |
+| 11 | `deletingOneSideDeletesTheOther` | | |
+| 12 | `createdTransactionsAwaitApproval` | | |
+| 13 | `closedBudgetAccountRefusesACreate` | | |
+| 14 | `slussen.budgetapp.ynab.YnabOwnBankImportBudgetAppLiveTest` | read-only, against the real Budget with its linked bank: set the Budget id to the real one for this case only, then back | |
+| 15 | `oldCursorStillReportsDeletions` | two runs a day apart, a deletion in YNAB's screens between them | |
+| 16 | `budgetsAndPlansPathsAnswerTheSame` | | |
+| 17 | `budgetAccountOfAnotherBudgetIsNeverCreated` | needs the second throwaway Budget | |
+| 18-29 | none yet | the cases of review W4-R1 and of the audit of Wave 4 have no live test written; they are owed before G (each is staged as 8 and 15 are) | |
+| 30 | by hand on the phone, debug build, throwaway Budget | prepare an Upload Plan; set the phone's clock back one hour; confirm; turn the network off right after the write so the Comparison fails (A12); set the clock right, turn the network on, read the Budget again. See: no Written send shows as Deleted In Budget App | |
+
+*G. The first real Upload*, with the release build and the real Budget, only when A to F passed:
+
+| # | Do | See | Result |
+| --- | --- | --- | --- |
+| G1 | Map one Bank Account only, with few transactions in its window; Compare now and Confirm First Upload Matching | Uploads available | |
+| G2 | Review every Needs Review transaction; open Review Upload Plan | the plan's count and amounts match what is in the bank and missing in the Budget | |
+| G3 | Confirm Upload Plan; wait for the outcome | every send Written; in YNAB each transaction once, unapproved, with Slussen's Import Identifier | |
+| G4 | Read the Budget again (the next Comparison) | the sent transactions are Already In Budget App; a second Review Upload Plan holds none of them | |
 
 **Before any build goes onto the phone.** The version code is higher than the installed build's: from phase E1 on a build carries `device.db` version 2, and an older build meeting that file cannot open it (no data is lost; Android refuses a lower version code but accepts an equal one). Wave 7 raises the version.
 

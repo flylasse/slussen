@@ -1,6 +1,7 @@
 package slussen.app.ui.fetches
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -364,5 +365,22 @@ class UC008RecentFetchesViewModelTest {
 
         assertNull(unread.state.value.failure)
         assertEquals(1, unread.ui().lines.size)
+    }
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "A1: Stored Data Cannot Be Read", requirements = ["NFR-005", "NFR-023"])
+    @DisplayName("A1 (ADR-002 §8 step 4, W4-05): stored data found unreadable is never answered as a read that failed and could be tried again; it reaches the process's handler, which restarts the app")
+    fun unreadableDataReachesTheProcessHandler() {
+        accounts()
+        fetch(ago(30), FetchOutcome.Failed)
+        val screen = screen()
+        slice.importStatusStore.readFailure = { slussen.persistence.UnreadableStoredData("slussen.db") }
+        slice.importStatusStore.failsToRead = true
+
+        // Uncaught in the screen's coroutine: on the device it reaches the thread's handler that SlussenApplication sets.
+        val escaped = runCatching { runTest { screen.load() } }.exceptionOrNull()
+
+        assertTrue(escaped is slussen.persistence.UnreadableStoredData, "$escaped")
+        assertNull(screen.state.value.failure)
     }
 }

@@ -200,12 +200,33 @@ class OverviewViewModel(private val services: UiServices) : ViewModel() {
         }
     }
 
-    private fun show(overview: Overview) {
+    /**
+     * UC-008 BR-006 (G-45): for each Budget, the names of its Bank Accounts mapped into a Budget Account the Budget App's
+     * latest list lacked, known in this process only; none when that cannot be read, as on the Budget tab.
+     */
+    private suspend fun notListedByBudget(overview: Overview): Map<Long, List<String>> = try {
+        val notListed = services.bankAccountsNotListed()
+        if (notListed.isEmpty()) {
+            emptyMap()
+        } else {
+            overview.budgets.associate { budget ->
+                budget.budgetId to services.status.workspace(budget.budgetId).bankAccounts.filter { it.bankAccountId in notListed }.map { it.name }
+            }
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        emptyMap()
+    }
+
+    private suspend fun show(overview: Overview) {
         val firstRun = overview.firstRun
         if (firstRun != null) {
             showFirstRun(overview, firstRun)
             return
         }
+        // NFR-023: every read that suspends comes before the state is built.
+        val notListed = notListedByBudget(overview)
         val formats = services.formats
         val firstUploadMatching = overview.firstUploadMatching
         val now = services.clock.instant()
@@ -247,9 +268,12 @@ class OverviewViewModel(private val services: UiServices) : ViewModel() {
                     currency = budget.currency.code,
                     // A1 of UC-003 (S-T-08): a Bank Transaction not compared yet is counted neither as Eligible nor as waiting.
                     counts = Texts.counts(budget.notYetUploaded, budget.notComparedYet),
-                    blocked = budget.blocked.filterNot { it.reason == BlockedReason.UploadsWaitForFirstUploadMatching }
-                        .map { blocked -> "Blocked: ${blocked.subject}, ${Texts.blockedReason(blocked)}" }
-                        .distinct(),
+                    blocked = (
+                        budget.blocked.filterNot { it.reason == BlockedReason.UploadsWaitForFirstUploadMatching }
+                            .map { blocked -> "Blocked: ${blocked.subject}, ${Texts.blockedReason(blocked)}" } +
+                            // UC-008 BR-006: a Bank Account whose Budget Account the Budget App no longer lists is blocked too.
+                            notListed[budget.budgetId].orEmpty().map { Texts.budgetAccountNotListedOnOverview(it, overview.budgetAppName) }
+                        ).distinct(),
                     // UC-008 BR-006: The Blocked Reason "Uploads wait for First Upload Matching", in the tone of BR-009.
                     firstUploadMatching = firstUploadMatching?.takeIf {
                         budget.blocked.any { it.reason == BlockedReason.UploadsWaitForFirstUploadMatching }

@@ -252,6 +252,16 @@ object ReviewDecisionTexts {
         ReviewOutcome.NotStored -> NOT_STORED
     }
 
+    /**
+     * UC-004 A13 step 3: the answer to a withdrawal; a stored one says that a Review Decision the answer replaced is not
+     * restored, every other outcome is answered as any decision's.
+     */
+    fun withdrawn(outcome: ReviewOutcome, budgetAppName: String): String = when (outcome) {
+        // UC-004 BR-008: Withdrawn (A13 step 3), a Review Decision that the Re-upload replaced is not restored, and Slussen says so.
+        is ReviewOutcome.Stored -> "Answer withdrawn · Transaction Status now ${outcome.status.text} · a Review Decision your answer replaced is not restored"
+        else -> answer(outcome, budgetAppName)
+    }
+
     // ---- An Unreadable Transaction (UC-004 A9, BR-007) ---------------------------------------------------------------
 
     fun unreadableLines(sheet: UnreadableSheet, budgetAppName: String): List<DetailLine> = listOf(

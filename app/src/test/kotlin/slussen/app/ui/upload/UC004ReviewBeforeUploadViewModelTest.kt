@@ -104,4 +104,28 @@ class UC004ReviewBeforeUploadViewModelTest : UploadScreensFixture() {
 
         assertEquals(SentRecordOutcome.OperatorConfirmed, slice.copyStore.sentRecords.single().outcome)
     }
+
+    @Test
+    @UseCase(id = "UC-004", scenario = "A13: Unknown Outcome That Cannot Be Retried", businessRules = ["BR-001"])
+    @DisplayName("UC-004 A13 step 3: the answer can be withdrawn; the send is Unknown again, A13 is offered again, and the answer says that a Review Decision the answer replaced is not restored")
+    fun aWithdrawnAnswerSaysNothingIsRestored() {
+        val grocer = grocer()
+        sent(grocer, "Current", SentRecordOutcome.Unknown)
+        slice.connectionStore.budgetList.replaceAll { if (it.name == "Summer House") it.copy(served = false) else it }
+        compare()
+        val screen = bankAccountScreen(grocer.bankAccountId)
+        screen.open(TransactionKey(unreadable = false, id = grocer.id))
+        screen.answerUnknownOutcome(inTheBudgetApp = true)
+        assertEquals("Withdraw the answer", screen.state.value.ui!!.sheet!!.review!!.unknownOutcome?.withdraw)
+
+        screen.withdrawUnknownOutcome()
+
+        val review = screen.state.value.ui!!.sheet!!.review!!
+        assertEquals(SentRecordOutcome.Unknown, slice.copyStore.sentRecords.single().outcome)
+        assertEquals(UnknownOutcomeUi("It is in $app", "It is not", null), review.unknownOutcome)
+        assertEquals(
+            "Answer withdrawn · Transaction Status now Outcome Unknown · a Review Decision your answer replaced is not restored",
+            review.answer,
+        )
+    }
 }

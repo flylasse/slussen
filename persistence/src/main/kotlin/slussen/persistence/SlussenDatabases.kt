@@ -37,6 +37,8 @@ object SlussenDatabases {
             // UC-009 BR-013: The Left-Out Bank Accounts and the Manually Kept Accounts, like all stored data, are kept on an upgrade.
             .addMigrations(*SlussenMigrations.ALL)
             .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
+            // ADR-002 §8 step 4: a database SQLite reports corrupt is kept and reported, never deleted.
+            .openHelperFactory(KeepUnreadableFiles())
             .addCallback(SynchronousFull)
             .addCallback(DefaultDescriptionLists)
             .build()
@@ -50,6 +52,8 @@ object SlussenDatabases {
             // UC-014 BR-003: The service credentials and the Offered Bank Accounts in device.db are kept on an upgrade to version 2.
             .addMigrations(*DeviceMigrations.ALL)
             .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
+            // ADR-002 §8 step 4: a database SQLite reports corrupt is kept and reported, never deleted.
+            .openHelperFactory(KeepUnreadableFiles())
             .addCallback(SynchronousFull)
             .build()
 
@@ -65,6 +69,8 @@ object SlussenDatabases {
     fun openJournal(context: Context): JournalDatabase =
         Room.databaseBuilder(context, JournalDatabase::class.java, journalFile(context).path)
             .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
+            // ADR-002 §8 step 4: a database SQLite reports corrupt is kept and reported, never deleted.
+            .openHelperFactory(KeepUnreadableFiles())
             .addCallback(IncrementalAutoVacuum)
             .build()
 
