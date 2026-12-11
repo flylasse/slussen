@@ -3,6 +3,7 @@ package slussen.app.ui.budget
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -37,6 +38,12 @@ fun BudgetScreen(
     onReadAgain: () -> Unit = {},
     onBankAccount: (Long) -> Unit = {},
     onTransfers: () -> Unit = {},
+    /** UC-006 step 1: Review Upload Plan for this Budget. */
+    onUpload: (slussen.app.ui.upload.UploadEntryUi) -> Unit = {},
+    /** UC-006 BR-019: the outcome of the last Upload, read back. */
+    onLastUpload: () -> Unit = {},
+    /** UC-006 BR-019 (`upload-plan.html#leave`): what leaving the plan did; null otherwise. */
+    leftNotice: String? = null,
     /** UC-002 step 1 (`budget.html#care-fund`): the control of Import Transaction File on a Transaction File Source. */
     fileImport: @Composable (FileImportEntry) -> Unit = {},
 ) {
@@ -54,7 +61,11 @@ fun BudgetScreen(
             ui.statuses?.let { Muted(it) }
             ui.notComparedYet?.let { Muted(it) }
             ui.readAgainNote?.let { Text(it, color = SlussenColors.Amber, fontSize = 12.sp) }
-            if (ui.note != null) Muted(ui.note)
+            // UC-006 BR-019: a plan left is discarded like Cancel, and the tab says so. (`upload-plan.html#leave`)
+            leftNotice?.let { Text(it, color = SlussenColors.Text2, fontSize = 12.sp) }
+            // Step 1 of UC-006 (`budget.html`): the single button that leads to the Upload Plan.
+            ui.upload?.let { entry -> Button(onClick = { onUpload(entry) }) { Text(entry.text) } }
+            ui.lastUpload?.let { SlussenCard { NavigationLine(it, null, onLastUpload) } }
             // For UC-004, UC-005: where the transactions waiting for a decision are decided.
             ui.decide?.let { Text(it, color = SlussenColors.Amber, fontSize = 12.sp) }
             // Step 1 of UC-005 (`budget.html` → `transfers.html#list`): the entry to the Transfers, whose counts agree with its list (UX-27).

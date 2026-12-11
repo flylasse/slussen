@@ -178,13 +178,11 @@ class UC008CheckImportStatusScreenIT {
                 ),
             ),
             bankAccounts = emptyList(),
-            note = "Nothing is uploaded in this version: Uploads, Review Decisions and Transfer Decisions come in a later version. " +
-                "No action is needed for them now.",
         )
         setContent { SlussenTheme { BudgetScreen(ui, onRemedy = { opened = it.service }, onStartFirstUploadMatching = {}) } }
 
         onNodeWithText("Grant Bank Consent").assertIsEnabled()
-        onNodeWithText("Nothing is uploaded in this version", substring = true).assertExists()
+        onNodeWithText("Nothing is uploaded in this version", substring = true).assertDoesNotExist()
         onNodeWithText("Fetch again").assertIsEnabled()
         onNodeWithText("Enter credentials").performClick()
         assertEquals(ServiceKey.dataProvider(1), opened)

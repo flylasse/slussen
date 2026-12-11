@@ -473,11 +473,8 @@ class UC008CheckImportStatusViewModelTest {
         assertEquals("Bank balance 5,135.28 as of 14:00 · Budget Account balance 4,140.05 read 14:00 · Difference +995.23", account.balance)
         assertTrue(account.blocked.isEmpty())
         assertEquals("Source Health: Fetched 2026-10-15 14:00 · started by you", ui.sources.single().health)
-        assertEquals(
-            "Nothing is uploaded in this version: Uploads come in a later version. Your Review Decisions and Transfer Decisions " +
-                "are stored and decide what a later Upload Plan holds.",
-            ui.note,
-        )
+        // UC-006 step 1 (`budget.html`): Review Upload Plan replaces the line of the version without Uploads.
+        assertEquals("Review Upload Plan · Eligible 0", ui.upload?.text)
         assertEquals("Statuses as of 14:00", ui.statuses)
     }
 
@@ -493,12 +490,7 @@ class UC008CheckImportStatusViewModelTest {
         assertEquals(explanation, ui.firstUploadMatching!!.explanation)
         assertTrue(ui.canFetch)
         assertTrue(ui.fetchButton.enabled)
-        // A Fetch compares with the Budget App since the transactions plan's Phase 7a; only Uploads are not built.
-        assertEquals(
-            "A Fetch brings in the Bank Transactions and compares them with Example Budget App. Nothing is uploaded in this " +
-                "version; no action is needed for Uploads now.",
-            ui.fetchNote,
-        )
+
     }
 
     @Test
@@ -706,12 +698,11 @@ class UC008CheckImportStatusViewModelTest {
             listOf(
                 slussen.app.ui.bankaccount.DetailLine("What it means", "$budgetApp holds a Typed Entry of the same amount within the Matching Date Window (10 days, a rule of $budgetApp)"),
                 slussen.app.ui.bankaccount.DetailLine("Typed Entries with the same amount", "1 · Northwind 2026-10-11 −88.40 in Budget Account Checking"),
-                slussen.app.ui.bankaccount.DetailLine("Paired?", "Not yet. $budgetApp pairs them when this Bank Transaction is uploaded, which comes in a later version."),
-                slussen.app.ui.bankaccount.DetailLine("Written to $budgetApp", "Nothing: this version writes nothing"),
+                slussen.app.ui.bankaccount.DetailLine("Paired?", "Not yet. $budgetApp pairs them when this Bank Transaction is uploaded with an Upload Plan you confirm."),
             ),
             match.details,
         )
-        assertEquals("It stays visible with its reason. Nothing is uploaded in this version.", match.closing)
+        assertEquals("It stays visible with its reason.", match.closing)
 
         screen.open(screen.ui().line("possible").key)
         assertEquals(
@@ -761,7 +752,7 @@ class UC008CheckImportStatusViewModelTest {
         assertEquals("no action is needed.", tooOld.now)
         assertEquals("open it and take your Review Decision.", sheet.statuses.single { it.status == "Needs Review" }.now)
         assertEquals("Dated before the Start Date of its Bank Account, 2026-10-01. Never offered for Upload.", sheet.statuses.single { it.status == "Before Start Date" }.meaning)
-        assertEquals("Nothing is written to $budgetApp in this version.", sheet.closing)
+        assertEquals("Nothing is written to $budgetApp until you confirm an Upload Plan.", sheet.closing)
     }
 
     @Test
@@ -937,7 +928,7 @@ class UC008CheckImportStatusViewModelTest {
             listOf(
                 slussen.app.ui.bankaccount.DetailLine("Why", "No match in $budgetApp at the latest Comparison"),
                 slussen.app.ui.bankaccount.DetailLine("What it means", "The latest Comparison found nothing in $budgetApp that matches it. A later Upload Plan would hold it."),
-                slussen.app.ui.bankaccount.DetailLine("Eligible", "Yes, for a later Upload Plan; nothing is uploaded in this version"),
+                slussen.app.ui.bankaccount.DetailLine("Eligible", "Yes, for the next Upload Plan"),
             ),
             screen.ui().sheet!!.details,
         )

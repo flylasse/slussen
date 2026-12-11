@@ -337,7 +337,7 @@ class UC004ReviewDoubtfulTransactionsViewModelTest {
 
         slice.coordinatorStore.mode = CoordinatorMode.Uploading
         screen.choose(ReviewChoice.Defer)
-        assertEquals("Not stored: unavailable while an Upload is being written.", screen.review().answer)
+        assertEquals("Not stored: unavailable while an Upload is being written; setup is paused until the Upload is written.", screen.review().answer)
         assertEquals(TransactionStatus.New, stored("possible"))
     }
 

@@ -31,8 +31,7 @@ object ReviewDecisionTexts {
     const val STAYS_OPEN = "This sheet stays open until the answer is in; then you can close it or open another line."
 
     /** The closing line of the Review Decision part. */
-    const val CLOSING = "A Review Decision can be changed until the Bank Transaction is uploaded, and each one is recorded in the Decision Journal. " +
-        "Nothing is uploaded in this version."
+    const val CLOSING = "A Review Decision can be changed until the Bank Transaction is uploaded, and each one is recorded in the Decision Journal."
 
     /** NFR-023: the answer when the stored data could not be read or written; nothing changed. */
     const val NOT_STORED = "Not stored: Slussen could not use the data stored on this device; nothing was changed · try again"
@@ -117,10 +116,46 @@ object ReviewDecisionTexts {
     fun clearEffect(sheet: ReviewSheet): String = "Back to Slussen's status: ${sheet.statusWithoutDecision?.text ?: "the one without a decision"}."
 
     /** The lines of the Review Decision part, before its choices. */
+    /**
+     * UC-004 A4 step 1 (W4-12): the Bank Transaction of the same Bank Account already sent that this one differs from only in
+     * its payee or memo, or only in its date, shown with what the Source may have changed.
+     */
+    fun lookalike(sent: slussen.core.review.SentLookalike, formats: Formats): String =
+        "It differs only in its text or its date from one Slussen already sent: " +
+            listOfNotNull(formats.date(sent.bookedDate), sent.payee, sent.memo, formats.difference(sent.amount)).joinToString(" · ") +
+            ". A Source that gives no Stable Reference may have delivered that one again with a changed text or date."
+
+    fun itIsIn(budgetAppName: String) = "It is in $budgetAppName"
+
+    const val IT_IS_NOT = "It is not"
+    const val WITHDRAW = "Withdraw the answer"
+
+    /** UC-004 A13: the answers offered for a send that cannot be retried, and the withdrawal, or null when none is. */
+    fun unknownOutcome(sheet: ReviewSheet, budgetAppName: String): UnknownOutcomeUi? {
+        val ui = UnknownOutcomeUi(
+            itIsIn = itIsIn(budgetAppName).takeIf { sheet.itIsInOffered },
+            itIsNot = IT_IS_NOT.takeIf { sheet.itIsNotOffered },
+            withdraw = WITHDRAW.takeIf { sheet.canWithdraw },
+        )
+        return ui.takeIf { it.itIsIn != null || it.itIsNot != null || it.withdraw != null }
+    }
+
     fun lines(sheet: ReviewSheet, budgetAppName: String, formats: Formats): List<DetailLine> = buildList {
         sheet.undecidable?.let { add(DetailLine("No Review Decision now", undecidable(it, budgetAppName))) }
         // step 2 of UC-004: the reason it is doubtful, as the Bank Account screen gives it.
         sheet.why?.let { add(DetailLine("Why it is doubtful", BankAccountTexts.doubt(it))) }
+        // A13 step 1 of UC-004: the send cannot be retried; the Operator looks in the Budget App before deciding.
+        if (sheet.cannotBeRetried) {
+            add(
+                DetailLine(
+                    "Outcome Unknown",
+                    "Sent to ${sheet.sentToBudgetAccountName?.let { "Budget Account $it" } ?: "a Budget Account"}; $budgetAppName never confirmed " +
+                        "whether it arrived, and Slussen cannot send it there again. Look in $budgetAppName before you decide.",
+                ),
+            )
+        }
+        // A4 step 1 (W4-12) of UC-004: it may be one already sent, delivered again with a changed text or date.
+        sheet.sentLookalike?.let { add(DetailLine("Already sent?", lookalike(it, formats))) }
         sheet.transfer?.let { transfer ->
             add(DetailLine("Its Transfer", transferText(transfer, formats)))
             add(
@@ -199,7 +234,7 @@ object ReviewDecisionTexts {
 
     fun refusal(reason: OperationRefusal): String = when (reason) {
         OperationRefusal.UploadPlanAwaitingConfirmation -> "Not stored: unavailable while an Upload Plan awaits confirmation. Confirm or cancel it first."
-        OperationRefusal.UploadBeingWritten -> "Not stored: unavailable while an Upload is being written."
+        OperationRefusal.UploadBeingWritten -> "Not stored: unavailable while an Upload is being written; setup is paused until the Upload is written."
         OperationRefusal.StartNotFinished -> "Not stored: Slussen could not finish its start. Close Slussen and open it again."
     }
 

@@ -235,7 +235,8 @@ object UploadPlanRules {
             // UC-006 BR-007: It is sent again only by an Upload Plan of that Budget Account's Budget, whatever its Bank Account's Account Mapping now says.
             if (sent.budgetOf(unsettled.budgetAccountId)?.id != budget.id || !budget.served) return null
             if (bankAccount.retired || bankAccount.currency != budget.currency) return null
-            val retry = sent.retry(unsettled, terms.profile.refusesReusedImportIdentifier, terms.notListed)
+            // UC-004 BR-001: the same answer the review gives, from the plan lines O-6 reads, so that a send never retried here offers A13 there.
+            val retry = sent.retry(unsettled, terms.profile.refusesReusedImportIdentifier, terms.notListed, terms.profile.supportsLinkedTransfers, ground.linkedTo)
             // UC-004 BR-008: With a Budget App that does not refuse a reused Import Identifier, it is sent again only on the Operator's Import Anyway.
             val decision = decisions[transaction.id]
             // UC-004 BR-008: Only an Import Anyway decided after that send allows the resend, so one decision allows one resend (S-B-106).

@@ -83,7 +83,12 @@ data class ReviewUi(
     val answer: String?,
     val enabled: Boolean,
     val closing: String,
+    /** UC-004 A13: a send whose outcome is not known and that cannot be retried: the Operator's answers, and withdrawing one. */
+    val unknownOutcome: UnknownOutcomeUi? = null,
 )
+
+/** UC-004 A13 steps 1-3: "It is in the Budget App", "It is not", and withdrawing the answer, each only where it is offered. */
+data class UnknownOutcomeUi(val itIsIn: String?, val itIsNot: String?, val withdraw: String?)
 
 /** One Transaction Status in "What the statuses mean", with what it means and what to do now. */
 data class StatusMeaningUi(val status: String, val meaning: String, val now: String)
@@ -116,8 +121,8 @@ data class BankAccountUi(
     val startDate: String?,
     /** UC-005 BR-006: the Funded By or Transfer Partner, read-only. */
     val otherSide: String,
-    /** The one line about the parts not built yet, for which no action is needed. */
-    val note: String,
+    /** UC-006 BR-002: Review Upload Plan for this Bank Account; null while it is not mapped or is a Retired Account. */
+    val upload: slussen.app.ui.upload.UploadEntryUi?,
     val covers: String?,
     val weeks: List<WeekUi>,
     /** `#fetched-empty`: no transaction at all. */
@@ -266,6 +271,21 @@ class BankAccountViewModel(private val services: UiServices, private val bankAcc
         if (on) choose(ReviewChoice.ReUpload) else clearDecision()
     }
 
+    /** UC-004 A13 step 2: the Operator answers that the send is in the Budget App ([inTheBudgetApp]) or that it is not. */
+    fun answerUnknownOutcome(inTheBudgetApp: Boolean) {
+        val key = openLine ?: return
+        if (reviewPending != null || key.unreadable) return
+        val what = if (inTheBudgetApp) ReviewDecisionTexts.itIsIn(view?.budgetAppName.orEmpty()) else ReviewDecisionTexts.IT_IS_NOT
+        decide(key, what) { services.review.decideUnknownOutcome(key.id, inTheBudgetApp) }
+    }
+
+    /** UC-004 A13 step 3: the Operator withdraws the answer; the send is Unknown again. */
+    fun withdrawUnknownOutcome() {
+        val key = openLine ?: return
+        if (reviewPending != null || key.unreadable) return
+        decide(key, ReviewDecisionTexts.WITHDRAW) { services.review.withdrawUnknownOutcome(key.id) }
+    }
+
     /** A6, BR-007: the Operator clears the decision. */
     fun clearDecision() {
         val key = openLine ?: return
@@ -342,7 +362,11 @@ class BankAccountViewModel(private val services: UiServices, private val bankAcc
         val sheet = reviewSheet ?: return null
         val current = sheet.decision?.choice
         // UC-004 BR-001: a Transaction Status that offers no choice, without a decision and unlocked, shows no Review Decision.
-        if (sheet.choices.isEmpty() && current == null && !sheet.locked && sheet.undecidable == null && reviewAnswer == null) return null
+        if (sheet.choices.isEmpty() && current == null && !sheet.locked && sheet.undecidable == null && reviewAnswer == null &&
+            !sheet.cannotBeRetried && !sheet.canWithdraw && !sheet.itIsInOffered
+        ) {
+            return null
+        }
         val open = !sheet.locked
         // UC-004 BR-009: While its Transfer is held back, a Transfer Leg offers no Re-upload; Re-upload is shown only as the core offers it, and one already decided is said to send nothing.
         val reUploadShown = open && ReviewChoice.ReUpload in sheet.choices
@@ -379,6 +403,7 @@ class BankAccountViewModel(private val services: UiServices, private val bankAcc
             answer = reviewAnswer,
             enabled = pending == null,
             closing = ReviewDecisionTexts.CLOSING,
+            unknownOutcome = ReviewDecisionTexts.unknownOutcome(sheet, budgetAppName),
         )
     }
 
@@ -406,9 +431,19 @@ class BankAccountViewModel(private val services: UiServices, private val bankAcc
         publish()
     }
 
+    /** UC-008 BR-006 (G-45): its Budget Account is no longer in the Budget App's latest list. */
+    private var notListed = false
+
     private suspend fun reload() {
         try {
             view = services.bankAccountTransactions.of(bankAccountId)
+            notListed = try {
+                bankAccountId in services.bankAccountsNotListed()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                false
+            }
             mutableState.value = BankAccountState(ui(), failure = null)
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -457,7 +492,7 @@ class BankAccountViewModel(private val services: UiServices, private val bankAcc
                     remedyAction(blocked, account?.dataProviderId?.let(ServiceKey::dataProvider)),
                     Texts.advice(blocked, formats),
                 )
-            },
+            } + slussen.app.ui.budget.notListedLine(notListed, view.name, budgetApp),
             statuses = account?.let { status ->
                 listOfNotNull(statusesAsOf, Texts.counts(status.notYetUploaded, status.notComparedYet)).joinToString(" · ")
             },
@@ -465,7 +500,14 @@ class BankAccountViewModel(private val services: UiServices, private val bankAcc
             readAgainNote = summary?.let { Texts.readAgainNote(it.copy(notComparedYet = account?.notComparedYet ?: 0), budgetApp) },
             startDate = BankAccountTexts.startDate(view.startDate, formats),
             otherSide = BankAccountTexts.otherSide(view.otherSide),
-            note = Texts.UPLOADS_NOT_IN_THIS_BUILD,
+            upload = (view.placement as? slussen.core.status.BankAccountPlacement.Mapped)?.let { mapped ->
+                slussen.app.ui.upload.UploadEntryUi(
+                    slussen.app.ui.upload.UploadTexts.bankAccountEntry(account?.notYetUploaded?.eligible ?: 0),
+                    mapped.budgetId,
+                    mapped.budgetName,
+                    bankAccountId,
+                )
+            },
             covers = BankAccountTexts.covers(view.covers, formats),
             weeks = view.weeks.map { week ->
                 WeekUi(

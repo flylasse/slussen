@@ -60,6 +60,8 @@ class ReviewDecisions(
     private val budgetAppRefusesReusedImportIdentifier: Boolean,
     /** UC-004 A13: the Budget Accounts the Budget App's latest list lacked, known to the process that read it (G-45). */
     private val notListed: () -> Set<Long> = { emptySet() },
+    /** Whether the Budget App links transfers, declared by its part (ADR-001 §4.2.2): an unknown linked send is retried only then (UC-004 A13). */
+    private val budgetAppLinksTransfers: Boolean = true,
 ) {
     private suspend fun windows(): ComparisonWindows =
         ComparisonWindows.of(settings.current(), matchingDateWindowDays, LocalDate.ofInstant(clock.instant(), clock.zone))
@@ -93,7 +95,7 @@ class ReviewDecisions(
         val budget = budgetOf(transaction) ?: return undecidable(transaction, bankAccount, Undecidable.BankAccountNotCompared)
         val windows = windows()
         val data = comparisons.comparisonDataOf(setOf(budget.id))
-        val standing = when (val ruled = ReviewRules.standingOf(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed())) {
+        val standing = when (val ruled = ReviewRules.standingOf(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed(), budgetAppLinksTransfers)) {
             is Ruled.Stands -> ruled.standing
             is Ruled.Cannot -> return undecidable(transaction, bankAccount, ruled.reason)
             Ruled.NoSuchTransaction -> return null
@@ -188,7 +190,7 @@ class ReviewDecisions(
      */
     suspend fun decide(storedBankTransaction: Long, choice: ReviewChoice, chosenBudgetAppReference: String? = null): ReviewOutcome =
         change(storedBankTransaction) { data, windows ->
-            ReviewRules.decide(storedBankTransaction, choice, chosenBudgetAppReference, data, windows, budgetAppRefusesReusedImportIdentifier, clock.instant(), notListed())
+            ReviewRules.decide(storedBankTransaction, choice, chosenBudgetAppReference, data, windows, budgetAppRefusesReusedImportIdentifier, clock.instant(), notListed(), budgetAppLinksTransfers)
         }
 
     /**
@@ -198,19 +200,19 @@ class ReviewDecisions(
     suspend fun decideUnknownOutcome(storedBankTransaction: Long, inTheBudgetApp: Boolean): ReviewOutcome =
         change(storedBankTransaction) { data, windows ->
             ReviewRules.decideUnknownOutcome(
-                storedBankTransaction, inTheBudgetApp, data, windows, budgetAppRefusesReusedImportIdentifier, notListed(), clock.instant(),
+                storedBankTransaction, inTheBudgetApp, data, windows, budgetAppRefusesReusedImportIdentifier, notListed(), budgetAppLinksTransfers, clock.instant(),
             )
         }
 
     /** A13 step 3: the Operator withdraws his answer for the send of [storedBankTransaction]; it is Unknown again. */
     suspend fun withdrawUnknownOutcome(storedBankTransaction: Long): ReviewOutcome =
         change(storedBankTransaction) { data, windows ->
-            ReviewRules.withdrawUnknownOutcome(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed())
+            ReviewRules.withdrawUnknownOutcome(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed(), budgetAppLinksTransfers)
         }
 
     /** A6: the Operator clears the Review Decision of the Bank Transaction [storedBankTransaction]. */
     suspend fun clear(storedBankTransaction: Long): ReviewOutcome =
-        change(storedBankTransaction) { data, windows -> ReviewRules.clear(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed()) }
+        change(storedBankTransaction) { data, windows -> ReviewRules.clear(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed(), budgetAppLinksTransfers) }
 
     /**
      * One Review Decision, change or clearing as one operation: admitted by the coordinator, ruled and stored by O-13 all

@@ -36,6 +36,10 @@ class ReviewActions(
     val onCancelChoosing: () -> Unit = {},
     val onReUpload: (Boolean) -> Unit = {},
     val onClear: () -> Unit = {},
+    /** UC-004 A13 step 2: true for "It is in the Budget App", false for "It is not". */
+    val onUnknownOutcome: (Boolean) -> Unit = {},
+    /** UC-004 A13 step 3. */
+    val onWithdraw: () -> Unit = {},
 )
 
 /** The Review Decision actions of [viewModel], as the screen calls them. */
@@ -45,6 +49,8 @@ fun reviewActionsOf(viewModel: BankAccountViewModel) = ReviewActions(
     onCancelChoosing = viewModel::cancelChoosing,
     onReUpload = viewModel::switchReUpload,
     onClear = viewModel::clearDecision,
+    onUnknownOutcome = viewModel::answerUnknownOutcome,
+    onWithdraw = viewModel::withdrawUnknownOutcome,
 )
 
 /**
@@ -64,6 +70,8 @@ fun BankAccountScreen(
     onRemedy: (RemedyAction) -> Unit = {},
     onTransfer: (Long) -> Unit = {},
     review: ReviewActions = ReviewActions(),
+    /** UC-006 BR-002: Review Upload Plan for this Bank Account. */
+    onUpload: (slussen.app.ui.upload.UploadEntryUi) -> Unit = {},
 ) {
     val ui = state.ui
     if (ui == null) {
@@ -104,7 +112,8 @@ fun BankAccountScreen(
                 ui.readAgainNote?.let { Text(it, color = SlussenColors.Amber, fontSize = 12.sp) }
                 Muted(listOfNotNull(ui.startDate, ui.otherSide).joinToString(" · "))
             }
-            Muted(ui.note)
+            // UC-006 BR-002: a plan of this Bank Account only.
+            ui.upload?.let { entry -> Button(onClick = { onUpload(entry) }) { Text(entry.text) } }
             TextButton(onClick = onStatuses) { Text(BankAccountTexts.WHAT_THE_STATUSES_MEAN) }
             ui.nothingStored?.let { SlussenCard { Text(it, color = SlussenColors.Text2, fontSize = 12.sp) } }
             ui.covers?.let { Muted(it) }
@@ -200,6 +209,12 @@ private fun ReviewPart(review: ReviewUi, actions: ReviewActions) {
                     TextButton(onClick = actions.onClear, enabled = review.enabled) { Text(clear.title) }
                     Muted(clear.effect)
                 }
+            }
+            // A13 of UC-004: the answers for a send that cannot be retried, and withdrawing one, each only where offered.
+            review.unknownOutcome?.let { unknown ->
+                unknown.itIsIn?.let { OutlinedButton(onClick = { actions.onUnknownOutcome(true) }, enabled = review.enabled, modifier = Modifier.fillMaxWidth()) { Text(it) } }
+                unknown.itIsNot?.let { OutlinedButton(onClick = { actions.onUnknownOutcome(false) }, enabled = review.enabled, modifier = Modifier.fillMaxWidth()) { Text(it) } }
+                unknown.withdraw?.let { TextButton(onClick = actions.onWithdraw, enabled = review.enabled) { Text(it) } }
             }
         }
         // NFR-023: the state of the control before anything is stored, and its answer, in the same place.

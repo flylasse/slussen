@@ -199,6 +199,7 @@ object ReviewRules {
         windows: ComparisonWindows,
         budgetAppRefusesReusedImportIdentifier: Boolean,
         notListed: Set<Long> = emptySet(),
+        budgetAppLinksTransfers: Boolean = true,
     ): Ruled {
         val transaction = data.bankTransactions.firstOrNull { it.id == storedBankTransaction } ?: return Ruled.NoSuchTransaction
         val bankAccount = data.bankAccounts.firstOrNull { it.id == transaction.bankAccountId } ?: return Ruled.Cannot(Undecidable.BankAccountNotCompared)
@@ -230,7 +231,7 @@ object ReviewRules {
             ?: ComparisonRules.resembling(transaction, held, windows).filter { it.enteredBy == EnteredBy.OtherImportPath }
         val locked = locked(own)
         val unknownSend = ground.unknownSendOf(storedBankTransaction).takeIf { own == TransactionStatus.OutcomeUnknown }
-        val retry = unknownSend?.let { ground.retry(it, budgetAppRefusesReusedImportIdentifier, notListed) }
+        val retry = unknownSend?.let { ground.retry(it, budgetAppRefusesReusedImportIdentifier, notListed, budgetAppLinksTransfers) }
         val answered = ground.recordsOf(storedBankTransaction)
             .filter { it.outcome == SentRecordOutcome.OperatorConfirmed || it.outcome == SentRecordOutcome.OperatorSetAside }
             .maxWithOrNull(compareBy<StoredSentRecord>({ it.occurrence }, { it.sentAt ?: Instant.MAX }, { it.id }))
@@ -324,8 +325,10 @@ object ReviewRules {
         now: Instant,
         /** The Budget Accounts the Budget App's latest list lacked, as the sheet that showed the choices knows them (UC-004 A13). */
         notListed: Set<Long> = emptySet(),
+        /** Whether the Budget App's part declares linked transfers (ADR-001 §4.2.2): a linked send cannot be retried without them. */
+        budgetAppLinksTransfers: Boolean = true,
     ): Pair<ReviewDecisionWrite?, RuledOutcome> {
-        val standing = when (val ruled = standingOf(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed)) {
+        val standing = when (val ruled = standingOf(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed, budgetAppLinksTransfers)) {
             is Ruled.Stands -> ruled.standing
             is Ruled.Cannot -> return null to RuledOutcome(ReviewOutcome.NotDecidable(ruled.reason))
             Ruled.NoSuchTransaction -> return null to RuledOutcome(ReviewOutcome.NotFound)
@@ -364,9 +367,11 @@ object ReviewRules {
         windows: ComparisonWindows,
         budgetAppRefusesReusedImportIdentifier: Boolean,
         notListed: Set<Long>,
+        /** Whether the Budget App's part declares linked transfers (ADR-001 §4.2.2): a linked send cannot be retried without them. */
+        budgetAppLinksTransfers: Boolean = true,
         now: Instant,
     ): Pair<ReviewDecisionWrite?, RuledOutcome> {
-        val standing = when (val ruled = standingOf(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed)) {
+        val standing = when (val ruled = standingOf(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed, budgetAppLinksTransfers)) {
             is Ruled.Stands -> ruled.standing
             is Ruled.Cannot -> return null to RuledOutcome(ReviewOutcome.NotDecidable(ruled.reason))
             Ruled.NoSuchTransaction -> return null to RuledOutcome(ReviewOutcome.NotFound)
@@ -412,8 +417,10 @@ object ReviewRules {
         windows: ComparisonWindows,
         budgetAppRefusesReusedImportIdentifier: Boolean,
         notListed: Set<Long>,
+        /** Whether the Budget App's part declares linked transfers (ADR-001 §4.2.2): a linked send cannot be retried without them. */
+        budgetAppLinksTransfers: Boolean = true,
     ): Pair<ReviewDecisionWrite?, RuledOutcome> {
-        val standing = when (val ruled = standingOf(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed)) {
+        val standing = when (val ruled = standingOf(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed, budgetAppLinksTransfers)) {
             is Ruled.Stands -> ruled.standing
             is Ruled.Cannot -> return null to RuledOutcome(ReviewOutcome.NotDecidable(ruled.reason))
             Ruled.NoSuchTransaction -> return null to RuledOutcome(ReviewOutcome.NotFound)
@@ -446,8 +453,10 @@ object ReviewRules {
         windows: ComparisonWindows,
         budgetAppRefusesReusedImportIdentifier: Boolean,
         notListed: Set<Long> = emptySet(),
+        /** Whether the Budget App's part declares linked transfers (ADR-001 §4.2.2): a linked send cannot be retried without them. */
+        budgetAppLinksTransfers: Boolean = true,
     ): Pair<ReviewDecisionWrite?, RuledOutcome> {
-        val standing = when (val ruled = standingOf(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed)) {
+        val standing = when (val ruled = standingOf(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed, budgetAppLinksTransfers)) {
             is Ruled.Stands -> ruled.standing
             is Ruled.Cannot -> return null to RuledOutcome(ReviewOutcome.NotDecidable(ruled.reason))
             Ruled.NoSuchTransaction -> return null to RuledOutcome(ReviewOutcome.NotFound)

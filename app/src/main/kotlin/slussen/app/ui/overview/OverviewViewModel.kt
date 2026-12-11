@@ -76,8 +76,6 @@ data class OverviewUi(
     val fetchWarning: FetchWarningUi?,
     /** A10, BR-011: while no Bank Account is added, the only thing shown; null from the first added Bank Account on. */
     val firstRun: FirstRunUi? = null,
-    /** P9-14: one line saying what a Fetch does in this build, next to the Fetch action. */
-    val fetchNote: String? = null,
     /** UC-001 BR-014: the stored Fetch Schedule; the question about notifications is asked only while it is above 0. */
     val fetchSchedule: Int = 0,
 )
@@ -267,7 +265,6 @@ class OverviewViewModel(private val services: UiServices) : ViewModel() {
             fetchButton = fetchButton(canFetch = true),
             fetchResults = fetchResults,
             fetchWarning = pendingWarnings.firstOrNull(),
-            fetchNote = Texts.fetchNote(overview.budgetAppName),
             fetchSchedule = overview.fetchSchedule,
         )
     }

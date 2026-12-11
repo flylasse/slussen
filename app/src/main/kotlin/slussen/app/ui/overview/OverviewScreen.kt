@@ -93,7 +93,6 @@ fun OverviewScreen(
                 FetchButton(ui.fetchButton, onFetchAll)
                 // P9-16: the result of each tap, marked, one per Data Provider.
                 ui.fetchResults.forEach { FetchResultLine(it) }
-                if (ui.fetchNote != null) Muted(ui.fetchNote)
             }
         }
         // UC-008 BR-002: each expiring Bank Consent with its expiry date and the renew action (UC-007 BR-003).

@@ -46,24 +46,8 @@ import java.time.Instant
 
 /** The texts the screens show for the core's results, in Slussen's glossary terms. */
 object Texts {
-    /**
-     * P9-14 (`overview.html#open-this-build`): what a Fetch does, since UC-001 step 10 compares with the Budget App, and
-     * the one part it does not reach yet, Uploads (UC-006), for which no action is needed.
-     */
-    fun fetchNote(budgetAppName: String): String =
-        "A Fetch brings in the Bank Transactions and compares them with $budgetAppName. Nothing is uploaded in this version; " +
-            "no action is needed for Uploads now."
-
     /** UC-008 step 5: the line of a Bank Account card that opens its own screen (`budget.html` → `bank-account.html`). */
     const val OPEN_BANK_TRANSACTIONS = "Bank Transactions and their statuses ›"
-
-    /**
-     * `budget.html#household-this-build`: the one line of a Budget tab about the part not built yet, Uploads (UC-006), for
-     * which no action is needed; the Review Decisions and Transfer Decisions are taken in this version.
-     */
-    const val UPLOADS_NOT_IN_THIS_BUILD =
-        "Nothing is uploaded in this version: Uploads come in a later version. Your Review Decisions and Transfer Decisions " +
-            "are stored and decide what a later Upload Plan holds."
 
     /**
      * UC-008 BR-003, UC-004, UC-005: where the transactions waiting for a decision are decided, on a Budget tab; null while
@@ -281,7 +265,8 @@ object Texts {
     fun refusal(reason: OperationRefusal): String = when (reason) {
         OperationRefusal.UploadPlanAwaitingConfirmation ->
             "Unavailable while an Upload Plan awaits confirmation. Confirm or cancel it first."
-        OperationRefusal.UploadBeingWritten -> "Unavailable while an Upload is being written."
+        // UC-006 BR-005: while its Upload is being written, Slussen shows that setup is paused until the Upload is written.
+        OperationRefusal.UploadBeingWritten -> "Unavailable while an Upload is being written: setup is paused until the Upload is written."
         OperationRefusal.StartNotFinished -> "Unavailable: Slussen could not finish its start. Close Slussen and open it again."
     }
 
@@ -446,6 +431,11 @@ object Texts {
         }.orEmpty()
         return "Blocked: ${blocked.subject}, ${blockedReason(blocked)}$at"
     }
+
+    // UC-008 BR-006: Nothing is planned or sent into a Budget Account the Budget App no longer lists until the Operator moves the Account Mapping (UC-009 A8).
+    /** G-45 (the C5a review): the Blocked Reason of a Bank Account mapped into a Budget Account the Budget App's latest list lacked. */
+    fun budgetAccountNotListed(bankAccountName: String, budgetAppName: String) =
+        "Blocked: $bankAccountName, Budget Account no longer in $budgetAppName · nothing of it is uploaded until you move its Account Mapping"
 
     fun remedy(remedy: Remedy): String? = when (remedy) {
         Remedy.GrantBankConsent -> "Grant Bank Consent"

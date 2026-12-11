@@ -224,6 +224,8 @@ class CompositionRoot(private val log: SlussenLog, private val detailedLogging: 
                 storage.connections, storage.reviews, storage.comparisons, coordinator, storage.settings, journal, clock,
                 registered.budgetApp.profile.matchingDateWindowDays, registered.budgetApp.profile.refusesReusedImportIdentifier,
                 notListed = { comparisonNotices.budgetAccountsNotListed() },
+                // A13 of UC-004: an unknown linked send is retried only by a Budget App that links transfers (ADR-001 §4.2.2).
+                budgetAppLinksTransfers = registered.budgetApp.profile.supportsLinkedTransfers,
             ),
             transferDecisions = TransferDecisions(
                 storage.connections, storage.transfers, storage.comparisons, comparison, storage.settings, journal, clock,
@@ -249,6 +251,11 @@ class CompositionRoot(private val log: SlussenLog, private val detailedLogging: 
             // For UC-008 A9: Start First Upload Matching compares through the Comparison on the coordinator's lane and confirms with O-12.
             firstUploadMatching = StartFirstUploadMatching(storage.firstUploadMatching, comparison, coordinator, journal, clock) { status.comparedBudgets() },
             uploads = uploads,
+            // UC-008 BR-006: the Bank Accounts mapped into a Budget Account the Budget App's latest list lacked, for their Blocked Reason (G-45).
+            bankAccountsNotListed = {
+                val lacked = comparisonNotices.budgetAccountsNotListed()
+                if (lacked.isEmpty()) emptySet() else storage.connections.bankAccounts().filter { it.mapping?.budgetAccountId in lacked }.map { it.id }.toSet()
+            },
         )
     }
 

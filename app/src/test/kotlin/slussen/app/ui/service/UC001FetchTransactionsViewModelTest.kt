@@ -504,22 +504,6 @@ class UC001FetchTransactionsViewModelTest {
     }
 
     @Test
-    @UseCase(id = "UC-001", scenario = "A11: Fetch of Several Data Providers")
-    @DisplayName("A11 (P9-14, overview.html#open-this-build): the Overview says in one line what a Fetch does: it brings in the Bank Transactions and compares them with the Budget App (step 10); only Uploads are not built, and no action is needed for them")
-    fun overviewSaysWhatAFetchDoesInThisBuild() {
-        runBlocking { slice.enterCredentials() }
-        aBankAccountIsAdded()
-
-        val ui = OverviewViewModel(fixture.services).also { it.load() }.state.value!!
-
-        assertEquals(
-            "A Fetch brings in the Bank Transactions and compares them with ${ExampleData.BUDGET_APP_NAME}. Nothing is uploaded " +
-                "in this version; no action is needed for Uploads now.",
-            ui.fetchNote,
-        )
-    }
-
-    @Test
     @UseCase(id = "UC-001", scenario = "A8: Failure for One Bank Account", businessRules = ["BR-010"])
     @DisplayName("A8: a Fetch that delivered the others names the Bank Account the Data Provider reported a failure for, whose stored data stays unchanged")
     fun failureForOneBankAccountIsNamed() {

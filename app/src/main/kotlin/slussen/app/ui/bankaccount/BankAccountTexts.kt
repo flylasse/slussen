@@ -264,8 +264,7 @@ object BankAccountTexts {
                     "Typed Entries with the same amount",
                     "${reason.entries.size}" + reason.entries.joinToString("") { " · ${entryIn(it, formats)}" },
                 ),
-                DetailLine("Paired?", "Not yet. $budgetApp pairs them when this Bank Transaction is uploaded, which comes in a later version."),
-                DetailLine("Written to $budgetApp", "Nothing: this version writes nothing"),
+                DetailLine("Paired?", "Not yet. $budgetApp pairs them when this Bank Transaction is uploaded with an Upload Plan you confirm."),
             )
             is StatusReason.ResemblesOtherImport -> listOf(
                 DetailLine(
@@ -292,7 +291,7 @@ object BankAccountTexts {
                 // UC-005 BR-010: a Transfer Leg that an earlier rule gave its status stays a Transfer Leg of its Transfer.
                 line.transfer?.takeUnless { reason is StatusReason.TransferLeg || reason is StatusReason.GuessedTransfer }
                     ?.let { DetailLine("Transfer", transfer(it, line, formats, today)) },
-                DetailLine("Eligible", if (line.eligible) "Yes, for a later Upload Plan; nothing is uploaded in this version" else "No"),
+                DetailLine("Eligible", if (line.eligible) "Yes, for the next Upload Plan" else "No"),
             )
         }
         return TransactionSheetUi(
@@ -302,13 +301,13 @@ object BankAccountTexts {
         )
     }
 
-    /** The closing line of a sheet: what waits for the Operator's decision, and where it is taken; nothing is uploaded in this version. */
+    /** The closing line of a sheet: what waits for the Operator's decision, and where it is taken. */
     private fun closing(line: TransactionLine): String = when {
         line.key.unreadable && line.status == TransactionStatus.NeedsReview ->
-            "It stays visible with its reason and waits for your decision below. Nothing is uploaded in this version."
-        line.status in WAITS_FOR_A_REVIEW_DECISION -> "It stays visible with its reason and waits for your Review Decision below. Nothing is uploaded in this version."
-        line.status == TransactionStatus.GuessedTransfer -> "It waits for your Transfer Decision on its Transfer. Nothing is uploaded in this version."
-        else -> "It stays visible with its reason. Nothing is uploaded in this version."
+            "It stays visible with its reason and waits for your decision below."
+        line.status in WAITS_FOR_A_REVIEW_DECISION -> "It stays visible with its reason and waits for your Review Decision below; it stays out of every Upload Plan until you decide."
+        line.status == TransactionStatus.GuessedTransfer -> "It waits for your Transfer Decision on its Transfer; it stays out of every Upload Plan until you decide."
+        else -> "It stays visible with its reason."
     }
 
     private val WAITS_FOR_A_REVIEW_DECISION = setOf(
@@ -391,6 +390,6 @@ object BankAccountTexts {
             statuses = SHOWN_STATUSES.map { status ->
                 StatusMeaningUi(status.text, meaning(status, view.boundaries, view.budgetAppName, formats, today), now(status))
             },
-            closing = "Nothing is written to ${view.budgetAppName} in this version.",
+            closing = "Nothing is written to ${view.budgetAppName} until you confirm an Upload Plan.",
         )
 }

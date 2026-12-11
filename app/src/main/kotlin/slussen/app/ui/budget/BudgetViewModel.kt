@@ -85,8 +85,10 @@ data class BudgetUi(
     val counts: String,
     val sources: List<SourceCard>,
     val bankAccounts: List<BankAccountCard>,
-    /** `budget.html#household-this-build`: the one line about the parts not built yet, for which no action is needed. */
-    val note: String? = null,
+    /** UC-006 step 1 (`budget.html`): Review Upload Plan with the count of Eligible Transactions. */
+    val upload: slussen.app.ui.upload.UploadEntryUi? = null,
+    /** BR-019: the outcome of the latest confirmed Upload Plan of this Budget, read back; null while none is stored. */
+    val lastUpload: String? = null,
     /** UC-008 A8, BR-006, BR-009 (`budget.html#recovery-blocked`): Uploads wait for First Upload Matching; null while none is open. */
     val firstUploadMatching: FirstUploadMatchingUi? = null,
     /** FR-040, UC-003 (`budget.html`, the states of Read again): the line of the Budget App with Read again and its answer. */
@@ -204,6 +206,8 @@ class BudgetViewModel(private val services: UiServices, private val budgetId: Lo
                 .mapNotNull { entry -> entry.service?.let { entry.name to it } }.toMap()
             // NFR-023 (review 4a): every read that suspends comes before the state is built, so that a line that changed meanwhile, such as Read again, is not overwritten.
             val (transfers, guessedLegs, guessedByBankAccount) = transfersEntry()
+            val notListed = quietly(emptySet()) { services.bankAccountsNotListed() }
+            val lastUpload = quietly(null) { services.uploads?.outcome(budgetId) }
             fun lines(blocked: List<Blocked>, dataProvider: ServiceKey?) =
                 blocked.map { BlockedLine(Texts.blocked(it, formats), remedyAction(it, serviceByName[it.subject] ?: dataProvider), Texts.advice(it, formats)) }
             mutableFailure.value = null
@@ -242,7 +246,8 @@ class BudgetViewModel(private val services: UiServices, private val budgetId: Lo
                         freshness = if (account.fileFormatId != null) FileImportTexts.freshness(account.freshness, formats) else freshness(account.freshness, formats),
                         counts = Texts.counts(account.notYetUploaded, account.notComparedYet),
                         balance = Texts.balance(account.balance, formats, now),
-                        blocked = lines(account.blocked, account.dataProviderId?.let(ServiceKey::dataProvider)),
+                        blocked = lines(account.blocked, account.dataProviderId?.let(ServiceKey::dataProvider)) +
+                            notListedLine(account.bankAccountId in notListed, account.name, workspace.budgetAppName),
                         balanceNotice = account.balanceInOtherCurrency?.let { Texts.balanceInOtherCurrencyNotice(it, formats) },
                         balanceRemedy = Texts.balanceRemedy(account.balance),
                         // UX-27 (review B6 F8): of what waits, the Transfer Legs of Guessed Transfers are decided in the Transfers, the rest on the Bank Account.
@@ -250,8 +255,12 @@ class BudgetViewModel(private val services: UiServices, private val budgetId: Lo
                         inTransfers = Texts.inGuessedTransfers(guessedByBankAccount[account.bankAccountId] ?: 0),
                     )
                 },
-                // `budget.html#household-this-build`: the one line about Uploads and the decisions, which are not built yet.
-                note = Texts.UPLOADS_NOT_IN_THIS_BUILD,
+                upload = slussen.app.ui.upload.UploadEntryUi(
+                    slussen.app.ui.upload.UploadTexts.entry(workspace.summary.notYetUploaded.eligible, workspace.firstUploadMatching != null),
+                    budgetId,
+                    workspace.summary.name,
+                ),
+                lastUpload = lastUpload?.let { slussen.app.ui.upload.UploadTexts.LAST_OUTCOME },
                 // UC-008 BR-009: The Budget shows that its Uploads wait for First Upload Matching, as information, never as an error.
                 firstUploadMatching = workspace.firstUploadMatching?.let { Texts.firstUploadMatching(it, workspace.budgetAppName) },
                 budgetAppLine = budgetAppLine(),
@@ -283,6 +292,15 @@ class BudgetViewModel(private val services: UiServices, private val budgetId: Lo
 
     private fun counts(counts: NotYetUploaded) = Texts.counts(counts, notComparedYet = 0)
 
+    /** NFR-023: a read for a line of the tab that fails leaves that line out, never the tab. */
+    private suspend fun <T> quietly(otherwise: T, read: suspend () -> T): T = try {
+        read()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        otherwise
+    }
+
     private fun freshness(at: Instant?, formats: Formats) =
         at?.let { "Freshness: data as of ${formats.dateTime(it)}" } ?: "Freshness: no data yet"
 }
@@ -310,3 +328,16 @@ fun remedyAction(blocked: Blocked, service: ServiceKey?): RemedyAction? {
         Remedy.StartOver -> RemedyAction(title, available = false, service = null, note = "in Settings")
     }
 }
+
+/** UC-008 BR-006 (G-45): the Blocked Reason of a Bank Account whose Budget Account the Budget App no longer lists, with its remedy. */
+fun notListedLine(notListed: Boolean, bankAccountName: String, budgetAppName: String): List<BlockedLine> =
+    if (!notListed) {
+        emptyList()
+    } else {
+        listOf(
+            BlockedLine(
+                Texts.budgetAccountNotListed(bankAccountName, budgetAppName),
+                RemedyAction(Texts.remedy(Remedy.MoveAccountMapping)!!, available = true, service = null, note = "in Account Mappings", accountMappings = true),
+            ),
+        )
+    }

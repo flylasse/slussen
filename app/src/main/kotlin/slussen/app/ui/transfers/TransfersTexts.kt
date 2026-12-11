@@ -25,7 +25,7 @@ import java.time.LocalDate
 /**
  * The texts of the Transfers of a Budget (UC-005; `docs/mockups/transfers.html`, `transfer-budget-account.html`), in
  * Slussen's glossary terms: the list, a selected Transfer, its Transfer Decisions and every answer of the core at the
- * control that asked. Nothing is uploaded in this version.
+ * control that asked.
  */
 /** UC-005 BR-005: the Transfer Leg [leg] (its Bank Account, date and amount) a Lonely Transfer was paired with at once, and whether it left a Transfer Slussen had proposed ([dissolved]). */
 data class PairedNow(val leg: String, val dissolved: Boolean)
@@ -45,13 +45,13 @@ object TransfersTexts {
 
     /** The one line about the Transfer Decisions (UC-005 step 2) and the Uploads, which this version does not have. */
     const val DECISIONS_NOTE =
-        "Open a Transfer to confirm it, split it, hold it back or choose another Budget Account. Nothing is uploaded in this version."
+        "Open a Transfer to confirm it, split it, hold it back or choose another Budget Account."
 
     /** NFR-023: why the Transfer cannot be left while its decision is on its way. */
     const val STAYS_OPEN = "This Transfer stays open until the answer is in; then you can close it or open another."
 
     /** The closing line of a selected Transfer. */
-    const val CLOSING = "A Transfer Decision can be changed until a Transfer Leg is uploaded, and each one is recorded in the Decision Journal. Nothing is uploaded in this version."
+    const val CLOSING = "A Transfer Decision can be changed until a Transfer Leg is uploaded, and each one is recorded in the Decision Journal."
 
     /** NFR-023: the Transfer Decisions of the opened Transfer could not be read; said in the sheet, never a crash. */
     const val DECISION_NOT_READ =
@@ -335,7 +335,7 @@ object TransfersTexts {
     private fun eligibleDetail(eligibility: TransferEligibility, view: BudgetTransfersView): String = when (eligibility) {
         is TransferEligibility.Eligible ->
             "Yes, for a later Upload Plan, as one linked transfer written through its ${eligibility.writtenThrough.bankAccountName} side, " +
-                "which is counted as one Eligible Transaction. Nothing is uploaded in this version."
+                "which is counted as one Eligible Transaction."
         is TransferEligibility.WaitsForReviewDecision ->
             "No: its ${eligibility.leg.bankAccountName} side is ${eligibility.leg.status?.text}, so the whole Transfer waits for your Review " +
                 "Decision on that Transfer Leg; decide on it, or split the Transfer."
@@ -430,7 +430,7 @@ object TransfersTexts {
 
     fun refusal(reason: OperationRefusal): String = when (reason) {
         OperationRefusal.UploadPlanAwaitingConfirmation -> "Not stored: unavailable while an Upload Plan awaits confirmation. Confirm or cancel it first."
-        OperationRefusal.UploadBeingWritten -> "Not stored: unavailable while an Upload is being written."
+        OperationRefusal.UploadBeingWritten -> "Not stored: unavailable while an Upload is being written; setup is paused until the Upload is written."
         OperationRefusal.StartNotFinished -> "Not stored: Slussen could not finish its start. Close Slussen and open it again."
     }
 

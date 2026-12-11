@@ -23,8 +23,10 @@ class UiFixture(
     appVersion: AppVersion = AppVersion.of(packageName = "slussen.app", versionName = "9.8.7"),
     /** The Import Identifiers the slice computes; a test passes a test-only digest to plant a collision (ADR-008 §5). */
     identify: (slussen.core.identity.ImportIdentifierInput) -> String = slussen.core.identity.ImportIdentifierProtocol::importIdentifier,
+    /** The declarations of the fake Budget App; a test of a capability gives its own (UC-006 BR-015, BR-016). */
+    budgetAppProfile: slussen.pluginapi.budgetapp.BudgetAppProfile = slussen.testing.FakeBudgetApp.PROFILE,
 ) {
-    val slice = TestSlice(startKind, unreadableParts, identify)
+    val slice = TestSlice(startKind, unreadableParts, identify, budgetAppProfile = budgetAppProfile)
     val zone: ZoneId = ZoneId.of("Europe/Stockholm")
 
     /** The device's periodic work of the Fetch Schedule, replaced for the JVM (UC-001 BR-013). */
@@ -35,6 +37,9 @@ class UiFixture(
 
     /** Makes the restart for Start Over fail, as an app that cannot be started again would. */
     var restartFails: Boolean = false
+
+    /** UC-008 BR-006 (G-45): the Budget Accounts the Budget App's latest list lacked, as a test plants them. */
+    val notListed = mutableSetOf<Long>()
 
     /** Whether the device allows Slussen's notifications (UC-001 BR-014); a test switches it. */
     var notificationsAllowed: Boolean = true
@@ -72,6 +77,11 @@ class UiFixture(
         startOver = slice.startOver,
         processScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
         firstUploadMatching = slice.startFirstUploadMatching,
+        uploads = slice.uploads,
+        bankAccountsNotListed = {
+            val lacked = slice.comparisonNotices.budgetAccountsNotListed() + notListed
+            slice.connectionStore.bankAccounts().filter { it.mapping?.budgetAccountId in lacked }.map { it.id }.toSet()
+        },
         restartForStartOver = { result ->
             if (restartFails) error("invented: the app could not be started again")
             restarted += result

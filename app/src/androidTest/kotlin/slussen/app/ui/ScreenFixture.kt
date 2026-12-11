@@ -48,6 +48,7 @@ class ScreenFixture(
             .map { slussen.app.ui.consent.ConsentProvider(it.key, it.stored.name) },
         applicationReturnAddress = slussen.testing.ExampleData.CONSENT_RETURN_ADDRESS,
         firstUploadMatching = slice.startFirstUploadMatching,
+        uploads = slice.uploads,
     )
 }
 

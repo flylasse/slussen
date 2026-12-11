@@ -94,6 +94,17 @@ import slussen.app.ui.consent.ConsentBannerTexts
 import slussen.app.ui.consent.bankConsentActionsOf
 import slussen.app.platform.browser.ConsentBrowser
 import slussen.core.port.ServiceKey
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxWidth
+import slussen.app.ui.components.Banner
+import slussen.app.ui.components.ScreenTitle
+import slussen.app.ui.upload.UploadAction
+import slussen.app.ui.upload.UploadActions
+import slussen.app.ui.upload.UploadScreen
+import slussen.app.ui.upload.UploadStage
+import slussen.app.ui.upload.UploadTexts
+import slussen.app.ui.upload.UploadViewModel
+import slussen.app.ui.upload.WaitingLineUi
 import kotlinx.coroutines.delay
 import java.time.Duration
 import java.util.Locale
@@ -165,6 +176,12 @@ sealed interface Screen {
 
     /** UC-008 A9: First Upload Matching, from the action "Start First Upload Matching" of the Overview and of every Budget. */
     data object FirstUploadMatching : Screen
+
+    /**
+     * UC-006: the Upload Plan of the Budget [budgetId], or of its Bank Account [bankAccountId], with the writing and the
+     * outcome; or the outcome read back. Leaving it before the confirmation discards the plan (BR-019).
+     */
+    data class Upload(val budgetId: Long, val name: String, val bankAccountId: Long? = null) : Screen
 }
 
 /**
@@ -174,23 +191,42 @@ sealed interface Screen {
  */
 @Composable
 fun SlussenScreens(services: UiServices, consentAnswers: ConsentAnswers, startedOver: StartedOverNotice = StartedOverNotice()) {
+    // UC-006 BR-019: one Upload for the whole app, so that a plan being written keeps its outcome whichever screen is shown.
+    val upload: UploadViewModel = viewModel(key = "upload") { UploadViewModel(services) }
+    val uploadUi by upload.state.collectAsState()
+    val leftNotice by upload.leftNotice.collectAsState()
     // A12 step 4 of UC-010 (`settings.html#started-over`): after Start Over, Slussen opens on Settings with the card naming the Banks.
-    val stack = remember { mutableStateListOf<Screen>(if (startedOver.card.value != null) Screen.Settings else Screen.Overview) }
+    val stack = remember {
+        mutableStateListOf<Screen>(if (startedOver.card.value != null) Screen.Settings else Screen.Overview).also { stack ->
+            // UC-006 BR-019: putting Slussen in the background or turning the device is not leaving: a plan shown, or one being written, is shown again.
+            upload.state.value?.takeIf { it.stage is UploadStage.Reading || it.stage is UploadStage.Awaiting || it.stage is UploadStage.Writing }?.let {
+                stack += Screen.Budget(it.budgetId, it.title)
+                stack += Screen.Upload(it.budgetId, it.title, it.bankAccountId)
+            }
+        }
+    }
     val startedOverCard by startedOver.card.collectAsState()
     val current = stack.last()
     // Review B6 F7: the screen that back returned to, so that it shows again what was open on it; null after go and tab.
     var returnedTo by remember { mutableStateOf<Screen?>(null) }
+    // UC-006 BR-019: leaving the Upload screen, by back or to another screen, discards a plan not confirmed; once confirmed it changes nothing.
+    fun leaving() {
+        if (stack.lastOrNull() is Screen.Upload) upload.left()
+    }
     fun go(screen: Screen) {
+        leaving()
         returnedTo = null
         stack.add(screen)
     }
     fun tab(screen: Screen) {
+        leaving()
         returnedTo = null
         stack.clear()
         stack.add(screen)
     }
     fun back() {
         if (stack.size > 1) {
+            leaving()
             stack.removeAt(stack.lastIndex)
             returnedTo = stack.last()
         }
@@ -290,6 +326,14 @@ fun SlussenScreens(services: UiServices, consentAnswers: ConsentAnswers, started
                     onDismiss = consentAnswers::dismiss,
                 )
             }
+            // UC-006 BR-005: while its Upload is being written, every other screen shows that setup is paused until it is written.
+            if (uploadUi?.stage is UploadStage.Writing && current !is Screen.Upload) {
+                uploadUi?.let { writing ->
+                    Box(Modifier.fillMaxWidth().clickable { go(Screen.Upload(writing.budgetId, writing.title, writing.bankAccountId)) }) {
+                        Banner(UploadTexts.writingBanner(services.budgetAppName), null)
+                    }
+                }
+            }
             when (current) {
                 Screen.Overview -> {
                     LaunchedEffect(current) { overview.load() }
@@ -322,6 +366,7 @@ fun SlussenScreens(services: UiServices, consentAnswers: ConsentAnswers, started
                     DisposableEffect(current) {
                         onDispose { fileImport.left { it is ImportPlace.Source && it.budgetId == current.budgetId } }
                     }
+                    DisposableEffect(current) { onDispose { upload.noticeSeen() } }
                     val budgetUi = vm.state.collectAsState().value
                     val budgetFailure = vm.failure.collectAsState().value
                     // NFR-023: a Budget whose stored status cannot be read says so on its tab.
@@ -334,6 +379,15 @@ fun SlussenScreens(services: UiServices, consentAnswers: ConsentAnswers, started
                             onReadAgain = vm::readAgain,
                             onBankAccount = { id -> go(Screen.BankAccount(id, current.budgetId)) },
                             onTransfers = { go(Screen.Transfers(current.budgetId, selectLeg = null)) },
+                            onUpload = { entry ->
+                                upload.open(entry.budgetId, entry.budgetName, entry.bankAccountId)
+                                go(Screen.Upload(entry.budgetId, entry.budgetName, entry.bankAccountId))
+                            },
+                            onLastUpload = {
+                                upload.showOutcome(current.budgetId, current.name)
+                                go(Screen.Upload(current.budgetId, current.name))
+                            },
+                            leftNotice = leftNotice?.takeIf { it.first == current.budgetId }?.second,
                             fileImport = { entry ->
                                 FileImportControl(
                                     fileImportUi.control(entry.place),
@@ -359,6 +413,10 @@ fun SlussenScreens(services: UiServices, consentAnswers: ConsentAnswers, started
                         onRemedy = ::remedy,
                         onTransfer = { leg -> go(Screen.Transfers(current.budgetId, leg)) },
                         review = reviewActionsOf(vm),
+                        onUpload = { entry ->
+                            upload.open(entry.budgetId, entry.budgetName, entry.bankAccountId)
+                            go(Screen.Upload(entry.budgetId, entry.budgetName, entry.bankAccountId))
+                        },
                     )
                 }
                 is Screen.Transfers -> {
@@ -378,6 +436,77 @@ fun SlussenScreens(services: UiServices, consentAnswers: ConsentAnswers, started
                             onAccountMappings = { go(Screen.AccountMappings) },
                         ),
                     )
+                }
+                is Screen.Upload -> {
+                    // A3 of UC-006: a decision taken from the plan opens on top of it; deciding is not leaving.
+                    var deciding by remember(current) { mutableStateOf<WaitingLineUi?>(null) }
+                    val entry = deciding
+                    val shown = uploadUi
+                    when {
+                        entry != null && !entry.transferDecision -> {
+                            val vm: BankAccountViewModel = viewModel(key = "plan-decide-${entry.bankAccountId}") { BankAccountViewModel(services, entry.bankAccountId) }
+                            LaunchedEffect(entry) { vm.load(entry.key) }
+                            BackHandler { vm.close(); deciding = null }
+                            BankAccountScreen(
+                                state = vm.state.collectAsState().value,
+                                onBack = { deciding = null },
+                                onOpen = vm::open,
+                                onStatuses = vm::openStatuses,
+                                onClose = { vm.close(); deciding = null },
+                                review = reviewActionsOf(vm),
+                            )
+                        }
+                        entry != null -> {
+                            val vm: TransfersViewModel = viewModel(key = "plan-transfers-${current.budgetId}") { TransfersViewModel(services, current.budgetId) }
+                            LaunchedEffect(entry) { vm.load(entry.key.id) }
+                            BackHandler { vm.close(); deciding = null }
+                            TransfersScreen(
+                                state = vm.state.collectAsState().value,
+                                onBack = { deciding = null },
+                                onOpen = vm::open,
+                                onClose = { vm.close(); deciding = null },
+                                decisions = transferDecisionActionsOf(
+                                    vm,
+                                    onReviewLeg = { leg ->
+                                        deciding = entry.copy(key = TransactionKey(unreadable = false, id = leg.storedBankTransaction), bankAccountId = leg.bankAccountId, transferDecision = false)
+                                    },
+                                    onAccountMappings = { go(Screen.AccountMappings) },
+                                ),
+                            )
+                        }
+                        shown != null -> {
+                            // A4: the plan shown is discarded at its expiry, whether or not its own timer fired.
+                            LaunchedEffect(shown.stage is UploadStage.Awaiting) {
+                                while (upload.state.value?.stage is UploadStage.Awaiting) {
+                                    delay(1_000)
+                                    upload.checkExpiry()
+                                }
+                            }
+                            UploadScreen(
+                                shown,
+                                UploadActions(
+                                    onBack = ::back,
+                                    onConfirm = upload::confirm,
+                                    onWrite = upload::write,
+                                    onNotNow = upload::notNow,
+                                    onCancel = upload::cancel,
+                                    onDecide = { deciding = it },
+                                    onAction = { action ->
+                                        when (action) {
+                                            UploadAction.ReviewAgain, UploadAction.TryAgain -> upload.open(current.budgetId, current.name, current.bankAccountId)
+                                            UploadAction.ShowOutcome -> upload.showOutcome(current.budgetId, current.name)
+                                            UploadAction.EnterCredentials -> go(Screen.Service(ServiceKey.budgetApp))
+                                            UploadAction.StartFirstUploadMatching -> go(Screen.FirstUploadMatching)
+                                            // A5: back to the review of the Budget.
+                                            UploadAction.ReviewBudget -> tab(Screen.Budget(current.budgetId, current.name))
+                                            UploadAction.AccountMappings -> go(Screen.AccountMappings)
+                                        }
+                                    },
+                                ),
+                            )
+                        }
+                        else -> ScreenTitle("Upload Plan", current.name, onBack = ::back)
+                    }
                 }
                 Screen.FirstUploadMatching -> {
                     val vm: FirstUploadMatchingViewModel = viewModel(key = "first-upload-matching") { FirstUploadMatchingViewModel(services) }

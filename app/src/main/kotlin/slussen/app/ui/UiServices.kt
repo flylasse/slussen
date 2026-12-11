@@ -88,6 +88,11 @@ class UiServices(
     val startOverRecord: slussen.core.port.StartOverRecord? = null,
     /** Start First Upload Matching (UC-008 A9): compare every Budget the Budget App lists, then the Operator's confirmation. */
     val firstUploadMatching: slussen.core.firstupload.StartFirstUploadMatching? = null,
-    /** For UC-006: the Upload Plan up to the Operator's confirmation (its screen comes with build-out phase C6). */
+    /** Upload to the Budget App (UC-006): the Upload Plan, its confirmation, its Upload and its outcome read back; null in a screen test without it. */
     val uploads: slussen.core.upload.Uploads? = null,
+    /**
+     * UC-008 BR-006 (G-45): the Bank Accounts mapped into a Budget Account the Budget App's latest list lacked, known only to
+     * this process; nothing of them is planned or sent until the Operator moves the Account Mapping (UC-009 A8).
+     */
+    val bankAccountsNotListed: suspend () -> Set<Long> = { emptySet() },
 )

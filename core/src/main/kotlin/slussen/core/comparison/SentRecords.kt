@@ -235,11 +235,44 @@ class SentGround(val data: ComparisonData) {
      * Whether the send [record], not yet known or unknown, can be sent again (UC-006 BR-007): [refusesReusedImportIdentifier]
      * is what the Budget App's part declares; [notListed] are the Budget Accounts the Budget App's latest list lacked.
      */
-    fun retry(record: StoredSentRecord, refusesReusedImportIdentifier: Boolean, notListed: Set<Long>): UnknownRetry = when {
+    fun retry(
+        record: StoredSentRecord,
+        refusesReusedImportIdentifier: Boolean,
+        notListed: Set<Long>,
+        linkedTransfers: Boolean = true,
+        linkedTo: Map<Long, Long>? = null,
+    ): UnknownRetry = when {
         // UC-004 BR-001: An Outcome Unknown cannot be retried when the Budget of its Sent Record's Budget Account is not served or the Budget App no longer lists that Budget Account.
         budgetOf(record.budgetAccountId)?.served != true || record.budgetAccountId in notListed -> UnknownRetry.CannotBeRetried
+        // UC-004 BR-001: nor when the Upload Plan never sends it again as it was sent (UC-006 BR-007), so that the Operator is offered A13 instead of waiting for a retry that never comes.
+        neverResent(record, notListed, linkedTransfers, linkedTo) -> UnknownRetry.CannotBeRetried
         refusesReusedImportIdentifier -> UnknownRetry.Retried
         else -> UnknownRetry.WaitsForDecision
+    }
+
+    /**
+     * Whether no Upload Plan can send [record] again as it was sent (ADR-007 §4): its Bank Account is a Retired Account
+     * (UC-009 A4) or not of its Budget's currency, or it was sent as a linked transfer and the Budget App's part links
+     * none ([linkedTransfers] false), or its other Budget Account is not known, not in that Budget, or not listed. The
+     * other Budget Account is the one the plan that last sent it named ([linkedTo], by the record's `id`, as O-6 reads it)
+     * or, where that is not read, the other side of the Transfer of its Bank Transaction, which no decision changes once a
+     * Transfer Leg is sent (UC-005 BR-008).
+     */
+    private fun neverResent(record: StoredSentRecord, notListed: Set<Long>, linkedTransfers: Boolean, linkedTo: Map<Long, Long>?): Boolean {
+        val budget = budgetOf(record.budgetAccountId) ?: return true
+        val transaction = transactions[record.storedBankTransaction]
+        val bankAccount = transaction?.let { sent -> data.bankAccounts.firstOrNull { it.id == sent.bankAccountId } }
+        if (bankAccount != null && (bankAccount.retired || bankAccount.currency != budget.currency)) return true
+        if (!record.sentAsTransfer) return false
+        if (!linkedTransfers) return true
+        val other = if (linkedTo != null) linkedTo[record.id] else otherSideOf(transaction)
+        return other == null || other == record.budgetAccountId || budget.budgetAccounts.none { it.id == other } || other in notListed
+    }
+
+    /** The Budget Account of the other side of the Transfer [transaction] is a Transfer Leg of, or null. */
+    private fun otherSideOf(transaction: StoredBankTransaction?): Long? {
+        val transfer = transaction?.transferId?.let { id -> data.transfers.firstOrNull { it.id == id } } ?: return null
+        return if (transaction.amount.thousandths < 0) transfer.inflowBudgetAccountId else transfer.outflowBudgetAccountId
     }
 
     /** The send of [transaction] whose outcome is not known, the latest first, or null when it has none. */
@@ -297,8 +330,15 @@ object SentRecords {
 
     // UC-004 BR-001: Whether an Outcome Unknown can be sent again is decided from stored data: its Budget served, its Budget Account listed, the Budget App refusing a reused Import Identifier.
     /** How the unknown send of [storedBankTransaction] in [data] can be sent again, or null when it has none. */
-    fun unknownRetry(storedBankTransaction: Long, data: ComparisonData, refusesReusedImportIdentifier: Boolean, notListed: Set<Long> = emptySet()): UnknownRetry? {
+    fun unknownRetry(
+        storedBankTransaction: Long,
+        data: ComparisonData,
+        refusesReusedImportIdentifier: Boolean,
+        notListed: Set<Long> = emptySet(),
+        linkedTransfers: Boolean = true,
+        linkedTo: Map<Long, Long>? = null,
+    ): UnknownRetry? {
         val ground = SentGround(data)
-        return ground.unknownSendOf(storedBankTransaction)?.let { ground.retry(it, refusesReusedImportIdentifier, notListed) }
+        return ground.unknownSendOf(storedBankTransaction)?.let { ground.retry(it, refusesReusedImportIdentifier, notListed, linkedTransfers, linkedTo) }
     }
 }

@@ -208,7 +208,7 @@ open class PlanGroundFixture {
         transactions.replaceAll { transaction -> statuses[transaction.id]?.let { transaction.copy(status = it) } ?: transaction }
     }
 
-    private fun dataOf(budgetId: Long): ComparisonData {
+    protected fun dataOf(budgetId: Long): ComparisonData {
         val ofBudget = budgets.single { it.id == budgetId }
         return ComparisonData(
             budgets = listOf(ofBudget),
