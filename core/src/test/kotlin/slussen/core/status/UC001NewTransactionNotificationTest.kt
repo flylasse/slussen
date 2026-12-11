@@ -59,6 +59,7 @@ class UC001NewTransactionNotificationTest {
             fundedByBudgetAccountId = null,
             transferPartnerBudgetAccountId = null,
             mapping = StoredAccountMapping(nextId++, id, budgetAccount.id, null),
+            importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-%012d".format(id)),
         )
         ids[name] = id
     }

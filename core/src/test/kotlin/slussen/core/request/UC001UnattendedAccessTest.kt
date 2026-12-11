@@ -141,6 +141,7 @@ class UC001UnattendedAccessTest {
                 identifiedAt = now,
                 startDate = null,
                 budgetAccountId = budgetAccountId(budgetAccount),
+                importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-${reference.hashCode().toUInt().toString().padStart(12, '0').take(12)}"),
             ),
         ) as AddOutcome.Added
         ).bankAccountId

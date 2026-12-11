@@ -531,6 +531,7 @@ class UC008CheckImportStatusViewModelTest {
                     identifiedAt = slice.clock.instant(),
                     startDate = null,
                     budgetAccountId = current,
+                    importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-000000000501"),
                 ),
             )
             assertTrue(added is AddOutcome.Added)
@@ -575,6 +576,7 @@ class UC008CheckImportStatusViewModelTest {
                     identifiedAt = slice.clock.instant(),
                     startDate = null,
                     budgetAccountId = current,
+                    importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-000000000502"),
                 ),
             )
             assertTrue(added is AddOutcome.Added)

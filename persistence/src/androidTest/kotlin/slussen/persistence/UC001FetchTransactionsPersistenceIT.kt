@@ -213,6 +213,7 @@ class UC001FetchTransactionsPersistenceIT {
                 identifiedAt = now,
                 startDate = null,
                 budgetAccountId = checking,
+                importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("6f1c2a4e-0b7d-4c1e-9a55-2f8e3b1c0d4a"),
             ),
         )
         return (added as AddOutcome.Added).bankAccountId
@@ -303,7 +304,7 @@ class UC001FetchTransactionsPersistenceIT {
     private val oct14 = LocalDate.of(2026, 10, 14)
 
     private fun delivered(vararg interpretable: DeliveredTransaction, unreadable: List<NewUnreadableTransaction> = emptyList()) =
-        DeliveredTransactions("example-feeds", now, interpretable.toList(), unreadable)
+        DeliveredTransactions("example-feeds", null, now, interpretable.toList(), unreadable)
 
     private fun tx(reference: String?, amount: Long, payee: String? = "Corner Grocer", memo: String? = null) =
         DeliveredTransaction(reference, oct14, Amount(amount), usd, payee, memo)
@@ -335,7 +336,7 @@ class UC001FetchTransactionsPersistenceIT {
         assertEquals(listOf(StableReferenceKind.Supplied, StableReferenceKind.None, StableReferenceKind.None), read.map { it.referenceKind })
         assertEquals(listOf(1, 1, 2), read.map { it.occurrenceNumber })
         assertEquals(
-            ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference("example-feeds", "TX-1")),
+            ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(null, "example-feeds", "TX-1")),
             read.first().importIdentifier,
         )
         assertTrue(read.all { it.status == null && it.transferId == null && it.firstSeenAt == now })

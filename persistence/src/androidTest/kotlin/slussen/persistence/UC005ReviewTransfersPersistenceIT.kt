@@ -142,6 +142,7 @@ class UC005ReviewTransfersPersistenceIT {
                         identifiedAt = now.minusSeconds(86400),
                         startDate = null,
                         budgetAccountId = budgetAccounts.getValue(budgetAccount),
+                        importIdentifierKey = slussen.core.identity.IdentifierKeys.generated(identifier),
                     ),
                 ) as AddOutcome.Added
                 ).bankAccountId
@@ -159,7 +160,7 @@ class UC005ReviewTransfersPersistenceIT {
         storage.fetches.storeBankAccountDelivery(
             BankAccountDelivery(
                 fetch, bankAccount, FetchResultOutcome.Fetched, transactions.size, balance = null,
-                transactions = DeliveredTransactions("example-feeds", now.minusSeconds(3600), transactions.toList(), emptyList()),
+                transactions = DeliveredTransactions("example-feeds", null, now.minusSeconds(3600), transactions.toList(), emptyList()),
             ),
         )
     }

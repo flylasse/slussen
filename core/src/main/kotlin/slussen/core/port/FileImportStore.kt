@@ -1,5 +1,6 @@
 package slussen.core.port
 
+import slussen.core.identity.IdentifierKey
 import slussen.pluginapi.value.Amount
 import slussen.pluginapi.value.CurrencyCode
 import java.time.Instant
@@ -37,6 +38,11 @@ data class TransactionFileToImport(
     val fileFormatId: Long,
     /** The Source Key of the File Format, which enters every Import Identifier (ADR-008 §2). */
     val sourceKey: String,
+    /**
+     * The identifier key of the Bank Account, which enters every Import Identifier of version 2 (ADR-008 §2a); null for
+     * a Bank Account without one, whose Import Identifiers stay of version 1.
+     */
+    val identifierKey: IdentifierKey?,
     /** `TRANSACTION_FILE.imported_at`, and the `first_seen_at` of every new Bank Transaction. */
     val importedAt: Instant,
     /** Every transaction the file delivered (UC-002 step 7: `transaction_count` is their number). */

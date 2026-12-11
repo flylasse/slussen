@@ -93,6 +93,7 @@ class UC003CompareWithTheBudgetAppViewModelTest {
                 identifiedAt = slice.clock.instant(),
                 startDate = null,
                 budgetAccountId = budgetAccounts.single { it.name == "Current" }.id,
+                importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-000000000701"),
             ),
         )
         checking

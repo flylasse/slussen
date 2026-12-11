@@ -126,12 +126,13 @@ class UC003CompareWithTheBudgetAppTest {
             fundedByBudgetAccountId = null,
             transferPartnerBudgetAccountId = null,
             mapping = StoredAccountMapping(nextId++, id, budgetAccount(budgetAccountName).id, null),
+            importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-%012d".format(id)),
         )
         return id
     }
 
     private fun identifier(reference: String) =
-        ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference("example-feeds", reference))
+        ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(null, "example-feeds", reference))
 
     /** A Bank Transaction a Fetch stored (UC-001 step 8), not compared yet (S-T-08). */
     private fun stored(

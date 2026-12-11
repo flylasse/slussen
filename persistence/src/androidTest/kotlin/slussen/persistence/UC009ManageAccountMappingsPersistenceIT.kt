@@ -91,6 +91,7 @@ class UC009ManageAccountMappingsPersistenceIT {
         identifiedAt = now,
         startDate = null,
         budgetAccountId = budgetAccountId,
+        importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("6f1c2a4e-0b7d-4c1e-9a55-2f8e3b1c0d4a"),
     )
 
     @Test

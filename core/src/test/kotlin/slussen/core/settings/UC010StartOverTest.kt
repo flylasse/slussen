@@ -136,13 +136,14 @@ class UC010StartOverTest {
             fundedByBudgetAccountId = null,
             transferPartnerBudgetAccountId = null,
             mapping = null,
+            importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-%012d".format(id)),
         )
         repeat(transactions) { stored(id, "TX-$id-$it", LocalDate.of(2026, 10, 14), amount(-(it + 1).toLong())) }
         return id
     }
 
     private fun identifier(reference: String) =
-        ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference("example-feeds", reference))
+        ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(null, "example-feeds", reference))
 
     private fun stored(bankAccountId: Long, reference: String, date: LocalDate, amount: Amount): Long {
         val id = nextId++

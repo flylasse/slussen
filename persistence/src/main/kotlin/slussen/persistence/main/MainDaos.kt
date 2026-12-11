@@ -6,6 +6,8 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import slussen.core.fetch.BankTransactionIntake
+import slussen.core.identity.IdentifierKey
+import slussen.core.identity.IdentifierKeys
 import slussen.core.identity.ImportIdentifierInput
 import slussen.core.port.BankAccountType
 import slussen.core.port.BankChoice
@@ -774,7 +776,11 @@ abstract class ConnectionDao : StateVersionDao {
         val ownReference = bankAccount.providerReference
         // UC-013 BR-011: A Bank Account whose reference is left out is never added; it is brought back first.
         if (ownProvider != null && ownReference != null && leftOutOf(ownProvider, ownReference) != null) return Added.LeftOut
-        val id = insert(bankAccount.copy(bankId = bankIdOf(bank)))
+        // UC-003 BR-002: The identifier key is written once, here, as the Bank Account is added; a key another Bank Account already holds is replaced by the form of its generated identifier (ADR-008 §2a).
+        val key = IdentifierKeys.unique(IdentifierKey(checkNotNull(bankAccount.importIdentifierKey)), bankAccount.generatedIdentifier) { candidate ->
+            bankAccountsWithKey(candidate.text) > 0
+        }
+        val id = insert(bankAccount.copy(bankId = bankIdOf(bank), importIdentifierKey = key.text))
         insert(AccountMappingEntity(bankAccountId = id, budgetAccountId = budgetAccountId, firstSentAt = null))
         val balanceProvider = bankAccount.balanceDataProviderId
         val balanceReference = bankAccount.balanceProviderReference
@@ -783,6 +789,10 @@ abstract class ConnectionDao : StateVersionDao {
         raiseStateVersion()
         return Added.Stored(id)
     }
+
+    /** How many Bank Accounts hold the identifier key [key] (ADR-008 §2a: no two share one). */
+    @Query("SELECT COUNT(*) FROM bank_account WHERE import_identifier_key = :key")
+    protected abstract suspend fun bankAccountsWithKey(key: String): Int
 
     @Query("SELECT * FROM left_out_bank_account ORDER BY id")
     abstract suspend fun leftOut(): List<LeftOutBankAccountEntity>

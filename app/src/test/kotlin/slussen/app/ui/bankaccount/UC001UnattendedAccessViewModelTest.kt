@@ -95,6 +95,7 @@ class UC001UnattendedAccessViewModelTest {
                     identifiedAt = now,
                     startDate = null,
                     budgetAccountId = current,
+                    importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-000000000777"),
                 ),
             ) as AddOutcome.Added
             ).bankAccountId

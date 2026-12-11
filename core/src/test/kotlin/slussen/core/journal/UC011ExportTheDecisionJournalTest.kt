@@ -124,12 +124,13 @@ class UC011ExportTheDecisionJournalTest {
             fundedByBudgetAccountId = null,
             transferPartnerBudgetAccountId = null,
             mapping = StoredAccountMapping(nextId++, id, budgetAccount("Checking").id, null),
+            importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-%012d".format(id)),
         )
         return id
     }
 
     private fun identifier(reference: String) =
-        ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference("example-feeds", reference))
+        ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(null, "example-feeds", reference))
 
     /** A Bank Transaction a Fetch stored, with a planted payee and memo. */
     private fun bankTransaction(bankAccountId: Long, reference: String, amount: Amount): String {
@@ -460,6 +461,7 @@ class UC011ExportTheDecisionJournalTest {
                     identifiedAt = now.minus(Duration.ofDays(2)),
                     startDate = null,
                     budgetAccountId = budgetAccount("Checking").id,
+                    importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-000000004410"),
                 ),
             ) as slussen.core.port.AddOutcome.Added
             ).bankAccountId
@@ -481,6 +483,7 @@ class UC011ExportTheDecisionJournalTest {
                     identifiedAt = now.minus(Duration.ofDays(2)),
                     startDate = null,
                     budgetAccountId = budgetAccount("Rewards Card").id,
+                    importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-000000001182"),
                 ),
             ) as slussen.core.port.AddOutcome.Added
             ).bankAccountId

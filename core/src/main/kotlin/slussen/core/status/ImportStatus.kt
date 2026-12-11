@@ -73,7 +73,7 @@ class ImportStatus(
     private val periodReadOwed: suspend (Long) -> Boolean = { false },
     /** The Offered Bank Accounts of `device.db` (UC-009 BR-009), from which UC-007 A6 is shown (BR-001: stored data only). */
     private val offered: suspend () -> List<StoredOfferedBankAccount> = { emptyList() },
-    /** UC-008 BR-006: whether a Bank Account has no `import_identifier_key`; [IdentifierKeys.lacksKey] until the key is stored. */
+    /** UC-008 BR-006: whether a Bank Account has no `import_identifier_key` ([IdentifierKeys.lacksKey]). */
     private val lacksIdentifierKey: (StoredBankAccount) -> Boolean = IdentifierKeys::lacksKey,
 ) {
     private val dataProviders: List<StoredDataProvider> get() = currentDataProviders()

@@ -104,6 +104,7 @@ class UC003CompareWithTheBudgetAppPersistenceIT {
                 identifiedAt = now.minusSeconds(86400),
                 startDate = null,
                 budgetAccountId = budget.budgetAccounts.single { it.name == "Checking" }.id,
+                importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("6f1c2a4e-0b7d-4c1e-9a55-2f8e3b1c0d4a"),
             ),
         ) as AddOutcome.Added
         val fetch = storage.fetches.recordFetch(NewFetch(feeds, now.minusSeconds(3600), StartedBy.Operator, FetchOutcome.Fetched), keep = 60)
@@ -112,6 +113,7 @@ class UC003CompareWithTheBudgetAppPersistenceIT {
                 fetch, added.bankAccountId, FetchResultOutcome.Fetched, 2, balance = null,
                 transactions = DeliveredTransactions(
                     "example-feeds",
+                    null,
                     now.minusSeconds(3600),
                     listOf(
                         DeliveredTransaction("TX-1", oct14, Amount(-42500), usd, "Corner Grocer", null),

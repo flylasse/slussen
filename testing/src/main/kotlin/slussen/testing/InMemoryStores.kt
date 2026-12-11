@@ -712,6 +712,10 @@ class InMemoryConnectionStore(val stateVersion: InMemoryStateVersion = InMemoryS
             fundedByBudgetAccountId = null,
             transferPartnerBudgetAccountId = null,
             mapping = StoredAccountMapping(nextId++, id, bankAccount.budgetAccountId, firstSentAt = null),
+            // UC-003 BR-002: the key the core derived, or the form of the generated identifier when another Bank Account holds it (ADR-008 §2a).
+            importIdentifierKey = slussen.core.identity.IdentifierKeys.unique(bankAccount.importIdentifierKey, bankAccount.generatedIdentifier) { key ->
+                bankAccountList.any { it.importIdentifierKey == key }
+            },
         )
         stateVersion.raise()
         return AddOutcome.Added(id)

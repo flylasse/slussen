@@ -89,6 +89,7 @@ class UC002ImportATransactionFilePersistenceIT {
                     identifiedAt = now,
                     startDate = null,
                     budgetAccountId = budgetAccounts.single { it.name == budgetAccount }.id,
+                    importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-00000000$suffix"),
                 ),
             ) as AddOutcome.Added
             ).bankAccountId
@@ -99,7 +100,7 @@ class UC002ImportATransactionFilePersistenceIT {
         FileTransaction(reference ?: "ref:$date:$amount:$payee", kind, date, Amount(amount), usd, payee, null)
 
     private fun file(prepared: Prepared, bankAccountId: Long, minute: Long, vararg transactions: FileTransaction, fileFormatId: Long = prepared.fileFormatId) =
-        TransactionFileToImport(bankAccountId, fileFormatId, sourceKey, now.plusSeconds(minute * 60), transactions.toList(), ExampleData.MATCHING_DATE_WINDOW_DAYS)
+        TransactionFileToImport(bankAccountId, fileFormatId, sourceKey, null, now.plusSeconds(minute * 60), transactions.toList(), ExampleData.MATCHING_DATE_WINDOW_DAYS)
 
     private fun stateVersion(storage: SlussenStorage): Long =
         storage.main.openHelper.readableDatabase.query("SELECT state_version FROM coordinator_state WHERE id = 1").use { it.moveToFirst(); it.getLong(0) }
@@ -113,10 +114,10 @@ class UC002ImportATransactionFilePersistenceIT {
         storage.fetches.bankTransactionsOf(id).map { Identity(it.bankAccountId, it.importIdentifier, it.stableReference, it.referenceKind, it.occurrenceNumber) }
     }
 
-    private fun r(reference: String) = ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(sourceKey, reference))
+    private fun r(reference: String) = ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(null, sourceKey, reference))
 
     private fun f(t: FileTransaction, occurrence: Int) = ImportIdentifierProtocol.importIdentifier(
-        ImportIdentifierInput.WithoutStableReference(sourceKey, t.bookedDate, t.amount, t.payee, t.memo, occurrence),
+        ImportIdentifierInput.WithoutStableReference(null, sourceKey, t.bookedDate, t.amount, t.payee, t.memo, occurrence),
     )
 
     @Test

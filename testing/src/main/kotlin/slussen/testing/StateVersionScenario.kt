@@ -120,6 +120,7 @@ class StateVersionScenario(
         identifiedAt = now,
         startDate = null,
         budgetAccountId = budgetAccountId,
+        importIdentifierKey = slussen.core.identity.IdentifierKeys.generated(generatedIdentifier),
     )
 
     /** Runs every step and returns them in order; an outcome other than the one a step expects fails the run. */
@@ -306,7 +307,7 @@ class StateVersionScenario(
         val delivery = BankAccountDelivery(
             fetchId, added.bankAccountId, FetchResultOutcome.Fetched, transactionCount = 1, balance = null,
             transactions = DeliveredTransactions(
-                "example-state-version-feeds", now.minusSeconds(3600),
+                "example-state-version-feeds", null, now.minusSeconds(3600),
                 listOf(DeliveredTransaction("TX-STATE-1", LocalDate.of(2026, 11, 25), Amount(-18_600), usd, "Riverside Apothecary", null)),
                 listOf(NewUnreadableTransaction(null, Amount(-7_250), usd, "Kiosk Nord", null, UnreadableTransactionReason.MissingDate)),
             ),

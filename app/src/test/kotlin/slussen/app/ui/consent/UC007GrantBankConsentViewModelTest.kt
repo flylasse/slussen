@@ -112,6 +112,7 @@ class UC007GrantBankConsentViewModelTest {
         type = BankAccountType.CreditCard, startDate = null, providerReference = reference, bankAccountFingerprint = null,
         balanceProviderReference = null, identifiedAt = Instant.parse("2026-09-01T08:00:00Z"), retired = false,
         fundedByBudgetAccountId = null, transferPartnerBudgetAccountId = null, mapping = null,
+        importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-0000000000$id"),
     ).also { slice.connectionStore.bankAccountList += it }
 
     // ---- #none-yet, #list, #expired ---------------------------------------------------------------------------------

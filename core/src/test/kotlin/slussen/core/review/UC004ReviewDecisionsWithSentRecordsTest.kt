@@ -99,12 +99,13 @@ class UC004ReviewDecisionsWithSentRecordsTest {
             fundedByBudgetAccountId = null,
             transferPartnerBudgetAccountId = transferPartner?.let { budgetAccountId(it) },
             mapping = StoredAccountMapping(nextId++, id, budgetAccountId(budgetAccountName), null),
+            importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-%012d".format(id)),
         )
         return id
     }
 
     private fun identifier(reference: String) =
-        ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference("example-feeds", reference))
+        ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(null, "example-feeds", reference))
 
     private fun stored(bankAccountId: Long, reference: String?, date: LocalDate, amount: Amount, payee: String = "PLANTED-PAYEE", memo: String? = null): Long {
         val id = nextId++

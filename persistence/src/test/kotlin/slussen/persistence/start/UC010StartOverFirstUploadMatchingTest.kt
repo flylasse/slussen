@@ -59,8 +59,14 @@ class UC010StartOverFirstUploadMatchingTest {
     private val readable = DatabaseCheck { true }
     private val oct14 = LocalDate.of(2026, 10, 14)
 
+    /**
+     * The key O-15 gives Kestrel Checking, which Kestrel Feeds identifies by its reference and gives no number for:
+     * `P:` with the Source Key and the reference (ADR-008 §2a), derived again after Start Over from the same Source.
+     */
+    private val checkingKey = slussen.core.identity.IdentifierKey("P:13:example-feeds9:acct-4410")
+
     private fun identifier(reference: String) =
-        ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference("example-feeds", reference))
+        ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(checkingKey, "example-feeds", reference))
 
     /** Credentials, Budgets served, Kestrel Checking mapped, and the Data Provider and the Budget App answering. */
     private suspend fun TestSlice.inUse(): Long {
@@ -76,6 +82,10 @@ class UC010StartOverFirstUploadMatchingTest {
                     balanceDataProviderId = null, balanceProviderReference = null, name = "Kestrel Checking", currency = USD,
                     type = BankAccountType.Checking, providerReference = "acct-4410", bankAccountFingerprint = null,
                     identifiedAt = clock.instant(), startDate = null, budgetAccountId = checking,
+                    // S-B-100: the key the core derives as it adds the Bank Account (O-15), the same on every installation.
+                    importIdentifierKey = slussen.core.identity.IdentifierKeys.keyOf(
+                        null, "example-feeds", "acct-4410", "00000000-0000-4000-8000-%012d".format(System.identityHashCode(this).toLong()),
+                    ),
                 ),
             ) as AddOutcome.Added
             ).bankAccountId
@@ -105,7 +115,7 @@ class UC010StartOverFirstUploadMatchingTest {
 
     @Test
     @UseCase(id = "UC-010", scenario = "A12: Start Over")
-    @DisplayName("A12 step 4, UC-006 BR-017: after Start Over itself, with the same Bank Transactions fetched again, a First Upload Matching holds every Upload back and those Slussen had uploaded are Already In Budget App, never Eligible")
+    @DisplayName("A12 step 4, UC-006 BR-017, S-B-100: after Start Over itself, the same Bank Account added again from the same Source gets the same identifier key, and with the same Bank Transactions fetched again, a First Upload Matching holds every Upload back and those Slussen had uploaded are Already In Budget App by their Import Identifiers, never Eligible")
     fun afterStartOverNothingIsEligibleBeforeFirstUploadMatching() = runTest {
         val old = TestSlice()
         val oldAccount = old.inUse()
@@ -139,6 +149,8 @@ class UC010StartOverFirstUploadMatchingTest {
         val fresh = TestSlice(startKind = outcome.kind)
         fresh.firstUploadMatchingStore.open(outcome.firstUploadMatchingCause!!, fresh.clock.instant())
         val account = fresh.inUse()
+        assertEquals(old.connectionStore.bankAccounts().single().importIdentifierKey, fresh.connectionStore.bankAccounts().single().importIdentifierKey)
+        assertEquals(checkingKey, fresh.connectionStore.bankAccounts().single().importIdentifierKey)
         assertNotNull(fresh.status.overview().firstUploadMatching, "before any Comparison a First Upload Matching holds every Upload back")
 
         assertTrue(fresh.fetch.fetch(fresh.feedsKey) is FetchStart.Ran)

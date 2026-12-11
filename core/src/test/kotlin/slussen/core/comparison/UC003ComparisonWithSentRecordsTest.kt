@@ -122,6 +122,7 @@ class UC003ComparisonWithSentRecordsTest {
             fundedByBudgetAccountId = null,
             transferPartnerBudgetAccountId = transferPartner?.let { budgetAccountId(it) },
             mapping = budgetAccountName?.let { StoredAccountMapping(nextId++, id, budgetAccountId(it), null) },
+            importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-%012d".format(id)),
         )
         return id
     }
@@ -131,7 +132,7 @@ class UC003ComparisonWithSentRecordsTest {
     private suspend fun reserve() = bankAccount("Kestrel Reserve", "Reserve Savings")
 
     private fun identifier(reference: String) =
-        ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference("example-feeds", reference))
+        ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(null, "example-feeds", reference))
 
     private fun reUploadIdentifier(own: String, occurrence: Int) =
         ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.ReUpload(own, occurrence))
@@ -825,6 +826,31 @@ class UC003ComparisonWithSentRecordsTest {
 
         assertEquals(TransactionStatus.NeedsReview, status(first))
         assertEquals(TransactionStatus.NeedsReview, status(second))
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-008", "BR-019"])
+    @DisplayName("BR-008 (S-B-100): a Bank Account of a File Format whose G: key cannot be derived again, added on a new installation: its earlier Upload, under the Import Identifier of its earlier key, sits in a Budget this installation does not map; while First Upload Matching is open the Bank Transaction resembling it is Needs Review, never New")
+    fun anEarlierUploadUnderAKeyNotDerivedAgainIsNeedsReviewWhereverItIs() = runTest {
+        ready()
+        val hsa = bankAccount("Harbor HSA", "Checking", fileFormat = true)
+        val line = stored(hsa, null, oct12, amount(-42))
+        val sourceKey = slice.plugins.fileFormats.single().sourceKey
+        fun f(key: slussen.core.identity.IdentifierKey?) = ImportIdentifierProtocol.importIdentifier(
+            ImportIdentifierInput.WithoutStableReference(key, sourceKey, oct12, amount(-42), "PLANTED-PAYEE", null, 1),
+        )
+        val ownKey = slice.connectionStore.bankAccountList.single { it.id == hsa }.importIdentifierKey
+        slice.importStatusStore.bankTransactions.replaceAll { if (it.id == line) it.copy(importIdentifier = f(ownKey)) else it }
+        val earlier = f(slussen.core.identity.IdentifierKeys.generated("0f8c2b6e-9a41-4d3c-8e57-2b9d6a1c4f80"))
+        assertNotEquals(earlier, transaction(line).importIdentifier, "another key, another Import Identifier")
+        slice.firstUploadMatchingStore.open(FirstUploadMatchingCause.NewInstallation, now.minus(Duration.ofHours(3)))
+        slice.budgetApp.reader.readBudgetsAnswer = ReadResult.Answered(ExampleData.budgetsRead() + elsewhereBudget())
+        answers["budget-old"] = listOf(read("ynab-old", oct12, amount(-42), account = "ba-old", importIdentifier = earlier))
+
+        compare()
+
+        assertEquals(TransactionStatus.NeedsReview, status(line))
+        assertEquals(0, eligible(hsa))
     }
 
     // ---- Transfers with Sent Records (UC-005 BR-005, BR-008, BR-009, BR-010; Q-07, Q-10) ----------------------------------

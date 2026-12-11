@@ -1,6 +1,7 @@
 package slussen.persistence
 
 import slussen.core.comparison.EligibleTransactions
+import slussen.core.identity.IdentifierKey
 import slussen.core.identity.ImportIdentifierInput
 import slussen.core.identity.ImportIdentifierProtocol
 import slussen.core.port.AddOutcome
@@ -224,6 +225,7 @@ class RoomConnectionStore(private val dao: ConnectionDao) : ConnectionStore {
                 fundedByBudgetAccountId = e.fundedByBudgetAccountId,
                 transferPartnerBudgetAccountId = e.transferPartnerBudgetAccountId,
                 mapping = mappings[e.id]?.let { StoredAccountMapping(it.id, it.bankAccountId, it.budgetAccountId, it.firstSentAt) },
+                importIdentifierKey = e.importIdentifierKey?.let(::IdentifierKey),
             )
         }
     }
@@ -291,6 +293,7 @@ class RoomConnectionStore(private val dao: ConnectionDao) : ConnectionStore {
             retired = false,
             fundedByBudgetAccountId = null,
             transferPartnerBudgetAccountId = null,
+            importIdentifierKey = bankAccount.importIdentifierKey.text,
         )
         return when (val added = dao.add(entity, bankAccount.bank, bankAccount.budgetAccountId)) {
             is ConnectionDao.Added.Stored -> AddOutcome.Added(added.bankAccountId)

@@ -44,10 +44,13 @@ class UC002ImportTransactionFileWithTheRealFileFormatTest {
     private fun identities(): List<Identity> =
         slice.importStatusStore.bankTransactions.map { Identity(it.stableReference, it.referenceKind, it.occurrenceNumber, it.importIdentifier) }
 
+    /** The identifier key Harbor Health Savings is added with (ADR-008 §2a): its Import Identifiers are of version 2. */
+    private val harborKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-0000000d3f11")
+
     /** A Bank Transaction stored with [reference] as its Derived Stable Reference: Import Identifier of kind R with `hsa-csv`. */
     private fun named(reference: String) = Identity(
         reference, StableReferenceKind.Derived, 1,
-        ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference("hsa-csv", reference)),
+        ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(harborKey, "hsa-csv", reference)),
     )
 
     private suspend fun harborAccount(): Long {
@@ -72,6 +75,7 @@ class UC002ImportTransactionFileWithTheRealFileFormatTest {
                 identifiedAt = slice.clock.instant(),
                 startDate = null,
                 budgetAccountId = budgetAccountId,
+                importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-0000000d3f11"),
             ),
         )
         return (added as AddOutcome.Added).bankAccountId
@@ -120,7 +124,7 @@ class UC002ImportTransactionFileWithTheRealFileFormatTest {
     private fun unnamed(date: String, amountThousandths: Long, payee: String, occurrence: Int) = Identity(
         null, StableReferenceKind.None, occurrence,
         ImportIdentifierProtocol.importIdentifier(
-            ImportIdentifierInput.WithoutStableReference("hsa-csv", java.time.LocalDate.parse(date), Amount(amountThousandths), payee, null, occurrence),
+            ImportIdentifierInput.WithoutStableReference(harborKey, "hsa-csv", java.time.LocalDate.parse(date), Amount(amountThousandths), payee, null, occurrence),
         ),
     )
 

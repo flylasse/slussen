@@ -121,6 +121,7 @@ class UC007GrantBankConsentTest {
             fundedByBudgetAccountId = null,
             transferPartnerBudgetAccountId = null,
             mapping = null,
+            importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-0000000000${id.toString().padStart(2, '0')}"),
         ).also { slice.connectionStore.bankAccountList += it }
 
     private suspend fun started(reference: String = bank): StartOutcome.Started =

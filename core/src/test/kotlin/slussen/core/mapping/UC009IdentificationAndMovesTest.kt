@@ -125,6 +125,7 @@ class UC009IdentificationAndMovesTest {
             fundedByBudgetAccountId = null,
             transferPartnerBudgetAccountId = null,
             mapping = budgetAccountName?.let { StoredAccountMapping(nextId++, id, budgetAccount(it), null) },
+            importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-%012d".format(id)),
         )
         return id
     }
@@ -146,7 +147,7 @@ class UC009IdentificationAndMovesTest {
             stableReference = reference,
             referenceKind = StableReferenceKind.Supplied,
             occurrenceNumber = 1,
-            importIdentifier = ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference("example-feeds", reference)),
+            importIdentifier = ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(null, "example-feeds", reference)),
             bookedDate = date,
             amount = amount,
             currency = USD,

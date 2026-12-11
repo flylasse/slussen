@@ -64,6 +64,7 @@ class UC014ManageServiceCredentialsTest {
                 identifiedAt = slice.clock.instant(),
                 startDate = null,
                 budgetAccountId = budget.budgetAccounts.first().id,
+                importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-000000000001"),
             ),
         )
     }

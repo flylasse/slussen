@@ -68,6 +68,18 @@ class SchemaVersionCheckTest {
     }
 
     @Test
+    @DisplayName("NFR-017: a planted change to committed version 6 of slussen.db is refused: version 6 is final since version 7 was added (ADR-002 §7, S-B-101)")
+    fun aChangedVersion6OfSlussenDbIsRefused() {
+        val name = "slussen.persistence.main.SlussenDatabase"
+        val committed = RoomSchemas.file(RoomSchemas.committed, SlussenDatabase::class, 6).readText()
+        val planted = committed.replace("`transfer_partner_budget_account_id` INTEGER, FOREIGN KEY", "`transfer_partner_budget_account_id` INTEGER, `import_identifier_key` TEXT, FOREIGN KEY")
+
+        assertEquals(null, changeOfFinalVersion(name, 6, committed))
+        assertTrue(planted != committed, "the planted column lands in the table of bank_account")
+        assertTrue(changeOfFinalVersion(name, 6, planted)!!.contains("$name version 6"))
+    }
+
+    @Test
     @DisplayName("NFR-017: a planted change to committed version 1 of device.db is refused: version 1 is final since version 2 was added (ADR-002 §7, S-B-45)")
     fun aChangedVersion1OfDeviceDbIsRefused() {
         val name = "slussen.persistence.device.DeviceDatabase"
@@ -97,8 +109,9 @@ class SchemaVersionCheckTest {
         /**
          * The SHA-256 of the committed schema file of every version older than the current one, line endings read as LF
          * (`.gitattributes` checks text out with CRLF on Windows), taken from the file as committed: version 1 at the
-         * baseline `96712aa`, versions 2, 3, 4 and 5 as committed with their Migrations (ADR-002 §7, S-39). Version 5 is
-         * final since version 6 was added (build-out plan §3). Version 1 of `device.db` is final since its version 2 was
+         * baseline `96712aa`, versions 2, 3, 4, 5 and 6 as committed with their Migrations (ADR-002 §7, S-39). Version 5 is
+         * final since version 6 was added (build-out plan §3); version 6, as committed at `d4b9e5b` (phase W2-1), since
+         * version 7 was added (S-B-101). Version 1 of `device.db` is final since its version 2 was
          * added (S-B-45, phase E1): pinned as committed, unchanged since the merge `16f975c` that carries the baseline.
          */
         val FINAL_VERSIONS: Map<String, Map<Int, String>> = mapOf(
@@ -108,6 +121,7 @@ class SchemaVersionCheckTest {
                 3 to "6d66b0b9ec8bc333eda57a05f393213a7e9dc62e37b748ca16fd06057a150e4d",
                 4 to "fc49c92ba11a33a377f521f0ca8670b8d4738bd5cd3c95bf024e9fab5852f247",
                 5 to "ea41deba3498682d329e4cc2d4880d676048155c95ece84132a39b1a9aa44213",
+                6 to "85bc9c58378d4f18dc32d4237832b7909b0899a4122ad0ab2d1bc1f1aab27a36",
             ),
             "slussen.persistence.device.DeviceDatabase" to mapOf(
                 1 to "985143f6c4f9434cd1f731b56330b1a1b5041b6c40efd0547e3da83aa652dd81",

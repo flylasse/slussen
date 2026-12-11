@@ -1,5 +1,6 @@
 package slussen.core.port
 
+import slussen.core.identity.IdentifierKey
 import slussen.pluginapi.value.Amount
 import slussen.pluginapi.value.CurrencyCode
 import java.time.Instant
@@ -66,6 +67,12 @@ data class StoredBankAccount(
     /** `transfer_partner_budget_account_id`: only a Bank Account that is not a Credit Card has one. */
     val transferPartnerBudgetAccountId: Long?,
     val mapping: StoredAccountMapping?,
+    /**
+     * `import_identifier_key` (ADR-008 §2a, S-B-100): set once when the Bank Account is added and never changed; null for
+     * a Bank Account whose Import Identifiers are of version 1, which nothing is uploaded from (UC-008 BR-006). Its
+     * [IdentifierKey.toString] shows nothing of it.
+     */
+    val importIdentifierKey: IdentifierKey?,
 )
 
 /** `ACCOUNT_MAPPING` (entity model) as stored. */
@@ -115,6 +122,11 @@ data class NewBankAccount(
     val identifiedAt: Instant,
     val startDate: LocalDate?,
     val budgetAccountId: Long,
+    /**
+     * The identifier key the core derived by ADR-008 §2a (`IdentifierKeys.keyOf`); O-15 stores it, or the `G:` form when
+     * another Bank Account already holds it, in the same transaction (`IdentifierKeys.unique`). Never written again.
+     */
+    val importIdentifierKey: IdentifierKey,
 )
 
 /** The outcome of O-15 `addBankAccount`. */

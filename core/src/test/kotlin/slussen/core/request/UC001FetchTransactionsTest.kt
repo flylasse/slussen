@@ -290,6 +290,7 @@ class UC001FetchTransactionsTest {
                 identifiedAt = identifiedAt,
                 startDate = null,
                 budgetAccountId = budgetAccountId(budgetAccount),
+                importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-${reference.takeLast(4).padStart(12, '0')}"),
             ),
         ) as AddOutcome.Added
         ).bankAccountId
@@ -313,6 +314,7 @@ class UC001FetchTransactionsTest {
                 identifiedAt = slice.clock.instant(),
                 startDate = null,
                 budgetAccountId = budgetAccountId(budgetAccount),
+                importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-00000000f11e"),
             ),
         ) as AddOutcome.Added
         ).bankAccountId
@@ -1527,7 +1529,10 @@ class UC001FetchTransactionsTest {
     /** The Decision Journal entries of step 9 among [entries]; the Comparison of step 10 records its own (UC-003 step 6). */
     private fun stepNine(entries: List<JournalEntry>) = entries.filterNot { it.details.startsWith("Transaction Status changed") }
 
-    private fun r(reference: String) = ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference("example-feeds", reference))
+    /** The identifier key Kestrel Checking (`acct-4410`) is added with here (ADR-008 §2a): its Import Identifiers are of version 2. */
+    private val checkingKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-000000004410")
+
+    private fun r(reference: String) = ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(checkingKey, "example-feeds", reference))
 
     private val oct14: LocalDate = LocalDate.of(2026, 10, 14)
 
@@ -1633,7 +1638,7 @@ class UC001FetchTransactionsTest {
         assertTrue(first.all { it.stableReference == null && it.referenceKind == StableReferenceKind.None })
         val expected = (1..2).map {
             ImportIdentifierProtocol.importIdentifier(
-                ImportIdentifierInput.WithoutStableReference("example-feeds", oct14, amount(-4, 500), "Harbor Caf\u00e9", null, it),
+                ImportIdentifierInput.WithoutStableReference(checkingKey, "example-feeds", oct14, amount(-4, 500), "Harbor Caf\u00e9", null, it),
             )
         }
         assertEquals(expected, first.take(2).map { it.importIdentifier })
@@ -1814,6 +1819,7 @@ class UC001FetchTransactionsTest {
                     identifiedAt = planted.clock.instant(),
                     startDate = null,
                     budgetAccountId = budgetAccount,
+                    importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-000000004410"),
                 ),
             ) as AddOutcome.Added
             ).bankAccountId

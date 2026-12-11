@@ -89,6 +89,7 @@ class UC002ImportATransactionFileViewModelTest {
                     identifiedAt = slice.clock.instant(),
                     startDate = null,
                     budgetAccountId = budgetAccountId(budgetAccount),
+                    importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-00000000$suffix"),
                 ),
             ) as AddOutcome.Added
             ).bankAccountId
@@ -515,6 +516,7 @@ class UC002ImportATransactionFileViewModelTest {
                     "00000000-0000-4000-8000-00000000f11e", BankChoice.Named("Harbor Health Trust"), null, null,
                     slice.plugins.fileFormats.single().id, null, null, "Harbor Health Savings", USD, BankAccountType.Savings, null, null,
                     slice.clock.instant(), null, slice.connectionStore.budgets().flatMap { it.budgetAccounts }.single { it.name == "Health Savings" }.id,
+                    importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-00000000f11e"),
                 ),
             )
         }

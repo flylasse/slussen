@@ -24,7 +24,9 @@ import java.time.LocalDate
  * [SlussenMigrations.MIGRATION_4_5]; version 6 adds every remaining table of the entity model and of ADR-002 §2
  * (`review_decision`, `upload_plan`, `eligible_transaction`, `sent_record`, `transfer_counterpart`, `upload_plan_item`,
  * `transaction_file`) and lets `transfer.outflow_budget_account_id` be empty (S-B-05; build-out plan §3) with
- * [SlussenMigrations.MIGRATION_5_6], which rebuilds `transfer` and keeps every Transfer and Transfer Leg. Every later
+ * [SlussenMigrations.MIGRATION_5_6], which rebuilds `transfer` and keeps every Transfer and Transfer Leg; version 7 adds
+ * `bank_account.import_identifier_key` (S-B-101) with [SlussenMigrations.MIGRATION_6_7], which gives every Bank Account
+ * its key and rewrites the stored Import Identifiers to version 2 while no Sent Record exists, all or nothing. Every later
  * schema change, also a table a later slice adds, raises the version by one, commits its schema file and adds a Migration
  * from the version before.
  */
@@ -60,7 +62,7 @@ import java.time.LocalDate
         UploadPlanItemEntity::class,
         TransactionFileEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 @TypeConverters(StorageConverters::class)
@@ -176,7 +178,13 @@ data class BudgetAccountEntity(
     @ColumnInfo(name = "balance_read_at") val balanceReadAt: Instant?,
 )
 
-/** `BANK_ACCOUNT` (entity model); `generated_identifier` has a unique index and never changes (ADR-002 §2). */
+/**
+ * `BANK_ACCOUNT` (entity model); `generated_identifier` has a unique index and never changes (ADR-002 §2).
+ * `import_identifier_key` (S-B-101) is the last column, where `ALTER TABLE ... ADD COLUMN` of [SlussenMigrations.MIGRATION_6_7]
+ * puts it, so that a migrated `slussen.db` holds the same table as a new one. It is written only by O-15
+ * ([ConnectionDao.add]) and once by that Migration, never by an update (ADR-008 §2a); no index makes it unique, the core
+ * does (`IdentifierKeys.unique`). [toString] shows neither it nor the identification, which are sensitive.
+ */
 @Entity(
     tableName = "bank_account",
     indices = [
@@ -222,7 +230,10 @@ data class BankAccountEntity(
     @ColumnInfo(name = "retired") val retired: Boolean,
     @ColumnInfo(name = "funded_by_budget_account_id") val fundedByBudgetAccountId: Long?,
     @ColumnInfo(name = "transfer_partner_budget_account_id") val transferPartnerBudgetAccountId: Long?,
-)
+    @ColumnInfo(name = "import_identifier_key") val importIdentifierKey: String?,
+) {
+    override fun toString(): String = "BankAccountEntity(id=$id)"
+}
 
 /** `ACCOUNT_MAPPING` (entity model): a Bank Account has at most one, a Budget Account receives through at most one. */
 @Entity(

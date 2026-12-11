@@ -11,6 +11,10 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
+import slussen.core.identity.IdentifierKey
+import slussen.core.identity.IdentifierKeys
+import slussen.core.identity.ImportIdentifierInput
+import slussen.core.identity.ImportIdentifierProtocol
 import slussen.core.port.BankAccountDelivery
 import slussen.core.port.FetchOutcome
 import slussen.core.port.FetchResultOutcome
@@ -63,6 +67,27 @@ class SlussenDatabaseMigrationIT {
     private fun SupportSQLiteDatabase.everything(tables: List<String>): Map<String, List<List<String?>>> =
         tables.associateWith { select("SELECT * FROM `$it` ORDER BY rowid") }
 
+    /**
+     * What every Migration keeps (ADR-002 §7): every value of [tables], read column by column, except the identifier key
+     * version 7 adds to `bank_account` and the Import Identifiers of `bank_transaction` it rewrites (S-B-101), which the
+     * tests check apart.
+     */
+    private fun SupportSQLiteDatabase.kept(tables: List<String>): Map<String, List<List<String?>>> = tables.associateWith { table ->
+        val columns = select("PRAGMA table_info(`$table`)").map { it[1]!! }
+            .filterNot { (table == "bank_account" && it == "import_identifier_key") || (table == "bank_transaction" && it == "import_identifier") }
+        select("SELECT ${columns.joinToString(", ") { "`$it`" }} FROM `$table` ORDER BY rowid")
+    }
+
+    private fun SupportSQLiteDatabase.keys(): List<List<String?>> = select("SELECT id, import_identifier_key FROM bank_account ORDER BY id")
+
+    /** The version 2 Import Identifier of kind R under [key] (ADR-008 §2a). */
+    private fun r(key: String, reference: String, sourceKey: String = "example-feeds") =
+        ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(IdentifierKey(key), sourceKey, reference))
+
+    /** The version 2 Import Identifier of kind F under [key], payee and memo absent (ADR-008 §2a). */
+    private fun f(key: String, date: LocalDate, amount: Long, occurrence: Int, sourceKey: String = "example-feeds") =
+        ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithoutStableReference(IdentifierKey(key), sourceKey, date, Amount(amount), null, null, occurrence))
+
     /** Invented rows in every table of version 1 (C-005), with their foreign keys satisfied. */
     private fun SupportSQLiteDatabase.inventedVersion1Data() {
         listOf(
@@ -98,11 +123,12 @@ class SlussenDatabaseMigrationIT {
             db.inventedVersion1Data()
             val tables = db.tables()
             assertTrue(tables.all { db.select("SELECT COUNT(*) FROM `$it`").single().single() != "0" }, "every table holds a row")
-            tables to db.everything(tables)
+            tables to db.kept(tables)
         }
 
         helper.runMigrationsAndValidate(name, CURRENT_VERSION, true, *SlussenMigrations.ALL).use { db ->
-            assertEquals(before, db.everything(version1Tables))
+            assertEquals(before, db.kept(version1Tables))
+            assertEquals(INVENTED_KEYS.take(1), db.keys())
             assertTrue(db.select("PRAGMA foreign_key_check").isEmpty())
             assertTrue(db.tables().containsAll(listOf("left_out_bank_account", "account_balance", "fetch_result") + NEW_IN_VERSION_4 + NEW_IN_VERSION_5 + NEW_IN_VERSION_6))
             assertEquals(DEFAULT_DESCRIPTIONS, db.select("SELECT kind, text FROM transfer_description ORDER BY id"))
@@ -117,11 +143,12 @@ class SlussenDatabaseMigrationIT {
             db.inventedVersion2Data()
             val tables = db.tables()
             assertTrue(tables.all { db.select("SELECT COUNT(*) FROM `$it`").single().single() != "0" }, "every table holds a row")
-            tables to db.everything(tables)
+            tables to db.kept(tables)
         }
 
         helper.runMigrationsAndValidate(name, CURRENT_VERSION, true, *SlussenMigrations.ALL).use { db ->
-            assertEquals(before, db.everything(version2Tables))
+            assertEquals(before, db.kept(version2Tables))
+            assertEquals(INVENTED_KEYS.take(1), db.keys())
             assertTrue(db.select("PRAGMA foreign_key_check").isEmpty())
             assertEquals((listOf("account_balance", "fetch_result") + NEW_IN_VERSION_4 + NEW_IN_VERSION_5 + NEW_IN_VERSION_6).sorted(), db.tables() - version2Tables.toSet())
             assertEquals(DEFAULT_DESCRIPTIONS, db.select("SELECT kind, text FROM transfer_description ORDER BY id"))
@@ -143,11 +170,12 @@ class SlussenDatabaseMigrationIT {
             db.inventedVersion3Data()
             val tables = db.tables()
             assertTrue(tables.all { db.select("SELECT COUNT(*) FROM `$it`").single().single() != "0" }, "every table holds a row")
-            tables to db.everything(tables)
+            tables to db.kept(tables)
         }
 
         helper.runMigrationsAndValidate(name, CURRENT_VERSION, true, *SlussenMigrations.ALL).use { db ->
-            assertEquals(before, db.everything(version3Tables))
+            assertEquals(before, db.kept(version3Tables))
+            assertEquals(INVENTED_KEYS.take(1), db.keys())
             assertTrue(db.select("PRAGMA foreign_key_check").isEmpty())
             assertEquals((NEW_IN_VERSION_4 + NEW_IN_VERSION_5 + NEW_IN_VERSION_6).sorted(), db.tables() - version3Tables.toSet())
             assertEquals(DEFAULT_DESCRIPTIONS, db.select("SELECT kind, text FROM transfer_description ORDER BY id"))
@@ -179,11 +207,13 @@ class SlussenDatabaseMigrationIT {
             db.inventedVersion4Data()
             val tables = db.tables()
             assertTrue(tables.all { db.select("SELECT COUNT(*) FROM `$it`").single().single() != "0" }, "every table holds a row")
-            tables to db.everything(tables)
+            tables to db.kept(tables)
         }
 
         helper.runMigrationsAndValidate(name, CURRENT_VERSION, true, *SlussenMigrations.ALL).use { db ->
-            assertEquals(before, db.everything(version4Tables))
+            assertEquals(before, db.kept(version4Tables))
+            assertEquals(INVENTED_KEYS.take(1), db.keys())
+            assertEquals(listOf(listOf("1", r("N:fp-acct-4410", "TX-0001"))), db.select("SELECT id, import_identifier FROM bank_transaction"))
             assertTrue(db.select("PRAGMA foreign_key_check").isEmpty())
             assertEquals((NEW_IN_VERSION_5 + NEW_IN_VERSION_6).sorted(), db.tables() - version4Tables.toSet())
             assertEquals(listOf(listOf("0")), db.select("SELECT COUNT(*) FROM budget_read_state"))
@@ -235,13 +265,23 @@ class SlussenDatabaseMigrationIT {
             db.inventedVersion5Data()
             val tables = db.tables()
             assertTrue(tables.all { db.select("SELECT COUNT(*) FROM `$it`").single().single() != "0" }, "every table holds a row")
-            Before(tables, db.everything(tables), db.transferLegsWithTheirTransfers())
+            Before(tables, db.kept(tables), db.transferLegsWithTheirTransfers())
         }
         assertEquals(listOf("1", "2", "3", "4", "5"), before.legs.map { it.first() })
+        fun withoutIdentifier(legs: List<List<String?>>) = legs.map { leg -> leg.filterIndexed { index, _ -> index != 1 } }
 
         helper.runMigrationsAndValidate(name, CURRENT_VERSION, true, *SlussenMigrations.ALL).use { db ->
-            assertEquals(before.everything, db.everything(before.tables))
-            assertEquals(before.legs, db.transferLegsWithTheirTransfers())
+            assertEquals(before.everything, db.kept(before.tables))
+            assertEquals(withoutIdentifier(before.legs), withoutIdentifier(db.transferLegsWithTheirTransfers()))
+            assertEquals(INVENTED_KEYS, db.keys())
+            assertEquals(
+                listOf(
+                    listOf("1", r("N:fp-acct-4410", "TX-0001")), listOf("2", r("N:fp-acct-0907", "TX-0102")), listOf("3", r("N:fp-acct-0907", "TX-0103")),
+                    listOf("4", r("N:fp-acct-0907", "TX-0104")), listOf("5", r("N:fp-acct-4410", "TX-0105")),
+                    listOf("6", f("N:fp-acct-4410", LocalDate.ofEpochDay(20376), -1500, occurrence = 2)),
+                ),
+                db.select("SELECT id, import_identifier FROM bank_transaction ORDER BY id"),
+            )
             assertTrue(db.select("PRAGMA foreign_key_check").isEmpty())
             assertEquals(listOf(listOf("ok")), db.select("PRAGMA integrity_check"))
             assertEquals(NEW_IN_VERSION_6, db.tables() - before.tables.toSet())
@@ -375,9 +415,138 @@ class SlussenDatabaseMigrationIT {
         }
     }
 
+    /**
+     * Invented rows in every table of version 6 but `sent_record` and `transfer_counterpart`: those of version 5, a Review
+     * Decision, an Upload Plan with its Eligible Transaction and write set, a Transaction File, and four Bank Accounts that
+     * carry ADR-008 §3's vectors through the Migration (Example N, Example P, Example G of a File Format, and Kestrel Twin,
+     * added after Example N with the same fingerprint).
+     */
+    private fun SupportSQLiteDatabase.inventedVersion6Data() {
+        inventedVersion5Data()
+        listOf(
+            "INSERT INTO data_provider VALUES (4, 'Example Provider', 'example-provider', 1, 0, 60, 20, 1)",
+            "INSERT INTO file_format VALUES (5, 'Example Format', 'example-format')",
+            "INSERT INTO bank_account VALUES (3, '00000000-0000-4000-8000-000000000003', 1, NULL, 4, NULL, NULL, 'Example N', 'USD', 'Checking', NULL, " +
+                "'ACC-N', '$VECTOR_FINGERPRINT', NULL, 1760529600000, 0, NULL, NULL)",
+            "INSERT INTO bank_account VALUES (4, '00000000-0000-4000-8000-000000000004', 1, NULL, 4, NULL, NULL, 'Example P', 'USD', 'Checking', NULL, " +
+                "'ACC-EXAMPLE-7', NULL, NULL, 1760529600000, 0, NULL, NULL)",
+            "INSERT INTO bank_account VALUES (5, '0f8c2b6e-9a41-4d3c-8e57-2b9d6a1c4f80', 1, NULL, NULL, 5, NULL, 'Example G', 'USD', 'Savings', NULL, " +
+                "NULL, NULL, NULL, 1760529600000, 0, NULL, NULL)",
+            "INSERT INTO bank_account VALUES (6, '00000000-0000-4000-8000-000000000006', 1, NULL, 1, NULL, NULL, 'Kestrel Twin', 'USD', 'Checking', NULL, " +
+                "'acct-twin', '$VECTOR_FINGERPRINT', NULL, 1760529600000, 0, NULL, NULL)",
+            "INSERT INTO bank_transaction VALUES (8, 3, 'TX-0001', 'Supplied', 1, 'SLS1-plantednnnnnnnnnnnnnnnnn', 20517, -42500, 'USD', 'Corner Grocer', NULL, 1760533200000, NULL, NULL)",
+            "INSERT INTO bank_transaction VALUES (9, 4, 'TX-0001', 'Supplied', 1, 'SLS1-plantedpppppppppppppppppp', 20517, -42500, 'USD', 'Corner Grocer', NULL, 1760533200000, NULL, NULL)",
+            "INSERT INTO bank_transaction VALUES (10, 5, NULL, 'None', 1, 'SLS1-plantedgggggggggggggggg1', 20517, -12500, 'USD', 'Example Bakery', NULL, 1760533200000, NULL, NULL)",
+            "INSERT INTO bank_transaction VALUES (11, 5, NULL, 'None', 2, 'SLS1-plantedgggggggggggggggg2', 20517, -12500, 'USD', 'Example Bakery', NULL, 1760533200000, NULL, NULL)",
+            "INSERT INTO bank_transaction VALUES (12, 6, 'TX-0001', 'Supplied', 1, 'SLS1-plantedtttttttttttttttttt', 20517, -42500, 'USD', 'Corner Grocer', NULL, 1760533200000, NULL, NULL)",
+            "INSERT INTO review_decision VALUES (1, 6, 'Defer', NULL, NULL, NULL, 1760540000000)",
+            "INSERT INTO upload_plan VALUES (1, 1, NULL, 1760540000000, 1760540600000, 1, 0, 0, 0, 42500, 'Confirmed')",
+            "INSERT INTO eligible_transaction VALUES (1, 1, 'New', 0)",
+            "INSERT INTO upload_plan_item (upload_plan_id, position, write_kind, state_version, change_cursor) VALUES (1, 0, 'Header', 12, '4182')",
+            "INSERT INTO upload_plan_item (upload_plan_id, position, write_kind, bank_transaction_id, budget_account_id, import_identifier, occurrence) " +
+                "VALUES (1, 1, 'Create', 1, 1, 'SLS1-aaaaaaaaaaaaaaaaaaaaaaaaaa', 0)",
+            "INSERT INTO transaction_file VALUES (1, 5, 5, 1760540000000, 'Imported', 2, NULL)",
+        ).forEach(::execSQL)
+    }
+
+    @Test
+    @DisplayName("NFR-017, S-B-101: E-06, slussen.db at version 6 with content and no Sent Record migrates to version 7, Room validates it, every Bank Account gets its key in the order of its id from its own data (the older of two keeps a shared one), every Import Identifier becomes version 2 with ADR-008 §3's vectors byte for byte, and every other row and value is kept")
+    fun version6MigratesToVersion2Identifiers() {
+        val name = "migration-version-6.db"
+        val (tables, before) = helper.createDatabase(name, 6).use { db ->
+            db.inventedVersion6Data()
+            val tables = db.tables()
+            tables to db.kept(tables)
+        }
+
+        helper.runMigrationsAndValidate(name, CURRENT_VERSION, true, *SlussenMigrations.ALL).use { db ->
+            assertEquals(before, db.kept(tables))
+            assertEquals(
+                INVENTED_KEYS + listOf(
+                    listOf("3", "N:$VECTOR_FINGERPRINT"), listOf("4", "P:16:example-provider13:ACC-EXAMPLE-7"),
+                    listOf("5", "G:0f8c2b6e-9a41-4d3c-8e57-2b9d6a1c4f80"), listOf("6", "G:00000000-0000-4000-8000-000000000006"),
+                ),
+                db.keys(),
+            )
+            assertEquals(
+                listOf(
+                    listOf("8", "SLS2-ecnm63m6fh7jthxhta4ytlchxb"), listOf("9", "SLS2-p6ur4xa5bfugumpw6rykx7fmeg"),
+                    listOf("10", "SLS2-w4wkjeoiekrjxjt3rkzdgwfaie"), listOf("11", "SLS2-i4pq5s7g6ihd4xd4w7t7rbb32n"),
+                ),
+                db.select("SELECT id, import_identifier FROM bank_transaction WHERE bank_account_id IN (3, 4, 5) ORDER BY id"),
+            )
+            assertTrue(db.select("SELECT import_identifier FROM bank_transaction").all { it.single()!!.startsWith("SLS2-") })
+            assertEquals(listOf(listOf("SLS1-aaaaaaaaaaaaaaaaaaaaaaaaaa")), db.select("SELECT import_identifier FROM upload_plan_item WHERE position = 1"))
+            assertTrue(db.select("PRAGMA foreign_key_check").isEmpty())
+            assertEquals(listOf(listOf("ok")), db.select("PRAGMA integrity_check"))
+        }
+    }
+
+    @Test
+    @DisplayName("NFR-017, S-B-101: E-06, slussen.db at version 6 with a Sent Record migrates to version 7 with the column and nothing else changed: no key is given and no Import Identifier rewritten")
+    fun aSentRecordKeepsVersion1() {
+        val name = "migration-version-6-sent.db"
+        data class Before(val tables: List<String>, val kept: Map<String, List<List<String?>>>, val identifiers: List<List<String?>>)
+        val before = helper.createDatabase(name, 6).use { db ->
+            db.inventedVersion6Data()
+            db.execSQL("INSERT INTO sent_record VALUES (1, 1, 1, 1, 'SLS1-aaaaaaaaaaaaaaaaaaaaaaaaaa', 0, 20375, -42500, 0, 1760540100000, 'Written', 'ynab-tx-0101')")
+            val tables = db.tables()
+            Before(tables, db.kept(tables), db.select("SELECT id, import_identifier FROM bank_transaction ORDER BY id"))
+        }
+
+        helper.runMigrationsAndValidate(name, CURRENT_VERSION, true, *SlussenMigrations.ALL).use { db ->
+            assertEquals(before.kept, db.kept(before.tables))
+            assertEquals(before.identifiers, db.select("SELECT id, import_identifier FROM bank_transaction ORDER BY id"))
+            assertEquals((1..6).map { listOf(it.toString(), null) }, db.keys())
+        }
+    }
+
+    @Test
+    @DisplayName("NFR-017, S-B-101: E-06, slussen.db at version 6 in which two Bank Transactions of one Bank Account would get the same version 2 Import Identifier migrates to version 7 with the column and nothing else changed")
+    fun aCollisionKeepsVersion1() {
+        val name = "migration-version-6-collision.db"
+        data class Before(val tables: List<String>, val kept: Map<String, List<List<String?>>>, val identifiers: List<List<String?>>)
+        val before = helper.createDatabase(name, 6).use { db ->
+            db.inventedVersion6Data()
+            db.execSQL("INSERT INTO bank_transaction VALUES (13, 5, NULL, 'None', 3, 'SLS1-plantedcccccccccccccccc1', 20517, -900, 'USD', NULL, NULL, 1760533200000, NULL, NULL)")
+            db.execSQL("INSERT INTO bank_transaction VALUES (14, 5, NULL, 'None', 3, 'SLS1-plantedcccccccccccccccc2', 20517, -900, 'USD', '', NULL, 1760533200000, NULL, NULL)")
+            val tables = db.tables()
+            Before(tables, db.kept(tables), db.select("SELECT id, import_identifier FROM bank_transaction ORDER BY id"))
+        }
+
+        helper.runMigrationsAndValidate(name, CURRENT_VERSION, true, *SlussenMigrations.ALL).use { db ->
+            assertEquals(before.kept, db.kept(before.tables))
+            assertEquals(before.identifiers, db.select("SELECT id, import_identifier FROM bank_transaction ORDER BY id"))
+            assertTrue(db.keys().all { it[1] == null })
+        }
+    }
+
+    @Test
+    @DisplayName("NFR-017, S-B-101: E-06, a version 6 slussen.db as a restored backup holds it is upgraded by the app itself at its start, never cleared: every Bank Account is read back with the key from its own data, none lacks one (UC-008 BR-006), and its Import Identifiers are of version 2")
+    fun theAppUpgradesAnInstalledVersion6() = runBlocking {
+        helper.createDatabase(SlussenDatabases.MAIN_FILE, 6).use { it.inventedVersion6Data() }
+
+        val main = SlussenDatabases.openMain(DeviceFiles.context)
+        try {
+            val accounts = RoomConnectionStore(main.connections()).bankAccounts()
+            assertEquals(listOf(1L, 2L, 3L, 4L, 5L, 6L), accounts.map { it.id })
+            assertTrue(accounts.none(IdentifierKeys::lacksKey))
+            assertEquals(IdentifierKey("N:$VECTOR_FINGERPRINT"), accounts.single { it.id == 3L }.importIdentifierKey)
+            assertTrue(main.openHelper.readableDatabase.select("SELECT import_identifier FROM bank_transaction").all { it.single()!!.startsWith("SLS2-") })
+        } finally {
+            main.close()
+        }
+    }
+
     private companion object {
         /** The schema version of `slussen.db` this build creates and migrates to (ADR-002 §7). */
-        const val CURRENT_VERSION = 6
+        const val CURRENT_VERSION = 7
+
+        /** The keys the Migration to version 7 gives the invented Bank Accounts from their stored fingerprints (ADR-008 §2a, S-B-101). */
+        val INVENTED_KEYS: List<List<String?>> = listOf(listOf("1", "N:fp-acct-4410"), listOf("2", "N:fp-acct-0907"))
+
+        /** The fingerprint of the number of ADR-008 §3's vector, in lower-case hexadecimal (§8). */
+        const val VECTOR_FINGERPRINT = "29d5a3b7f6d00fc97d723b5f01a88085c179c9a3ef2d27e37486253ccbc081fb"
 
         /** The tables version 6 adds (entity model; ADR-002 §1, §2; build-out plan §3). */
         val NEW_IN_VERSION_6 = listOf(

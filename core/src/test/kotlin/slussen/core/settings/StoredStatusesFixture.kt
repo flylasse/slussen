@@ -93,6 +93,7 @@ class StoredStatusesFixture {
             fundedByBudgetAccountId = null,
             transferPartnerBudgetAccountId = null,
             mapping = StoredAccountMapping(nextId++, id, budgetAccountId(budgetAccountName), null),
+            importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-%012d".format(id)),
         )
         return id
     }
@@ -120,7 +121,7 @@ class StoredStatusesFixture {
     }
 
     fun importIdentifierOf(reference: String): String =
-        ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference("example-feeds", reference))
+        ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(null, "example-feeds", reference))
 
     fun status(id: Long): TransactionStatus? = slice.importStatusStore.bankTransactions.single { it.id == id }.status
 

@@ -133,6 +133,7 @@ class UC001ScheduledFetchTest {
                 identifiedAt = slice.clock.instant(),
                 startDate = null,
                 budgetAccountId = budgetAccountId(budgetAccount),
+                importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-${reference.takeLast(4).padStart(12, '0')}"),
             ),
         ) as AddOutcome.Added
         ).bankAccountId
@@ -156,6 +157,7 @@ class UC001ScheduledFetchTest {
                 identifiedAt = slice.clock.instant(),
                 startDate = null,
                 budgetAccountId = budgetAccountId(budgetAccount),
+                importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-00000000f11e"),
             ),
         ) as AddOutcome.Added
         ).bankAccountId

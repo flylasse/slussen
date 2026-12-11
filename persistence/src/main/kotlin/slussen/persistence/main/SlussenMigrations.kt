@@ -4,11 +4,15 @@ import androidx.room.migration.Migration
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.execSQL
+import slussen.core.identity.VersionTwoRewrite
+import slussen.pluginapi.value.Amount
+import java.time.LocalDate
 
 /**
  * The hand-written Migrations of `slussen.db` (ADR-002 §7, S-39): one from every committed schema version to the next.
  * A Migration never deletes a row or a value of stored data and never rewrites an `import_identifier`,
- * `configuration_key` or `occurrence`; destructive fallback is never used (K-09).
+ * `configuration_key` or `occurrence`, except the one rewrite of [MIGRATION_6_7] (ADR-002 §7, ADR-008 §4); destructive
+ * fallback is never used (K-09).
  */
 object SlussenMigrations {
     // UC-010 BR-007: The default Card Payment Descriptions and Bank Transfer Descriptions ship with the build.
@@ -240,8 +244,108 @@ object SlussenMigrations {
         foreignKeysChecked = listOf("transfer", "bank_transaction"),
     )
 
+    /** The one schema statement of [MIGRATION_6_7]: the column, nullable, the last of `bank_account` as Room's version 7 states it. */
+    const val ADD_IMPORT_IDENTIFIER_KEY: String = "ALTER TABLE `bank_account` ADD COLUMN `import_identifier_key` TEXT"
+
+    /**
+     * Version 6 (committed with build-out phase W2-1) to version 7 (S-B-101): adds `bank_account.import_identifier_key`
+     * ([ADD_IMPORT_IDENTIFIER_KEY]) and, in the same transaction that Room runs every Migration in, all or nothing: when
+     * `sent_record` holds no row, gives every Bank Account its identifier key in the order of its `id` from its own stored
+     * data (its `bank_account_fingerprint`, else its Data Provider's Source Key and `provider_reference`, else its
+     * `generated_identifier`, a key an earlier one took replaced by the last form) and rewrites every
+     * `bank_transaction.import_identifier` to version 2, recomputed from the stored row ([VersionTwoRewrite], ADR-008
+     * §2a, §4). When a Sent Record exists, when two Bank Transactions of one Bank Account would get the same new Import
+     * Identifier, or when a row cannot be recomputed, it gives no key and rewrites nothing: those Bank Accounts stay on
+     * version 1, and nothing of them is uploaded (UC-008 BR-006). The column is added in every case, so that the database
+     * is version 7 and opens. It rewrites nothing else: the stored copy of the Budget App, the items of earlier Upload
+     * Plans and the Sent Records (none) keep what they hold. A restored backup of version 6 gets its keys from its own
+     * data at the start that migrates it. Nothing of a key or an identifier is logged.
+     */
+    val MIGRATION_6_7: Migration = IdentifierKeyMigration()
+
     /** Every Migration of `slussen.db`, given to Room when the database is opened (ADR-002 §7). */
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+
+    /** The rows and writes of [MIGRATION_6_7], on the platform's SQLite (the app) and on a driver connection (the JVM tests) alike. */
+    private interface MigrationSql {
+        /** Every row [sql] gives, each value as its text. */
+        fun rows(sql: String): List<List<String?>>
+
+        fun exec(sql: String)
+
+        /** [sql] with `?` bound to [text] and then [id]. */
+        fun update(sql: String, text: String, id: Long)
+    }
+
+    /** [MIGRATION_6_7]: the column, then the rewrite of ADR-008 §2a when [VersionTwoRewrite] allows it. */
+    private class IdentifierKeyMigration : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) = migrate(
+            object : MigrationSql {
+                override fun rows(sql: String): List<List<String?>> = db.query(sql).use { cursor ->
+                    buildList {
+                        while (cursor.moveToNext()) add((0 until cursor.columnCount).map { if (cursor.isNull(it)) null else cursor.getString(it) })
+                    }
+                }
+
+                override fun exec(sql: String) = db.execSQL(sql)
+
+                override fun update(sql: String, text: String, id: Long) = db.execSQL(sql, arrayOf<Any?>(text, id))
+            },
+        )
+
+        override fun migrate(connection: SQLiteConnection) = migrate(
+            object : MigrationSql {
+                override fun rows(sql: String): List<List<String?>> = connection.prepare(sql).use { statement ->
+                    buildList {
+                        while (statement.step()) add((0 until statement.getColumnCount()).map { if (statement.isNull(it)) null else statement.getText(it) })
+                    }
+                }
+
+                override fun exec(sql: String) = connection.execSQL(sql)
+
+                override fun update(sql: String, text: String, id: Long) {
+                    connection.prepare(sql).use { statement ->
+                        statement.bindText(1, text)
+                        statement.bindLong(2, id)
+                        statement.step()
+                    }
+                }
+            },
+        )
+
+        private fun migrate(sql: MigrationSql) {
+            sql.exec(ADD_IMPORT_IDENTIFIER_KEY)
+            val sentRecords = sql.rows("SELECT COUNT(*) FROM `sent_record`").single().single()!!.toLong()
+            val bankAccounts = sql.rows(
+                "SELECT ba.`id`, ba.`generated_identifier`, ba.`bank_account_fingerprint`, dp.`source_key`, ba.`provider_reference`, " +
+                    "CASE WHEN ba.`data_provider_id` IS NOT NULL THEN dp.`source_key` ELSE ff.`source_key` END " +
+                    "FROM `bank_account` ba LEFT JOIN `data_provider` dp ON dp.`id` = ba.`data_provider_id` " +
+                    "LEFT JOIN `file_format` ff ON ff.`id` = ba.`file_format_id` ORDER BY ba.`id`",
+            ).map { VersionTwoRewrite.BankAccountRecord(it[0]!!.toLong(), it[1]!!, it[2], it[3], it[4], it[5]) }
+            val bankTransactions = sql.rows(
+                "SELECT `id`, `bank_account_id`, `stable_reference`, `booked_date`, `amount`, `payee`, `memo`, `occurrence_number`, " +
+                    "`import_identifier` FROM `bank_transaction` ORDER BY `id`",
+            ).map {
+                VersionTwoRewrite.BankTransactionRecord(
+                    id = it[0]!!.toLong(),
+                    bankAccountId = it[1]!!.toLong(),
+                    stableReference = it[2],
+                    bookedDate = LocalDate.ofEpochDay(it[3]!!.toLong()),
+                    amount = Amount(it[4]!!.toLong()),
+                    payee = it[5],
+                    memo = it[6],
+                    occurrenceNumber = it[7]!!.toInt(),
+                    importIdentifier = it[8]!!,
+                )
+            }
+            // UC-003 BR-002: Import Identifiers once sent are permanent: the stored ones become version 2 with their Bank Account's identifier key only while no Sent Record exists, all or nothing.
+            val rewrite = VersionTwoRewrite.plan(sentRecords > 0, bankAccounts, bankTransactions) as? VersionTwoRewrite.Outcome.Rewrite ?: return
+            rewrite.keys.forEach { (bankAccountId, key) -> sql.update("UPDATE `bank_account` SET `import_identifier_key` = ? WHERE `id` = ?", key.text, bankAccountId) }
+            rewrite.importIdentifiers.forEach { (bankTransactionId, identifier) ->
+                sql.update("UPDATE `bank_transaction` SET `import_identifier` = ? WHERE `id` = ?", identifier, bankTransactionId)
+            }
+        }
+    }
 
     /**
      * A Migration made of SQL statements, run the same way on the platform's SQLite through Room's open helper (the app,

@@ -70,7 +70,7 @@ class UC002FileImportStoreTest {
         FileTransaction(reference ?: "ref:$date:$amount:$payee", kind, date, Amount(amount), usd, payee, null)
 
     private fun file(bankAccountId: Long, minute: Long, vararg transactions: FileTransaction) =
-        TransactionFileToImport(bankAccountId, fileFormatId = 1, sourceKey = sourceKey, importedAt = Instant.parse("2026-10-15T12:00:00Z").plusSeconds(minute * 60), transactions = transactions.toList(), matchingDateWindowDays = ExampleData.MATCHING_DATE_WINDOW_DAYS)
+        TransactionFileToImport(bankAccountId, fileFormatId = 1, sourceKey = sourceKey, identifierKey = null, importedAt = Instant.parse("2026-10-15T12:00:00Z").plusSeconds(minute * 60), transactions = transactions.toList(), matchingDateWindowDays = ExampleData.MATCHING_DATE_WINDOW_DAYS)
 
     /** What must be equal in `slussen.db` and the fake: every Bank Transaction's identity, in the order stored. */
     private data class Identity(val bankAccountId: Long, val importIdentifier: String, val stableReference: String?, val referenceKind: StableReferenceKind, val occurrenceNumber: Int)
@@ -152,9 +152,9 @@ class UC002FileImportStoreTest {
         assertEquals(versionBefore, dao.stateVersion)
     }
 
-    private fun r(reference: String) = ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(sourceKey, reference))
+    private fun r(reference: String) = ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(null, sourceKey, reference))
 
     private fun f(t: FileTransaction, occurrence: Int) = ImportIdentifierProtocol.importIdentifier(
-        ImportIdentifierInput.WithoutStableReference(sourceKey, t.bookedDate, t.amount, t.payee, t.memo, occurrence),
+        ImportIdentifierInput.WithoutStableReference(null, sourceKey, t.bookedDate, t.amount, t.payee, t.memo, occurrence),
     )
 }

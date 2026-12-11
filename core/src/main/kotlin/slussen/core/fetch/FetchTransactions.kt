@@ -64,7 +64,6 @@ import slussen.pluginapi.provider.SourceOutcome
 import slussen.pluginapi.provider.UnreadableReason
 import slussen.pluginapi.request.RefusalReason
 import slussen.pluginapi.value.Amount
-import slussen.pluginapi.value.CurrencyCode
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -819,7 +818,7 @@ class FetchTransactions(
     ): BankAccountDelivery {
         val bankAccount = selected.bankAccount
         // UC-001 BR-011: A Bank Account whose transactions come from Transaction Files takes only its balance from the Data Provider.
-        val transactions = if (selected.read.read == ReadKind.Balance) null else takenIn(stored, bankAccount.currency, result.transactions, answeredAt)
+        val transactions = if (selected.read.read == ReadKind.Balance) null else takenIn(stored, bankAccount, result.transactions, answeredAt)
         val reportedIn = one.currency ?: bankAccount.currency
         val balance = result.balance?.let { amount ->
             // A21: a balance reported in another currency than the Bank Account's is not stored, and nothing is converted.
@@ -852,10 +851,11 @@ class FetchTransactions(
      */
     private fun takenIn(
         stored: StoredDataProvider,
-        currency: CurrencyCode,
+        bankAccount: StoredBankAccount,
         delivered: List<ProviderTransaction>,
         answeredAt: Instant,
     ): DeliveredTransactions {
+        val currency = bankAccount.currency
         val (interpretable, otherCurrency) = delivered.filterIsInstance<ProviderTransaction.Interpretable>()
             // UC-001 BR-002: Only booked transactions are taken in; a pending one is left out until a later Fetch delivers it as booked.
             .filter { it.booked }
@@ -872,6 +872,8 @@ class FetchTransactions(
         }
         return DeliveredTransactions(
             stored.sourceKey,
+            // UC-003 BR-002: the Bank Account's identifier key enters every Import Identifier; it never changes once stored.
+            bankAccount.importIdentifierKey,
             answeredAt,
             interpretable.map { DeliveredTransaction(it.stableReference, it.bookedDate, it.amount, it.currency, it.payee, it.memo) },
             unreadable + inOtherCurrency,

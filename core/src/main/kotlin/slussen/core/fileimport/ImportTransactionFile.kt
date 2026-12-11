@@ -122,6 +122,8 @@ class ImportTransactionFile(
             bankAccountId = bankAccount.id,
             fileFormatId = fileFormat.id,
             sourceKey = fileFormat.sourceKey,
+            // UC-003 BR-002: the Bank Account's identifier key enters every Import Identifier; it never changes once stored.
+            identifierKey = bankAccount.importIdentifierKey,
             importedAt = importedAt,
             transactions = kept.map { fileTransactionOf(it, bankAccount) },
             // UC-002 BR-003: the Matching Date Window is the one the Budget App's part declares, as the Comparison uses it (UC-003 BR-006).

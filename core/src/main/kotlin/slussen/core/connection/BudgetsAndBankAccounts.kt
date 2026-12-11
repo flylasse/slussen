@@ -3,6 +3,7 @@ package slussen.core.connection
 import slussen.core.credential.CredentialStatus
 import slussen.core.credential.ServiceCredentials
 import slussen.core.identity.GeneratedIdentifiers
+import slussen.core.identity.IdentifierKeys
 import slussen.core.journal.DecisionJournal
 import slussen.core.operation.OperationCoordinator
 import slussen.core.operation.OperationKind
@@ -379,9 +380,11 @@ class BudgetsAndBankAccounts(
             // UC-013 BR-010: The currency is the one the Offered Bank Account states, or else the one the Operator states; no Bank Account is added without one.
             val bankAccountCurrency = offer.currency ?: currency ?: return@run PairOutcome.CurrencyNotStated
             refusal(mappedInto, bankAccountCurrency, accepted)?.let { return@run it }
+            val generatedIdentifier = GeneratedIdentifiers.bankAccountIdentifier(random)
+            val sourceKey = plugins.dataProviders.firstOrNull { it.stored.id == offer.dataProviderId }?.stored?.sourceKey
             add(
                 NewBankAccount(
-                    generatedIdentifier = GeneratedIdentifiers.bankAccountIdentifier(random),
+                    generatedIdentifier = generatedIdentifier,
                     bank = requireNotNull(bank),
                     // UC-013 BR-009: The Bank the Data Provider names for the Bank Account is kept apart from the Operator's Bank; it decides the Bank Consent that covers it.
                     providerBankId = offer.bankId,
@@ -399,6 +402,8 @@ class BudgetsAndBankAccounts(
                     // UC-013 BR-005: The Start Date is optional and set in the app.
                     startDate = startDate,
                     budgetAccountId = budgetAccountId,
+                    // UC-003 BR-002: The identifier key is set once, as the Bank Account is added: from the fingerprint of the number the Data Provider delivers, else from its Source Key and reference.
+                    importIdentifierKey = IdentifierKeys.keyOf(offer.bankAccountFingerprint, sourceKey, offer.providerReference, generatedIdentifier),
                 ),
                 mappedInto,
             )
@@ -565,9 +570,10 @@ class BudgetsAndBankAccounts(
             val leftOutBalance = balanceOffer?.let { offer ->
                 store.leftOutBankAccounts().firstOrNull { it.dataProviderId == offer.dataProviderId && it.providerReference == offer.providerReference }
             }
+            val generatedIdentifier = GeneratedIdentifiers.bankAccountIdentifier(random)
             val added = add(
                 NewBankAccount(
-                    generatedIdentifier = GeneratedIdentifiers.bankAccountIdentifier(random),
+                    generatedIdentifier = generatedIdentifier,
                     bank = requireNotNull(bank),
                     // UC-013 BR-009: For the balance, the Bank the balance Data Provider names is kept apart from the Operator's Bank.
                     providerBankId = balanceOffer?.bankId,
@@ -584,6 +590,8 @@ class BudgetsAndBankAccounts(
                     identifiedAt = clock.instant(),
                     startDate = startDate,
                     budgetAccountId = budgetAccountId,
+                    // UC-003 BR-002: The identifier key of a Bank Account of a File Format is the fingerprint of the Offered Bank Account chosen for its balance, as a Bank Account fetched from it would get; without one, its generated identifier.
+                    importIdentifierKey = IdentifierKeys.keyOf(balanceOffer?.bankAccountFingerprint, null, null, generatedIdentifier),
                 ),
                 mappedInto,
             )

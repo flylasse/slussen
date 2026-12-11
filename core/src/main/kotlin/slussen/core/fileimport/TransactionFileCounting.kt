@@ -105,13 +105,13 @@ object TransactionFileCounting {
             val input: ImportIdentifierInput
             if (alone) {
                 occurrenceNumber = 1
-                input = ImportIdentifierInput.WithStableReference(file.sourceKey, transaction.reference)
+                input = ImportIdentifierInput.WithStableReference(file.identifierKey, file.sourceKey, transaction.reference)
             } else {
                 val identical = identicalOf(transaction)
                 occurrenceNumber = (identicalWithoutReference[identical] ?: 0) + 1
                 identicalWithoutReference[identical] = occurrenceNumber
                 input = ImportIdentifierInput.WithoutStableReference(
-                    file.sourceKey, transaction.bookedDate, transaction.amount, transaction.payee, transaction.memo, occurrenceNumber,
+                    file.identifierKey, file.sourceKey, transaction.bookedDate, transaction.amount, transaction.payee, transaction.memo, occurrenceNumber,
                 )
             }
             val importIdentifier = identify(input)

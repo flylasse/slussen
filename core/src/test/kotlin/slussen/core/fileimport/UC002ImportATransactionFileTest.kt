@@ -97,6 +97,7 @@ class UC002ImportATransactionFileTest {
                 identifiedAt = slice.clock.instant(),
                 startDate = null,
                 budgetAccountId = budgetAccountId(budgetAccount),
+                importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-00000000$suffix"),
             ),
         ) as AddOutcome.Added
         ).bankAccountId
@@ -142,10 +143,14 @@ class UC002ImportATransactionFileTest {
         Identity(it.id, it.bankAccountId, it.importIdentifier, it.stableReference, it.referenceKind, it.occurrenceNumber)
     }
 
-    private fun r(reference: String) = ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(sourceKey, reference))
+    /** The identifier key of the file Bank Account added with [suffix] (ADR-008 §2a): the G: form of its generated identifier. */
+    private fun keyOf(suffix: String) = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-00000000$suffix")
 
-    private fun f(t: StandardImportTransaction, occurrence: Int) = ImportIdentifierProtocol.importIdentifier(
-        ImportIdentifierInput.WithoutStableReference(sourceKey, t.bookedDate, t.amount, t.payee, t.memo, occurrence),
+    private fun r(reference: String, suffix: String = "f11e") =
+        ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(keyOf(suffix), sourceKey, reference))
+
+    private fun f(t: StandardImportTransaction, occurrence: Int, suffix: String = "f11e") = ImportIdentifierProtocol.importIdentifier(
+        ImportIdentifierInput.WithoutStableReference(keyOf(suffix), sourceKey, t.bookedDate, t.amount, t.payee, t.memo, occurrence),
     )
 
     /** The Transaction Files stored for [bankAccountId], in the order stored. */
@@ -311,6 +316,7 @@ class UC002ImportATransactionFileTest {
                     "00000000-0000-4000-8000-00000000f11e", BankChoice.Named("Harbor Health Trust"), null, null,
                     failing.plugins.fileFormats.single().id, null, null, "Harbor Health Savings", USD, BankAccountType.Savings, null, null,
                     failing.clock.instant(), null, failing.connectionStore.budgets().flatMap { it.budgetAccounts }.single { it.name == "Health Savings" }.id,
+                    importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-00000000f11e"),
                 ),
             ) as AddOutcome.Added
             ).bankAccountId
@@ -540,6 +546,7 @@ class UC002ImportATransactionFileTest {
                 NewBankAccount(
                     "00000000-0000-4000-8000-000000004410", BankChoice.Named("Kestrel Bank"), null, slice.feedsId, null, null, null,
                     "Kestrel Checking", USD, BankAccountType.Checking, "acct-4410", null, slice.clock.instant(), null, budgetAccountId("Checking"),
+                    importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-000000004410"),
                 ),
             ) as AddOutcome.Added
             ).bankAccountId
@@ -565,6 +572,7 @@ class UC002ImportATransactionFileTest {
                     "00000000-0000-4000-8000-00000000f11e", BankChoice.Named("Harbor Health Trust"), null, null,
                     planted.plugins.fileFormats.single().id, null, null, "Harbor Health Savings", USD, BankAccountType.Savings, null, null,
                     planted.clock.instant(), null, planted.connectionStore.budgets().flatMap { it.budgetAccounts }.single { it.name == "Health Savings" }.id,
+                    importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-00000000f11e"),
                 ),
             ) as AddOutcome.Added
             ).bankAccountId
@@ -804,10 +812,10 @@ class UC002ImportATransactionFileTest {
 
             val ofOther = identities().filter { it.bankAccountId == other }
             assertEquals(two, ofOther.take(2))
-            assertEquals(listOf(f(fee, 1), f(fee, 2), f(fee, 3)), ofOther.map { it.importIdentifier })
+            assertEquals(listOf(f(fee, 1, "f12e"), f(fee, 2, "f12e"), f(fee, 3, "f12e")), ofOther.map { it.importIdentifier })
             assertEquals(listOf(1, 2, 3), ofOther.map { it.occurrenceNumber })
             assertTrue(ofOther.all { it.stableReference == null })
-            assertEquals(listOf(f(fee, 3)), third.takenIn.map { it.importIdentifier })
+            assertEquals(listOf(f(fee, 3, "f12e")), third.takenIn.map { it.importIdentifier })
         }
 
         @Test

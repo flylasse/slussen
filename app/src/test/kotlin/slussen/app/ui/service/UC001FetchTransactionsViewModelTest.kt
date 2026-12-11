@@ -446,6 +446,7 @@ class UC001FetchTransactionsViewModelTest {
                 slussen.core.port.NewBankAccount(
                     "00000000-0000-4000-8000-0000000a0001", slussen.core.port.BankChoice.Known(bank), bank, slice.openBankingId, null, null, null,
                     "Household Current", ExampleData.EUR, slussen.core.port.BankAccountType.Checking, "aurora-household", null, slice.clock.instant(), null, current,
+                    importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-0000000a0001"),
                 ),
             ) as slussen.core.port.AddOutcome.Added
             ).bankAccountId.also {

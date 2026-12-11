@@ -45,6 +45,7 @@ class UC009MovesAfterLinkedSendsTest {
             id, "00000000-0000-4000-8000-%012d".format(id), slice.connectionStore.bankNamed("Kestrel Bank").id, null, slice.feedsId, null, null,
             name, USD, BankAccountType.Checking, null, "acct-$id", null, null, now.minus(Duration.ofDays(30)), false, null,
             transferPartner?.let { budgetAccountId(it) }, StoredAccountMapping(nextId++, id, budgetAccountId(budgetAccountName), null),
+            importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("00000000-0000-4000-8000-%012d".format(id)),
         )
         return id
     }
@@ -61,7 +62,7 @@ class UC009MovesAfterLinkedSendsTest {
         val leg = nextId++
         slice.importStatusStore.bankTransactions += StoredBankTransaction(
             leg, checking, "TX-1", StableReferenceKind.Supplied, 1,
-            ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference("example-feeds", "TX-1")),
+            ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(null, "example-feeds", "TX-1")),
             LocalDate.of(2026, 10, 12), amount(-500), USD, "ONLINE TRANSFER TO RESERVE", null, now.minus(Duration.ofHours(1)), null, null,
         )
         assertEquals(true, slice.comparison.readAgain() is ComparisonStart.Ran)
@@ -103,7 +104,7 @@ class UC009MovesAfterLinkedSendsTest {
         listOf(decided, deferred).forEach { id ->
             slice.importStatusStore.bankTransactions += StoredBankTransaction(
                 id, reserve, "TX-$id", StableReferenceKind.Supplied, 1,
-                ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference("example-feeds", "TX-$id")),
+                ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(null, "example-feeds", "TX-$id")),
                 LocalDate.of(2026, 10, 13), amount(-7), USD, "PLANTED-PAYEE", null, now.minus(Duration.ofHours(1)), null, null,
             )
         }
