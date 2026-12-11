@@ -37,7 +37,7 @@ data class StartOverDialogUi(
     /** The prompt above the field. */
     val prompt: String get() = "To confirm, type $word"
 
-    // UC-010 A12: Until the word the statement shows is typed exactly as shown, the deletion cannot be confirmed (S-B-112, proposed).
+    // A12 step 2 of UC-010: until the word the statement shows is typed exactly as shown, the deletion cannot be confirmed (S-B-112, proposed).
     val confirmable: Boolean get() = typed == word
 }
 

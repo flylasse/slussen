@@ -47,7 +47,7 @@ object AllowedRanges {
     // UC-010 BR-002: The Fetch Cooldown of each Data Provider lies between 0 and 1440 minutes; 0 switches it off.
     val FETCH_COOLDOWN_MINUTES: IntRange = 0..1440
 
-    // UC-010 BR-002, BR-012: The Matching Date Window lies between the value the Budget App's part declares and 366 days; a lower value is refused at the control.
+    // UC-010 BR-012: The Matching Date Window lies between the value the Budget App's part declares and 366 days; a lower value is refused at the control.
     /** The Matching Date Window's range: from [declared], the Budget App part's value, up to the longest the composition check accepts. */
     fun matchingDateWindow(declared: Int): IntRange = declared..BudgetAppCompositionCheck.MATCHING_DATE_WINDOW_MAX_DAYS
 
@@ -150,9 +150,10 @@ object SettingRules {
     fun statusesDependOn(setting: NumberSetting): Boolean = setting in STATUSES_DEPEND_ON
 
     // UC-003 BR-016: After the Operator makes the longest of the fetch period, the Upload Window and the file upload window longer, every served Budget read before is read again over the read period under the new values, and until that read no conclusion from stored data changes its Transaction Statuses.
-    // UC-010 BR-012: Raising the Matching Date Window makes the read period longer and owes that read exactly as a longer Upload Window does.
     /**
-     * What the storage operation of the change from [before] to [value] writes with it (ADR-002 §3 O-13, UC-010 step 5):
+     * What the storage operation of the change from [before] to [value] writes with it (ADR-002 §3 O-13, UC-010 step 5);
+     * the read period counts the Matching Date Window that applies, so raising it owes the read as a longer Upload Window
+     * does (UC-010 BR-012):
      * a read of the period owed when the read period becomes longer, also by a setting a Transaction Status depends on
      * (no statuses are given again then); otherwise the statuses again when one depends on the setting and its value
      * changes; otherwise nothing.

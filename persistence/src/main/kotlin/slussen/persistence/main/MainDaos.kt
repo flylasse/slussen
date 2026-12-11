@@ -92,7 +92,7 @@ abstract class OperatorSettingsDao : StateVersionDao {
     @Transaction
     open suspend fun store(change: SettingChange) {
         val stored = checkNotNull(current()) { "The one record of the Operator Settings is stored at the first start." }
-        // UC-010 BR-012 (S-B-116): the Matching Date Window is never stored below the value the Budget App's part declares, nor without it; the change is refused and nothing of it stored.
+        // UC-010 BR-012: The Matching Date Window is never stored below the value the Budget App's part declares, nor without it; the change is refused and nothing of it stored (S-B-116, proposed).
         check(change.keepsTheMatchingDateWindowFloor(stored.settings())) { "The Matching Date Window is never stored below the value the Budget App's part declares." }
         check(update(change.value.appliedTo(stored.settings()).entity(stored.id)) == 1) { "The one record of the Operator Settings is updated." }
         // UC-001 BR-013: A Fetch Schedule of 0 switches Scheduled Fetches off and removes the schedule, a deferred Scheduled Fetch with it.

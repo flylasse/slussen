@@ -90,7 +90,7 @@ class UC010MatchingDateWindowTest {
     }
 
     @Test
-    @UseCase(id = "UC-010", scenario = "Main Success Scenario", businessRules = ["BR-012"], requirements = ["C-009"])
+    @UseCase(id = "UC-010", scenario = "Main Success Scenario", businessRules = ["BR-012"])
     @DisplayName("BR-012, UC-003 BR-016: raising the Matching Date Window above the declared value owes a read of every Budget read before and gives no status from stored data; the read reaches back the read period and the new window; a Typed Entry 12 days from a Bank Transaction is then a Match For Typed Entry, and lowering the window to the declared value gives the statuses again: New")
     fun raisingOwesTheReadAndLoweringGivesTheStatusesAgain() = runTest {
         val fixture = StoredStatusesFixture()
