@@ -436,7 +436,8 @@ identifications, names and Start Dates, the Account Mappings with the time of th
 opens one. Damage to `device.db` (service credentials, Bank Consents, Bank Sessions, Consent Requests, Offered Bank
 Accounts) or to
 `journal.db` (the Decision Journal) shows the notice of UC-008 A1 only, opens no First Upload Matching and changes no Upload
-Plan or Upload (NFR-005, NFR-006, UC-010 BR-004).
+Plan or Upload (NFR-005, NFR-006, UC-010 BR-004); found while Slussen runs, it ends the process only once no Upload is being
+written (§8 step 4, S-B-110, proposed).
 
 **The start intent survives process death (B-05).** A database transaction cannot cover file renames and a file
 outside the database, so the start sequence makes the obligation to open a First Upload Matching durable before it changes
@@ -555,7 +556,10 @@ is closed:
 1. **Check.** Before Room opens it, the start sequence opens `slussen.db` with the platform's `SQLiteDatabase` (which
    rolls back a leftover `slussen.db-journal`), runs `PRAGMA quick_check` and `PRAGMA foreign_key_check`, and a
    logical check: every `Values:` column holds only its allowed texts (queries generated from the entity model's value
-   sets). It then closes the database.
+   sets), and every other condition on which a `TypeConverter` or a mapper of the stored rows throws
+   `UnreadableStoredData` holds (a currency of three capital letters; an Upload Plan's header line with its kind and
+   `state_version`, and each of its write lines with a write kind and a Budget Account) (S-B-109, proposed), so that a
+   last good copy never holds a row the running app cannot read. It then closes the database.
 2. **Copy.** When all three pass, it copies `slussen.db` to `slussen.lastgood.db.tmp` in `noBackupFilesDir`, flushes
    it to the device, and renames it over `slussen.lastgood.db` (atomic within one file system). A failed copy leaves the
    previous last good copy in place; a leftover temporary file is deleted at the next start.
@@ -570,11 +574,21 @@ is closed:
 4. **Unreadable while running.** A `TypeConverter` that meets an unknown text, or a failed foreign key, throws
    `UnreadableStoredData`. The app does not continue on that data: for `slussen.db` it writes the start intent with
    cause Last Good Copy (§6, step 3 of the start sequence) and restarts its process; the next start sequence resumes
-   from that intent and treats `slussen.db` as unreadable (step 3 here). For `device.db` or `journal.db` it marks that
-   file unreadable in the same way, without a start intent, and step 5 applies.
+   from that intent and treats `slussen.db` as unreadable (step 3 here). Once that start has set the file aside, it
+   rewrites the intent durably without the mark of the running app, so that a start interrupted later keeps the
+   replacement (S-B-109, proposed). A second record of `slussen.db` by the running app with no normal start between
+   (S-B-109, proposed) writes no start intent and does not open the app again: the process ends, and the next start,
+   opened by the Operator, goes only as far as its own check of step 1 goes for unreadable data (step 3 when the check
+   fails, a normal start when it passes), never in a loop, so that the Operator's choices, Start Over among them, stay
+   reachable. The app is opened again only when what it
+   found was recorded. For `device.db` or `journal.db` it marks that file unreadable in the same way, without a start
+   intent, and step 5 applies; that part's writes stop at once (each is refused as a failure to store), and the process
+   is ended only once no Upload is being written, the mode not Uploading (S-B-110, proposed), so that such damage never
+   cuts an Upload short (§6, S-13).
    Room's `onCorruption` callback does the same instead of SQLite's default, which deletes the file. A screen that
    answers a failure of storage at its control (NFR-023) lets `UnreadableStoredData` through to this handler and never
-   answers it as a failure to store that the Operator could try again.
+   answers it as a failure to store that the Operator could try again. The record of the running app and Start Over's
+   record (O-17) write the start intent under one lock, each through a temporary file of its own.
 5. `device.db` and `journal.db` get no last good copy: starting with no Bank Consent is safe (the Operator grants
    again), and losing the journal changes nothing (NFR-006). Their unreadable originals are kept the same way, they
    start empty, the notice of UC-008 A1 names the part, and no First Upload Matching is opened (S-13).
@@ -588,7 +602,9 @@ before the first slice that uploads.
 
 - Written only through `DecisionJournalRecorder` (ADR-001 §3), on its own single-threaded coroutine dispatcher,
   never inside a transaction of `slussen.db`. Any failure is caught, counted and dropped; it never reaches the
-  caller (NFR-006, UC-004 BR-005).
+  caller (NFR-006, UC-004 BR-005). Unreadable data found in `journal.db` is the exception: it reaches the process's
+  handler of §8 step 4, which stops the journal's writes and ends the process only once no Upload is being written
+  (S-B-110, proposed).
 - `journal.db` is created with `auto_vacuum = INCREMENTAL`. Its size is `page_count × page_size`, compared and shown in
   MB of 1,000,000 bytes as Android shows file sizes, shown with one decimal (UC-010 step 1, A2, A4). After each write,
   and right after a lower size limit is stored, also while the Decision Journal is switched off, when that size exceeds
