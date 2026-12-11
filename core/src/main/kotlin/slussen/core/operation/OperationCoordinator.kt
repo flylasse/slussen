@@ -149,7 +149,12 @@ data class RunningOperation(val kind: OperationKind, val subject: String?, val s
  * Held by a running operation. Every request gate of the operation asks [active] and refuses once the operation has
  * ended, so that no request leaves after its operation (ADR-001 §4.0).
  */
-class OperationPermit internal constructor(val kind: OperationKind, private val working: (String) -> Unit = {}) {
+class OperationPermit internal constructor(
+    val kind: OperationKind,
+    private val working: (String) -> Unit = {},
+    /** Who started the operation: the Operator, or the Fetch Schedule (ADR-007 §2); a write permit is never issued to the latter. */
+    val startedBy: StartedBy = StartedBy.Operator,
+) {
     @Volatile
     var active: Boolean = true
         internal set
@@ -270,6 +275,18 @@ class OperationCoordinator(private val store: CoordinatorStore) {
     }
 
     /**
+     * ADR-007 §7: the write permit of the confirmed plan [planId], issued only to the plan command the Operator started that
+     * holds the lane ([permit]), and only while the stored mode is Uploading for that plan, that is from the commit of O-7
+     * on; null otherwise, so that a Scheduled Fetch, a facade or any other path gets none.
+     */
+    suspend fun writePermit(planId: Long, permit: OperationPermit): WritePermit? {
+        // UC-006 BR-001: Slussen writes to the Budget App only after the Operator confirms an Upload Plan; nothing is uploaded automatically or on a schedule.
+        if (!started || !permit.active || permit.kind != OperationKind.UploadPlanCommand || permit.startedBy != StartedBy.Operator) return null
+        if (store.mode() != CoordinatorMode.Uploading || store.openPlanId() != planId) return null
+        return WritePermit(planId, permit, store)
+    }
+
+    /**
      * ADR-007 §8: the handling of `coordinator_state` at a start, after the start sequence and before any other
      * operation is admitted, whatever the stored mode: it takes the lane without asking the mode, since it is what
      * returns the mode to Normal.
@@ -353,7 +370,7 @@ class OperationCoordinator(private val store: CoordinatorStore) {
     private suspend fun <T> onLane(kind: OperationKind, startedBy: StartedBy, block: suspend (OperationPermit) -> T): T {
         // ADR-007 §1: the operation on the lane is shown, with what it works on and who started it, until it ends.
         runningNow.value = RunningOperation(kind, subject = null, startedBy)
-        val permit = OperationPermit(kind) { subject -> runningNow.value = RunningOperation(kind, subject, startedBy) }
+        val permit = OperationPermit(kind, { subject -> runningNow.value = RunningOperation(kind, subject, startedBy) }, startedBy)
         try {
             return block(permit)
         } finally {
@@ -362,4 +379,29 @@ class OperationCoordinator(private val store: CoordinatorStore) {
             endedCount.value = endedCount.value + 1
         }
     }
+}
+
+/**
+ * The right to write to the Budget App for one confirmed Upload Plan (ADR-007 §7), issued by [OperationCoordinator.writePermit]
+ * only in mode Uploading for [planId], to the plan command that holds the lane. It holds from the commit of O-7 until it is
+ * [revoke]d right before O-9 or its operation ends; while it holds, the stored mode must still be Uploading for this plan.
+ */
+class WritePermit internal constructor(
+    val planId: Long,
+    /** The operation that holds the lane for this Upload; its gate ends every request once it ends (ADR-001 §4.0). */
+    val operation: OperationPermit,
+    private val store: CoordinatorStore,
+) {
+    @Volatile
+    private var revoked = false
+
+    /** ADR-007 §7: the permit ends right before O-9 records the end of the Upload. */
+    fun revoke() {
+        revoked = true
+    }
+
+    /** Whether a write of this plan may be sent now: not revoked, its operation running, the stored mode Uploading for [planId]. */
+    suspend fun holds(): Boolean =
+        !revoked && operation.active && operation.kind == OperationKind.UploadPlanCommand && operation.startedBy == StartedBy.Operator &&
+            store.mode() == CoordinatorMode.Uploading && store.openPlanId() == planId
 }

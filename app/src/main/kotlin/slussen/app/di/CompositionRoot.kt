@@ -119,6 +119,8 @@ class CompositionRoot(private val log: SlussenLog, private val detailedLogging: 
             notListed = { comparisonNotices.budgetAccountsNotListed() },
             processScope = scope,
             afterPause = { fetch.scheduledFetchAfterPause() },
+            credentials = credentials,
+            writer = registered.budgetApp.writer,
         )
         // ADR-007 §8, before any other operation: the mode first (a plan left open Expired, a send left Not Yet Known Unknown), then a Comparison left pending (§3a); until it succeeds the coordinator admits nothing.
         uploads.atStart()

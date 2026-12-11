@@ -134,3 +134,21 @@ sealed interface OneBudgetRead {
     /** UC-014 BR-005: no credentials of the Budget App are entered. */
     data object CredentialsMissing : OneBudgetRead
 }
+
+/** How the check of ADR-007 §6 step 4 went: whether the Budget App changed since the plan's captured cursor (UC-006 step 5, A5, A6). */
+sealed interface UnchangedCheck {
+    /** The answer held no changed transaction; nothing of it is stored. */
+    data object Unchanged : UnchangedCheck
+
+    /** A5: at least one transaction changed; [changes] is the answer to store once the plan is Changed Before Writing, null when there is none to store. */
+    data class Changed(val changes: slussen.pluginapi.budgetapp.ChangeSet?) : UnchangedCheck
+
+    /** A6: the Budget App did not answer or was unavailable ([kind], null when the read was not sent). */
+    data class NotRead(val kind: FailureKind?) : UnchangedCheck
+
+    /** A6: the Budget App refused Slussen's credentials (UC-014 BR-005). */
+    data object CredentialsRefused : UnchangedCheck
+
+    /** UC-014 BR-005: no credentials of the Budget App are entered. */
+    data object CredentialsMissing : UnchangedCheck
+}

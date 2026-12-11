@@ -133,22 +133,6 @@ class ScriptedBudgetAppReader(var readBudgetsAnswer: ReadResult<List<BudgetRead>
     }
 }
 
-/** A Budget App writer that records every call; Phase 7 writes nothing to the Budget App (UC-013 failure postcondition). */
-class RecordingBudgetAppWriter : BudgetAppWriter {
-    var calls = 0
-        private set
-
-    override suspend fun create(budgetReference: String, items: List<CreateItem>, context: RequestContext): CreateResult {
-        calls++
-        error("Nothing is written to the Budget App in this slice.")
-    }
-
-    override suspend fun markCleared(budgetReference: String, counterpartReference: String, context: RequestContext): ClearResult {
-        calls++
-        error("Nothing is written to the Budget App in this slice.")
-    }
-}
-
 /** A fake Budget App with invented declarations; its name is the invented "Example Budget App". */
 class FakeBudgetApp(
     override val credentials: ScriptedCredentials = ScriptedCredentials(
@@ -157,7 +141,7 @@ class FakeBudgetApp(
         CredentialCheck.Accepted(Secret(ExampleData.BUDGET_APP_TOKEN)),
     ),
     override val reader: ScriptedBudgetAppReader = ScriptedBudgetAppReader(ReadResult.Answered(ExampleData.budgetsRead())),
-    override val writer: RecordingBudgetAppWriter = RecordingBudgetAppWriter(),
+    override val writer: ScriptedBudgetAppWriter = ScriptedBudgetAppWriter(),
     /** The invented declarations; a test of a capability gives its own (UC-006 A10, BR-007, BR-016). */
     override val profile: BudgetAppProfile = PROFILE,
 ) : BudgetApp {

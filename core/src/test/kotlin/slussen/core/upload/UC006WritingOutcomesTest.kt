@@ -1,0 +1,378 @@
+package slussen.core.upload
+
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.DisplayName
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
+import slussen.core.port.BankAccountType
+import slussen.core.port.CoordinatorMode
+import slussen.core.port.ReviewChoice
+import slussen.core.port.SentRecordOutcome
+import slussen.core.port.ServiceKey
+import slussen.core.port.StoredReviewDecision
+import slussen.core.port.UploadPlanState
+import slussen.core.port.UploadWriteKind
+import slussen.pluginapi.budgetapp.ItemOutcome
+import slussen.pluginapi.testfixtures.UseCase
+import slussen.testing.FakeBudgetApp
+import slussen.testing.ScriptedBudgetAppWriter.CallRefusal
+import slussen.testing.ScriptedBudgetAppWriter.Script
+import java.time.Duration
+
+/**
+ * Steps 7 to 9 and 13 of UC-006 with A8 and A9 (ADR-007 §6 step 7, O-8): each outcome of the Budget App for each kind of
+ * transaction-send item, stored at once; a retry of a send whose outcome is not known, a retry of a Rejected send after a
+ * move of its Account Mapping, a retry with a new send, failures kept within one Budget Account, a refusal stopping the
+ * Upload, and the outcome read back from what is stored. Invented data only (C-005).
+ */
+class UC006WritingOutcomesTest : UploadWritingFixture() {
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["Created", "AlreadyPresent", "Rejected", "NotReceived", "WrittenAnswerLost", "NotSent"])
+    @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-006", "BR-007"])
+    @DisplayName("Steps 8, 9, A8, A9, S-B-85: each answer to a new send is stored at once, and none is written twice")
+    fun eachOutcomeOfANewSend(answer: String) = runTest {
+        serve()
+        val grocer = grocer()
+        val plan = preparedNow().plan
+        writer.script = { item ->
+            when (answer) {
+                "Created" -> Script.Answers(ItemOutcome.Created("ref-${item.importIdentifier}"))
+                "AlreadyPresent" -> Script.Answers(ItemOutcome.AlreadyPresent("ref-earlier"))
+                "Rejected" -> Script.Answers(ItemOutcome.Rejected("PLANTED-REASON"))
+                "NotReceived" -> Script.NotReceived
+                "WrittenAnswerLost" -> Script.WrittenAnswerLost
+                else -> Script.Answers(ItemOutcome.NotSent("PLANTED-NOT-SENT"))
+            }
+        }
+
+        val written = assertInstanceOf(Confirmation.Written::class.java, confirm(plan.id))
+
+        val result = written.items.single().result
+        val record = record(grocer.id)
+        when (answer) {
+            "Created" -> {
+                assertEquals(ItemResult.Written, result)
+                assertEquals(SentRecordOutcome.Written, record?.outcome)
+                assertEquals("ref-${grocer.importIdentifier}", record?.budgetAppReference)
+            }
+            "AlreadyPresent" -> {
+                assertEquals(ItemResult.AlreadyPresent, result)
+                assertEquals(SentRecordOutcome.AlreadyPresent, record?.outcome)
+                assertEquals("ref-earlier", record?.budgetAppReference)
+            }
+            "Rejected" -> {
+                assertEquals(ItemResult.Rejected("PLANTED-REASON", null), result)
+                assertEquals("PLANTED-REASON", (result as ItemResult.Rejected).reason)
+                assertEquals(SentRecordOutcome.Rejected, record?.outcome)
+            }
+            "NotReceived" -> {
+                assertEquals(ItemResult.Unknown(left = true), result)
+                assertEquals(SentRecordOutcome.Unknown, record?.outcome)
+            }
+            "WrittenAnswerLost" -> {
+                assertEquals(ItemResult.Unknown(left = true), result)
+                assertEquals(1, copiesHeld("ba-checking", grocer.importIdentifier))
+                // UC-006 BR-013 with UC-003 BR-017: the Comparison after finds it in its Budget Account and settles it Written.
+                assertEquals(SentRecordOutcome.Written, record?.outcome)
+            }
+            else -> {
+                assertEquals(ItemResult.NotSent("PLANTED-NOT-SENT"), result)
+                // S-B-85: a new send's Sent Record is deleted, so that it is eligible again as a first send.
+                assertNull(record)
+                assertEquals(listOf(ReadBackOutcome.NotSent), uploads.outcome(household())?.items?.map { it.second })
+            }
+        }
+        assertTrue(written.items.single().stored)
+        assertTrue(noneWrittenTwice())
+        assertEquals(CoordinatorMode.Normal, slice.coordinatorStore.mode)
+        assertTrue(slice.journalRecorder.entries.none { it.details.contains("PLANTED-REASON") || it.details.contains("PLANTED-PAYEE") })
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["Created", "Rejected", "NotSent"])
+    @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-007", "BR-020"])
+    @DisplayName("BR-007, BR-020, S-B-85: a retry of an unknown send is Written once created, stays Unknown with the reason when refused, and is restored when not sent")
+    fun eachOutcomeOfARetry(answer: String) = runTest {
+        serve()
+        val checking = bankAccount("Kestrel Checking", "Checking")
+        val unsettled = stored(checking, "old-1", -12_000)
+        val earlier = sent(unsettled, budgetAccountId("Checking"), SentRecordOutcome.Unknown)
+        val plan = preparedNow()
+        assertEquals(earlier.id, plan.items.single().reusedSentRecordId)
+        writer.script = { item ->
+            when (answer) {
+                "Created" -> Script.Answers(ItemOutcome.Created("ref-${item.importIdentifier}"))
+                "Rejected" -> Script.Answers(ItemOutcome.Rejected("PLANTED-REASON"))
+                else -> Script.Answers(ItemOutcome.NotSent("PLANTED-NOT-SENT"))
+            }
+        }
+
+        val written = assertInstanceOf(Confirmation.Written::class.java, confirm(plan.plan.id))
+
+        val record = requireNotNull(record(unsettled.id))
+        assertEquals(earlier.id, record.id)
+        assertEquals(budgetAccountId("Checking"), record.budgetAccountId)
+        when (answer) {
+            "Created" -> assertEquals(SentRecordOutcome.Written, record.outcome)
+            "Rejected" -> {
+                // UC-006 BR-020: its earlier request may have been stored, so the refusal leaves it unknown, with the reason shown.
+                assertEquals(ItemResult.Unknown(left = true, reason = "PLANTED-REASON"), written.items.single().result)
+                assertEquals(SentRecordOutcome.Unknown, record.outcome)
+            }
+            else -> {
+                assertEquals(SentRecordOutcome.Unknown, record.outcome)
+                assertEquals(listOf(ReadBackOutcome.Unknown), uploads.outcome(household())?.items?.map { it.second })
+            }
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["Created", "NotSent"])
+    @UseCase(id = "UC-006", scenario = "A9: Budget App Rejects Transactions", businessRules = ["BR-020"])
+    @DisplayName("BR-020, O-P2-34: a Rejected send after a move of its Account Mapping is sent to the new Budget Account, first_sent_at set there; NotSent restores Rejected with the item's Budget Account")
+    fun rejectedRetryFollowsTheMovedMapping(answer: String) = runTest {
+        serve()
+        val checking = bankAccount("Kestrel Checking", "Checking")
+        val refused = stored(checking, "refused-1", -3_000)
+        val earlier = sent(refused, budgetAccountId("Checking"), SentRecordOutcome.Rejected)
+        val rewards = budgetAccountId("Rewards Card")
+        slice.connectionStore.bankAccountList.replaceAll { account ->
+            if (account.id == checking) account.copy(mapping = account.mapping?.copy(budgetAccountId = rewards, firstSentAt = null)) else account
+        }
+        val plan = preparedNow()
+        assertEquals(rewards, plan.items.single().budgetAccountId)
+        if (answer == "NotSent") writer.script = { Script.Answers(ItemOutcome.NotSent("PLANTED-NOT-SENT")) }
+
+        confirm(plan.plan.id)
+
+        val record = requireNotNull(record(refused.id))
+        assertEquals(earlier.id, record.id)
+        assertEquals(rewards, record.budgetAccountId)
+        assertNotNull(slice.connectionStore.bankAccountList.single { it.id == checking }.mapping?.firstSentAt)
+        if (answer == "Created") {
+            assertEquals(SentRecordOutcome.Written, record.outcome)
+            assertEquals("ba-rewards", writer.written.single().budgetAccountReference)
+        } else {
+            assertEquals(SentRecordOutcome.Rejected, record.outcome)
+            assertTrue(writer.written.isEmpty())
+        }
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "Main Success Scenario", businessRules = ["BR-006", "BR-007"])
+    @DisplayName("ADR-007 §9: a plan with a retry and a new send together writes each once, in one call for their Budget Account")
+    fun retryWithANewSend() = runTest {
+        serve()
+        val checking = bankAccount("Kestrel Checking", "Checking")
+        val unsettled = stored(checking, "old-1", -12_000)
+        sent(unsettled, budgetAccountId("Checking"), SentRecordOutcome.Unknown)
+        val fresh = stored(checking, "new-1", -5_000)
+        val plan = preparedNow()
+        assertEquals(2, plan.items.size)
+
+        val written = assertInstanceOf(Confirmation.Written::class.java, confirm(plan.plan.id))
+
+        assertEquals(listOf(ItemResult.Written, ItemResult.Written), written.items.map { it.result })
+        assertEquals(SentRecordOutcome.Written, outcomeOf(unsettled.id))
+        assertEquals(SentRecordOutcome.Written, outcomeOf(fresh.id))
+        assertEquals(1, writer.createCalls.size)
+        assertTrue(noneWrittenTwice())
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-012"])
+    @DisplayName("BR-012: each Budget Account is written in its own call, and a lost answer in one leaves the other written")
+    fun failuresStayWithinOneBudgetAccount() = runTest {
+        serve()
+        val checking = bankAccount("Kestrel Checking", "Checking")
+        val card = bankAccount("Kestrel Card", "Rewards Card", BankAccountType.CreditCard)
+        val lost = stored(checking, "lost-1", -1_000)
+        val kept = stored(card, "kept-1", -2_000)
+        val plan = preparedNow().plan
+        writer.script = { item ->
+            if (item.budgetAccountReference == "ba-checking") Script.NotReceived else Script.Answers(ItemOutcome.Created("ref-${item.importIdentifier}"))
+        }
+
+        val written = assertInstanceOf(Confirmation.Written::class.java, confirm(plan.id))
+
+        assertEquals(2, writer.createCalls.size)
+        assertTrue(writer.createCalls.all { call -> call.items.map { it.budgetAccountReference }.distinct().size == 1 })
+        assertEquals(SentRecordOutcome.Unknown, outcomeOf(lost.id))
+        assertEquals(SentRecordOutcome.Written, outcomeOf(kept.id))
+        assertNull(written.stopped)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["CredentialsRefused", "StoppedByGate"])
+    @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-012"])
+    @DisplayName("S-B-63: a call refused as a whole records its items Unknown, sends nothing more, and the Budget Accounts not sent yet are Unknown too")
+    fun refusalStopsTheUpload(refusal: String) = runTest {
+        serve()
+        val checking = bankAccount("Kestrel Checking", "Checking")
+        val card = bankAccount("Kestrel Card", "Rewards Card", BankAccountType.CreditCard)
+        val first = stored(checking, "first-1", -1_000)
+        val second = stored(card, "second-1", -2_000)
+        val plan = preparedNow().plan
+        writer.callRefusal = CallRefusal.valueOf(refusal)
+
+        val written = assertInstanceOf(Confirmation.Written::class.java, confirm(plan.id))
+
+        assertEquals(UploadStop.valueOf(refusal), written.stopped)
+        assertEquals(1, writer.createCalls.size)
+        assertTrue(writer.written.isEmpty())
+        assertEquals(SentRecordOutcome.Unknown, outcomeOf(first.id))
+        assertEquals(SentRecordOutcome.Unknown, outcomeOf(second.id))
+        assertTrue(written.items.all { it.result == ItemResult.Unknown(left = false) })
+        assertEquals(refusal == "CredentialsRefused", slice.refusals.isRefused(ServiceKey.budgetApp))
+        assertEquals(CoordinatorMode.Normal, slice.coordinatorStore.mode)
+        // S-B-63: told in words true whether it reached the Budget App or was not sent.
+        assertEquals(listOf(ReadBackOutcome.Unknown, ReadBackOutcome.Unknown), uploads.outcome(household())?.items?.map { it.second })
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-006", "BR-012"])
+    @DisplayName("A8: a call that fails in a way the contract does not name is Unknown, sends nothing more, and the Upload is ended")
+    fun unexpectedFailureOfACall() = runTest {
+        serve()
+        val checking = bankAccount("Kestrel Checking", "Checking")
+        val card = bankAccount("Kestrel Card", "Rewards Card", BankAccountType.CreditCard)
+        val first = stored(checking, "first-1", -1_000)
+        val second = stored(card, "second-1", -2_000)
+        val plan = preparedNow().plan
+        writer.afterWrite = { throw IllegalStateException("The invented part failed after writing.") }
+
+        val written = assertInstanceOf(Confirmation.Written::class.java, confirm(plan.id))
+
+        assertEquals(UploadStop.Failed, written.stopped)
+        assertEquals(1, writer.createCalls.size)
+        assertEquals(listOf(ItemResult.Unknown(left = true), ItemResult.Unknown(left = false)), written.items.map { it.result })
+        assertTrue(outcomeOf(first.id) in setOf(SentRecordOutcome.Unknown, SentRecordOutcome.Written))
+        assertEquals(SentRecordOutcome.Unknown, outcomeOf(second.id))
+        assertEquals(CoordinatorMode.Normal, slice.coordinatorStore.mode)
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-006"])
+    @DisplayName("O-8: an outcome that cannot be stored leaves the send Unknown after O-9, never Written, and nothing is sent again")
+    fun outcomeNotStored() = runTest {
+        serve()
+        val grocer = grocer()
+        val plan = preparedNow().plan
+        slice.uploadStore.failsToRecordOutcomes = true
+
+        val written = assertInstanceOf(Confirmation.Written::class.java, confirm(plan.id))
+
+        assertFalse(written.items.single().stored)
+        assertEquals(1, writer.written.size)
+        assertTrue(outcomeOf(grocer.id) in setOf(SentRecordOutcome.Unknown, SentRecordOutcome.Written))
+        assertEquals(CoordinatorMode.Normal, slice.coordinatorStore.mode)
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "Main Success Scenario", businessRules = ["BR-012"])
+    @DisplayName("O-9: when the end cannot be stored at the first try it is tried again, so that the pause does not outlast the Upload")
+    fun finishTriedAgain() = runTest {
+        serve()
+        grocer()
+        val plan = preparedNow().plan
+        slice.uploadStore.failsToFinish = 1
+
+        val written = assertInstanceOf(Confirmation.Written::class.java, confirm(plan.id))
+
+        assertTrue(written.finished)
+        assertEquals(CoordinatorMode.Normal, slice.coordinatorStore.mode)
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A10: Budget App Cannot Link a Transfer", businessRules = ["BR-007", "BR-009"])
+    @DisplayName("S-B-81: a retry is recorded as sent as a linked transfer when its item sends it as one")
+    fun retryRecordsSentAsTransfer() = runTest {
+        serve()
+        val checking = bankAccount("Kestrel Checking", "Checking")
+        val leg = stored(checking, "leg-1", -20_000)
+        val earlier = sent(leg, budgetAccountId("Checking"), SentRecordOutcome.Unknown)
+        val plan = planted(household(), listOf(sendItem(1, leg, budgetAccountId("Checking"), UploadWriteKind.LinkedTransfer, budgetAccountId("Reserve Savings"), false, earlier)))
+
+        assertInstanceOf(Confirmation.Written::class.java, confirm(plan.id))
+
+        val record = requireNotNull(record(leg.id))
+        assertTrue(record.sentAsTransfer)
+        assertEquals(SentRecordOutcome.Written, record.outcome)
+        assertEquals("ba-reserve", writer.written.single().transferBudgetAccountReference)
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "Main Success Scenario", businessRules = ["BR-019"])
+    @DisplayName("BR-019, S-B-74: the outcome is read back from the latest confirmed plan until the next plan of the Budget is prepared")
+    fun outcomeReadBack() = runTest {
+        serve()
+        val checking = bankAccount("Kestrel Checking", "Checking")
+        val written = stored(checking, "w-1", -1_000)
+        val notSent = stored(checking, "n-1", -2_000)
+        val plan = preparedNow().plan
+        writer.script = { item ->
+            if (item.importIdentifier == notSent.importIdentifier) Script.Answers(ItemOutcome.NotSent("PLANTED-NOT-SENT"))
+            else Script.Answers(ItemOutcome.Created("ref-${item.importIdentifier}"))
+        }
+        confirm(plan.id)
+
+        val readBack = requireNotNull(uploads.outcome(household()))
+
+        assertEquals(plan.id, readBack.plan.id)
+        assertEquals(
+            mapOf(written.id to ReadBackOutcome.Written, notSent.id to ReadBackOutcome.NotSent),
+            readBack.items.associate { it.first.storedBankTransaction to it.second },
+        )
+        preparedNow()
+        assertNull(uploads.outcome(household()))
+    }
+}
+
+/** S-B-106 at the confirmation, with a Budget App that does not refuse a reused Import Identifier (UC-004 BR-008). */
+class UC006ResendAtConfirmationTest : UploadWritingFixture(FakeBudgetApp.PROFILE.copy(refusesReusedImportIdentifier = false)) {
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A7: Sent Record Cannot Be Stored", businessRules = ["BR-007"])
+    @DisplayName("S-B-106: a resend of an unsettled send is confirmed only while an Import Anyway decided after its sent_at holds")
+    fun importAnywayBeforeTheSendRefusesTheResend() = runTest {
+        serve()
+        val checking = bankAccount("Kestrel Checking", "Checking")
+        val unsettled = stored(checking, "old-1", -12_000)
+        val earlier = sent(unsettled, budgetAccountId("Checking"), SentRecordOutcome.Unknown)
+        slice.copyStore.reviewDecisions += StoredReviewDecision(unsettled.id, ReviewChoice.ImportAnyway, null, requireNotNull(earlier.sentAt).minus(Duration.ofHours(1)))
+        val plan = planted(household(), listOf(sendItem(1, unsettled, budgetAccountId("Checking"), reused = earlier)))
+
+        assertEquals(Confirmation.NotWritten(NotWrittenReason.SentRecordNotStored), confirm(plan.id))
+
+        assertEquals(0, writer.calls)
+        assertEquals(SentRecordOutcome.Unknown, outcomeOf(unsettled.id))
+        assertEquals(UploadPlanState.Cancelled, slice.uploadStore.plan(plan.id)?.state)
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-007"])
+    @DisplayName("S-B-106: an Import Anyway decided after the send allows one resend")
+    fun importAnywayAfterTheSendAllowsOneResend() = runTest {
+        serve()
+        val checking = bankAccount("Kestrel Checking", "Checking")
+        val unsettled = stored(checking, "old-1", -12_000)
+        sent(unsettled, budgetAccountId("Checking"), SentRecordOutcome.Unknown)
+        assertEquals(Preparation.NothingToUpload, uploads.prepare(UploadScope.WholeBudget(household())))
+        slice.clock.advance(Duration.ofMinutes(1))
+        assertTrue(slice.review.decide(unsettled.id, slussen.core.port.ReviewChoice.ImportAnyway) is slussen.core.review.ReviewOutcome.Stored)
+        val plan = preparedNow()
+
+        assertInstanceOf(Confirmation.Written::class.java, confirm(plan.plan.id))
+
+        assertEquals(1, writer.written.size)
+        assertEquals(SentRecordOutcome.Written, outcomeOf(unsettled.id))
+    }
+}

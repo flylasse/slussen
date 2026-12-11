@@ -169,6 +169,31 @@ abstract class UploadDao : StateVersionDao {
         return true
     }
 
+    /** S-B-85: a new send that was in no request has no Sent Record, so that it is eligible again as a first send (O-8). */
+    @Query("DELETE FROM sent_record WHERE id = :id AND outcome = :outcome")
+    abstract suspend fun deleteSentRecord(id: Long, outcome: String): Int
+
+    /** O-9: the sends of plan [uploadPlanId] still [from] become [to] (ADR-007 §6 step 10). */
+    @Query("UPDATE sent_record SET outcome = :to WHERE upload_plan_id = :uploadPlanId AND outcome = :from")
+    abstract suspend fun moveOutcomesOfPlan(uploadPlanId: Long, from: String, to: String): Int
+
+    /** UC-009 BR-003: the first send through the Account Mapping of [bankAccountId] into [budgetAccountId], where none is recorded (O-7). */
+    @Query("UPDATE account_mapping SET first_sent_at = :at WHERE bank_account_id = :bankAccountId AND budget_account_id = :budgetAccountId AND first_sent_at IS NULL")
+    abstract suspend fun recordFirstSent(bankAccountId: Long, budgetAccountId: Long, at: java.time.Instant): Int
+
+    @Query("SELECT * FROM bank_transaction WHERE id IN (:ids)")
+    abstract suspend fun bankTransactionsIn(ids: List<Long>): List<BankTransactionEntity>
+
+    @Query("SELECT * FROM review_decision WHERE bank_transaction_id = :bankTransaction")
+    abstract suspend fun reviewDecisionOf(bankTransaction: Long): ReviewDecisionEntity?
+
+    /** The latest Upload Plan of [budgetId] in any state, or null (S-B-74). */
+    @Query("SELECT * FROM upload_plan WHERE budget_id = :budgetId ORDER BY id DESC LIMIT 1")
+    abstract suspend fun latestPlanOf(budgetId: Long): UploadPlanEntity?
+
+    @Query("SELECT * FROM transfer_counterpart WHERE id = :id")
+    abstract suspend fun transferCounterpart(id: Long): TransferCounterpartEntity?
+
     @Query("SELECT * FROM transfer_counterpart ORDER BY id")
     abstract suspend fun transferCounterparts(): List<TransferCounterpartEntity>
 

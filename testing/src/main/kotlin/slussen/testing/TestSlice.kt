@@ -213,7 +213,7 @@ class TestSlice(
     val budgetTransfers = BudgetTransfers(status, connectionStore, copyStore, settings, plugins.budgetApp.profile.matchingDateWindowDays, clock)
 
     /** O-6 of UC-006 on the stored copy, the Sent Records and the coordinator's mode of the slice. */
-    val uploadStore = InMemoryUploadStore(copyStore, coordinatorStore, stateVersion)
+    val uploadStore = InMemoryUploadStore(copyStore, coordinatorStore, stateVersion, connectionStore) { importStatusStore.bankTransactions }
 
     /**
      * The process's scope of the slice, which outlives every screen: what it runs starts at once on the caller's thread,
@@ -221,13 +221,15 @@ class TestSlice(
      */
     val processScope = givenProcessScope ?: kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Unconfined)
 
-    /** UC-006 as far as phase C5a builds it: the preparation of an Upload Plan and its end before a confirmation. */
+    /** UC-006: the preparation of an Upload Plan, its end before a confirmation, its confirmation and its Upload (C5a, C5b). */
     val uploads = slussen.core.upload.Uploads(
         plugins, connectionStore, copyStore, uploadStore, comparison, coordinator, settings, journal, clock, firstUploadMatching,
         consentRequestWaiting = { bankConsents.holdsBackUploadPlan() },
         notListed = { comparisonNotices.budgetAccountsNotListed() },
         processScope = processScope,
         afterPause = { fetch.scheduledFetchAfterPause() },
+        credentials = credentials,
+        writer = plugins.budgetApp.writer,
     )
 
     /**

@@ -264,6 +264,47 @@ class Comparison(
         return OneBudgetRead.Read(outcome)
     }
 
+    /**
+     * ADR-007 §6 step 4, on the lane of a confirmation: the changes of [budget] since the cursor [since] the plan captured.
+     * An answer that holds no changed transaction is [UnchangedCheck.Unchanged], also when its cursor moved, and nothing of
+     * it is stored; one that holds a changed transaction is [UnchangedCheck.Changed] with the answer, which
+     * [storeChangedAndConclude] stores once the plan is Changed Before Writing. A read that fails is UC-006 A6.
+     */
+    internal suspend fun unchangedSince(permit: OperationPermit, budget: StoredBudget, since: ChangeCursor?): UnchangedCheck {
+        // UC-014 BR-005: Without entered credentials, or after the Budget App refused them, the Budget App is not contacted.
+        val credential = credentials.stored(ServiceKey.budgetApp) ?: return UnchangedCheck.CredentialsMissing
+        if (credentials.status(ServiceKey.budgetApp) == CredentialStatus.Refused) return UnchangedCheck.CredentialsRefused
+        // Assumed (conservative): a plan that captured no cursor cannot be checked; it counts as changed and nothing is stored.
+        if (since == null) return UnchangedCheck.Changed(null)
+        val context = credentials.context(ServiceKey.budgetApp, permit, credential)
+        val from = ComparisonRules.readFrom(settings.current(), plugins.budgetApp.profile.matchingDateWindowDays, today())
+        return when (val read = plugins.budgetApp.reader.readChanges(budget.budgetAppReference, since, from, context)) {
+            // UC-006 BR-004: An answer with no changed transaction leaves the Budget App unchanged; one changed transaction in any of its Budget Accounts is a change.
+            is ReadResult.Answered -> if (read.value.transactions.isEmpty()) UnchangedCheck.Unchanged else UnchangedCheck.Changed(read.value)
+            ReadResult.CredentialsRefused -> {
+                credentials.markRefused(ServiceKey.budgetApp)
+                UnchangedCheck.CredentialsRefused
+            }
+            is ReadResult.TransientFailure -> UnchangedCheck.NotRead(noted(notRead(budget, read.kind)).kind)
+            is ReadResult.StoppedByGate -> UnchangedCheck.NotRead(null)
+        }
+    }
+
+    /**
+     * ADR-007 §6 step 4, after the plan became Changed Before Writing: the answer [changes], read from [since], stored with
+     * its cursor (O-4, which marks the Comparison pending) and the Comparison of [budget] concluded (O-5), so that the
+     * statuses the Operator returns to are current (UC-006 A5). Records nothing for First Upload Matching.
+     */
+    internal suspend fun storeChangedAndConclude(budget: StoredBudget, since: ChangeCursor, changes: ChangeSet) {
+        val pendingBefore = comparisons.comparisonPending()
+        val readAt = clock.instant()
+        when (copies.applyChangeSet(BudgetReadToStore(budget.id, since, changes.transactions, changes.next, emptyMap(), readAt, null))) {
+            is ChangeSetApplied.Stored -> notices.noteRead(budget.id)
+            ChangeSetApplied.CursorMoved -> Unit
+        }
+        concludeWith(setOf(budget.id), pendingBefore, comparedAt = null)
+    }
+
     /** A1 step 2 for one Budget's read, as [noted] notes a whole Comparison's. */
     private fun <T : BudgetReadOutcome> noted(outcome: T): T {
         when (outcome) {

@@ -115,12 +115,84 @@ data class UploadRestart(
     val expiredPlans: Int,
     /** The Sent Records that were Not Yet Known and are Unknown now. */
     val unknownSends: Int,
+    /** The confirmed plan whose Upload the mode Uploading was for when the process ended, null when none was written. */
+    val interruptedPlan: Long? = null,
+)
+
+/** O-7 found the plan past its expiry at the `now` the coordinator took after its read (ADR-002 §4 step 0, B-07): nothing changed. */
+class PlanExpired : Exception("The Upload Plan expired before its confirmation was stored.")
+
+/**
+ * O-7 could not store the Sent Record of every transaction-send item (ADR-002 §4): a failure, a reused Sent Record that no
+ * longer has the outcome captured at preparation, a resend an Import Anyway no longer allows (S-B-106), or a plan or mode
+ * that is no longer the one confirmed. Nothing changed (UC-006 A7).
+ */
+class SentRecordNotStored(why: String) : Exception(why)
+
+/**
+ * What one transaction-send item at [position] of a plan came to, as O-8 stores it in its Sent Record (ADR-007 §6 step
+ * 7). A Rejected answer to a retry of a send whose outcome was not known is never given here: the core gives Unknown for
+ * it (UC-006 BR-020).
+ */
+sealed interface OutcomeToStore {
+    val position: Int
+
+    /** The Budget App created it: Written, with its identifier in the Budget App. */
+    data class Written(override val position: Int, val budgetAppReference: String) : OutcomeToStore
+
+    /** The Budget App already held its Import Identifier: Already Present, with its identifier when the answer gave one. */
+    data class AlreadyPresent(override val position: Int, val budgetAppReference: String?) : OutcomeToStore
+
+    /** The Budget App refused it by itself; the reason is never stored (UC-006 A9). */
+    data class Rejected(override val position: Int) : OutcomeToStore
+
+    /** Whether it reached the Budget App is not known, or it was not sent after the Upload stopped (A8). */
+    data class Unknown(override val position: Int) : OutcomeToStore
+
+    /**
+     * It was in no request (S-B-85): the Sent Record gets back the outcome the item kept from preparation and the item's
+     * Budget Account, nothing more; a new send's Sent Record, which had none before, is deleted.
+     */
+    data class NotSent(override val position: Int) : OutcomeToStore
+}
+
+/** The result of one clearing (ADR-007 §6 step 8), as O-14 stores it; it never inserts, resets or changes a Sent Record. */
+sealed interface ClearingToStore {
+    /**
+     * The Transfer Counterpart the linked transfer at [position] of plan [planId] created, resolved by the read of its
+     * created leg: recorded with that leg's Sent Record in [budgetAccountId] under [budgetAppReference], Cleared at [at]
+     * when [cleared], else Uncleared.
+     */
+    data class NewCounterpart(
+        val planId: Long,
+        val position: Int,
+        val budgetAccountId: Long,
+        val budgetAppReference: String,
+        val cleared: Boolean,
+        val at: Instant,
+    ) : ClearingToStore
+
+    /** The stored Transfer Counterpart [transferCounterpartId], marked Cleared at [at]. */
+    data class Cleared(val transferCounterpartId: Long, val at: Instant) : ClearingToStore
+}
+
+/**
+ * The outcome of the latest confirmed Upload Plan of a Budget read back from what is stored (UC-006 step 13, BR-019,
+ * S-B-74): the plan, its items, the Sent Records it last sent and the Transfer Counterparts of those.
+ */
+data class UploadReadBack(
+    val plan: StoredUploadPlan,
+    val items: List<UploadPlanItem>,
+    /** The Sent Records whose `upload_plan_id` is this plan. */
+    val sentRecords: List<StoredSentRecord>,
+    val transferCounterparts: List<StoredTransferCounterpart>,
 )
 
 /**
- * O-6 `UploadStore.preparePlan` and the end of a plan before its confirmation (ADR-002 §3, ADR-007 §4, §5, §8), in
- * `slussen.db`. A plan, its Eligible Transactions and its write set raise no `state_version`; a Sent Record changed at a
- * restart does.
+ * O-6 to O-9 and O-14 of `UploadStore` (ADR-002 §3, §4; ADR-007 §4 to §8), in `slussen.db`: the plan, its end before
+ * its confirmation, the Sent Record before every send, the outcomes, the clearings and the end of the Upload. A plan,
+ * its Eligible Transactions and its write set raise no `state_version`; a change of a Sent Record or a Transfer
+ * Counterpart does.
  */
 interface UploadStore {
     /**
@@ -146,15 +218,56 @@ interface UploadStore {
     suspend fun eligibleOf(id: Long): List<PlannedEligibleTransaction>
 
     /**
-     * Ends plan [id] before its confirmation (ADR-007 §5): its state becomes [to] (Cancelled or Expired) and the mode
-     * Normal, in one transaction, only while the mode is Plan Open for it and it awaits confirmation. False otherwise.
+     * Ends plan [id] before its confirmation (ADR-007 §5, §6 steps 1 to 6): its state becomes [to] (Cancelled, Expired or
+     * Changed Before Writing) and the mode Normal, in one transaction, only while the mode is Plan Open for it and it
+     * awaits confirmation. False otherwise.
      */
     suspend fun endPlan(id: Long, to: UploadPlanState): Boolean
 
     /**
+     * O-7 (ADR-002 §4), all or nothing, only while the mode is Plan Open for plan [id], it awaits confirmation, its header's
+     * `state_version` is the stored one and [now] is before its `expires_at`: a Sent Record Not Yet Known for every new
+     * send; every reused one updated (Not Yet Known, this plan, `sent_at`, date, amount, `sent_as_transfer` and the item's
+     * Budget Account) only while its outcome is the one captured at preparation, and, when the Budget App does not refuse
+     * a reused Import Identifier ([refusesReusedImportIdentifier] false), a resend of a send whose outcome was not known
+     * only while an Import Anyway decided after its `sent_at` holds (S-B-106); `first_sent_at` of every Account Mapping a
+     * new send or a retry of a Rejected send goes through, where empty; the plan Confirmed and the mode Uploading.
+     * Clearing items are not touched. Throws [PlanExpired], or [SentRecordNotStored] when anything else fails.
+     */
+    suspend fun confirmPlan(id: Long, now: Instant, refusesReusedImportIdentifier: Boolean)
+
+    /**
+     * O-8, all or nothing: the [outcomes] of the transaction-send items of plan [id] in [budgetAccountId], each in the Sent
+     * Record this plan's O-7 wrote for it, only while that record is still Not Yet Known for this plan.
+     */
+    suspend fun recordOutcomes(id: Long, budgetAccountId: Long, outcomes: List<OutcomeToStore>)
+
+    /** O-14: one clearing's result; never a Sent Record. */
+    suspend fun recordClearing(clearing: ClearingToStore)
+
+    /**
+     * O-9, all or nothing: the end of the Upload of plan [id]: every Sent Record of this plan still Not Yet Known becomes
+     * Unknown (ADR-007 §8, as a restart does), and the mode Normal, while the mode is Uploading for it. Returns how many
+     * became Unknown.
+     */
+    suspend fun finishUpload(id: Long): Int
+
+    /** `coordinator_state.state_version` now, which the check before writing compares with the plan's header (ADR-007 §6 step 2). */
+    suspend fun stateVersion(): Long
+
+    /** The Bank Account of each of the stored Bank Transactions [bankTransactionIds], for the Decision Journal (UC-011 BR-001). */
+    suspend fun bankAccountsOf(bankTransactionIds: Set<Long>): Map<Long, Long>
+
+    /**
+     * The latest confirmed Upload Plan of Budget [budgetId] with what it wrote, read back (S-B-74), or null when there is
+     * none or a later plan of the Budget was prepared since.
+     */
+    suspend fun latestConfirmed(budgetId: Long): UploadReadBack?
+
+    /**
      * ADR-007 §8, in one transaction: every plan Awaiting Confirmation becomes Expired, every Sent Record Not Yet Known
      * becomes Unknown, and the mode becomes Normal with no plan named, also for a plan in restored data whose
-     * `upload_plan_id` O-12 emptied.
+     * `upload_plan_id` O-12 emptied; the plan the mode Uploading was for is named in the answer.
      */
     suspend fun restart(): UploadRestart
 }

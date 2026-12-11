@@ -77,6 +77,9 @@ class ScriptedBudgetAppWriter : BudgetAppWriter {
     /** Every counterpart reference marked Cleared, in order. */
     val cleared: MutableList<String> = CopyOnWriteArrayList()
 
+    /** How many calls reached this writer, of [create] and [markCleared] together: none outside an Upload. */
+    val calls: Int get() = createCalls.size + clearCalls.size
+
     /** How many requests are waiting in a scripted delay. */
     val running: AtomicInteger = AtomicInteger()
 
