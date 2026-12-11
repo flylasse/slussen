@@ -45,8 +45,9 @@ class InMemoryBudgetAppCopyStore(
     private val connections: InMemoryConnectionStore,
     private val transactions: InMemoryImportStatusStore,
     /** The First Upload Matchings O-5 reads and fills `compared_at` of (UC-003 BR-019); none open without it. */
-    private val firstUploadMatching: InMemoryFirstUploadMatchingStore? = null,
+    val firstUploadMatching: InMemoryFirstUploadMatchingStore? = null,
 ) : BudgetAppCopyStore, ComparisonStore, ReviewStore {
+
     val copy = mutableListOf<StoredBudgetAppTransaction>()
     /** The Review Decisions (`review_decision`): the list of [connections], which O-13's changes of an Account Mapping clear too (UC-009 BR-015). */
     val reviewDecisions: MutableList<StoredReviewDecision> get() = connections.reviewDecisions
@@ -74,6 +75,17 @@ class InMemoryBudgetAppCopyStore(
         }
     var failsToConclude: Boolean = false
     private var nextId = 1L
+
+    init {
+        // ADR-002 §6 step 5, O-12: the opening deletes every budget_read_state row; the confirmation leaves no read owed by a Budget not served.
+        firstUploadMatching?.removeCursors = {
+            cursors.clear()
+            periodOwed.clear()
+        }
+        firstUploadMatching?.forgetReadsOwedByBudgetsNotServed = {
+            periodOwed.removeAll { id -> connections.budgetList.none { it.id == id && it.served } }
+        }
+    }
 
     override suspend fun changeCursorOf(budgetId: Long): ChangeCursor? = cursors[budgetId]
 

@@ -71,6 +71,7 @@ class UiFixture(
         applicationReturnAddress = slussen.testing.ExampleData.CONSENT_RETURN_ADDRESS,
         startOver = slice.startOver,
         processScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+        firstUploadMatching = slice.startFirstUploadMatching,
         restartForStartOver = { result ->
             if (restartFails) error("invented: the app could not be started again")
             restarted += result

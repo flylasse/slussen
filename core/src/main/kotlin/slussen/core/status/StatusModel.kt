@@ -209,6 +209,8 @@ data class BudgetSummary(
     val notYetUploaded: NotYetUploaded,
     val blocked: List<Blocked>,
     val lastReadAt: Instant?,
+    /** UC-008 A9 step 2: its Bank Transactions the Budget App already holds (Already In Budget App). */
+    val alreadyInBudgetApp: Int = 0,
     /** UC-003 A1 step 2, step 7: when its Transaction Statuses were given, and a read that failed since. */
     val statusesAsOf: StatusesAsOf = StatusesAsOf.NothingToCompare,
     /** UC-003 A1, S-T-08: its Bank Transactions not compared yet, counted neither as Eligible nor as waiting. */

@@ -138,7 +138,9 @@ class Comparison(
         // Step 1: every served Budget that a Bank Account is mapped to, and every Budget a send names that no read after it confirmed (BR-004, BR-017).
         val mapped = stored.filter { budget -> budget.served && bankAccounts.any { it.mappedInto(budget) } }.map { it.id }.toSet()
         val namedBySends = SentRecords.budgetsToRead(stored, comparisons.sentRecords())
-        if (mapped.isEmpty() && namedBySends.isEmpty()) return ComparisonReport.NothingToCompare
+        val firstUploadMatchingOpen = firstUploadMatching?.openChecks()?.isNotEmpty() == true
+        // UC-003 BR-019: While a First Upload Matching is open, every Budget the Budget App lists is read, also with no Bank Account mapped, so that it can be confirmed (UC-008 A9).
+        if (mapped.isEmpty() && namedBySends.isEmpty() && !firstUploadMatchingOpen) return ComparisonReport.NothingToCompare
         // UC-014 BR-005: Without entered credentials the Budget App is not contacted; credentials missing is shown.
         val credential = credentials.stored(ServiceKey.budgetApp) ?: return ComparisonReport.CredentialsMissing
         // UC-014 BR-005: A Budget App that refused Slussen's credentials is not contacted until new ones are accepted.
@@ -146,7 +148,6 @@ class Comparison(
         val pendingBefore = comparisons.comparisonPending()
         val context = credentials.context(ServiceKey.budgetApp, permit, credential)
         val reader = plugins.budgetApp.reader
-        val firstUploadMatchingOpen = firstUploadMatching?.openChecks()?.isNotEmpty() == true
         val listed = when (val read = reader.readBudgets(context)) {
             is ReadResult.Answered -> read.value
             ReadResult.CredentialsRefused -> return refused(read = emptySet(), pendingBefore)

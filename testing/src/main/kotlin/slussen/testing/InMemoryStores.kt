@@ -67,6 +67,7 @@ import slussen.core.port.PluginRegistryStore
 import slussen.core.port.ProviderRequestStore
 import slussen.core.port.FirstUploadMatchingCause
 import slussen.core.port.FirstUploadMatchingStore
+import slussen.core.port.ChecksConfirmed
 import slussen.core.port.RegisteredRows
 import slussen.core.port.ServeOutcome
 import slussen.core.port.StartKind
@@ -153,8 +154,13 @@ class InMemoryOperatorSettingsStore(
         when (change.followUp) {
             SettingFollowUp.None -> Unit
             SettingFollowUp.StatusesAgain -> checkNotNull(connections) { "This fake was made without the Comparison marker." }.comparisonPending = true
-            // Every Budget that has a cursor, served or not, as the Room store (S-B-21).
-            SettingFollowUp.PeriodReadOwed -> checkNotNull(copies) { "This fake was made without the stored copy." }.let { copy -> copy.periodOwed += copy.cursors.keys }
+            // As the Room store (S-B-21, review C3): every Budget that has a cursor, served or not, while a First Upload Matching is open, whose Comparison must then run again; otherwise every served one.
+            SettingFollowUp.PeriodReadOwed -> checkNotNull(copies) { "This fake was made without the stored copy." }.let { copy ->
+                val open = copy.firstUploadMatching?.checks?.any { it.confirmedAt == null } == true
+                val served = connections?.budgetList?.filter { it.served }?.map { it.id }?.toSet()
+                copy.periodOwed += copy.cursors.keys.filter { open || served == null || it in served }
+                if (open) copy.firstUploadMatching?.clearCompared()
+            }
         }
         settings = change.value.appliedTo(settings)
         // As the Room store: a Fetch Schedule of 0 removes a deferred Scheduled Fetch in the same step.
@@ -1043,19 +1049,62 @@ class InMemoryConnectionStore(val stateVersion: InMemoryStateVersion = InMemoryS
     }
 }
 
-/** In-memory fake of [FirstUploadMatchingStore]. */
+/**
+ * In-memory fake of [FirstUploadMatchingStore]. [open] plants an open one and nothing else; [openCheck] is O-12 as the
+ * start sequence runs it, which also removes every stored cursor of the [InMemoryBudgetAppCopyStore] this store is given
+ * to (ADR-002 §6 step 5). A test makes [confirmChecks] fail with [failsToConfirm].
+ */
 class InMemoryFirstUploadMatchingStore : FirstUploadMatchingStore {
     val checks = mutableListOf<StoredFirstUploadMatching>()
+
+    /** Makes O-12 `confirmChecks` fail before anything is stored, as a storage that cannot be written would. */
+    var failsToConfirm: Boolean = false
+
+    /** Makes every read of the open First Upload Matchings fail, as a storage that cannot be read would. */
+    var failsToRead: Boolean = false
+
+    /** Runs as O-12 `confirmChecks` begins; a test sees what the screen shows meanwhile. */
+    var beforeConfirm: () -> Unit = {}
+
+    /** O-12's deletion of every `budget_read_state` row, set by the stored copy this store is given to. */
+    internal var removeCursors: () -> Unit = {}
+
+    /** O-12's `period_read_owed` cleared on every Budget not served at the confirmation, set by the stored copy this store is given to. */
+    internal var forgetReadsOwedByBudgetsNotServed: () -> Unit = {}
 
     fun open(cause: FirstUploadMatchingCause, at: Instant) {
         checks += StoredFirstUploadMatching(checks.size + 1L, cause, at, comparedAt = null, confirmedAt = null)
     }
 
-    override suspend fun openChecks(): List<StoredFirstUploadMatching> = checks.filter { it.confirmedAt == null }
+    override suspend fun openChecks(): List<StoredFirstUploadMatching> {
+        if (failsToRead) throw IllegalStateException("The invented storage of this test cannot be read.")
+        return checks.filter { it.confirmedAt == null }
+    }
+
+    override suspend fun openCheck(cause: FirstUploadMatchingCause, at: Instant) {
+        open(cause, at)
+        removeCursors()
+    }
+
+    override suspend fun confirmChecks(at: Instant): ChecksConfirmed {
+        beforeConfirm()
+        if (failsToConfirm) throw IllegalStateException("The invented storage of this test cannot be written.")
+        val open = checks.filter { it.confirmedAt == null }
+        if (open.isEmpty()) return ChecksConfirmed.NoneOpen
+        if (open.any { it.comparedAt == null }) return ChecksConfirmed.NotCompared
+        checks.replaceAll { if (it.confirmedAt == null) it.copy(confirmedAt = at) else it }
+        forgetReadsOwedByBudgetsNotServed()
+        return ChecksConfirmed.Confirmed(open)
+    }
 
     /** UC-003 BR-019, as O-5 records it: `compared_at` of every open First Upload Matching that has none. */
     fun recordCompared(at: Instant) {
         checks.replaceAll { if (it.confirmedAt == null && it.comparedAt == null) it.copy(comparedAt = at) else it }
+    }
+
+    /** As O-13 with a longer read period while one is open: `compared_at` of every open one cleared. */
+    fun clearCompared() {
+        checks.replaceAll { if (it.confirmedAt == null) it.copy(comparedAt = null) else it }
     }
 }
 

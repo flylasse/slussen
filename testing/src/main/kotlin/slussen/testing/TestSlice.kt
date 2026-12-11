@@ -14,6 +14,7 @@ import slussen.core.identity.ImportIdentifierProtocol
 import slussen.core.fetch.FetchTransactions
 import slussen.core.fileimport.ImportTransactionFile
 import slussen.core.firstupload.FirstUploadMatching
+import slussen.core.firstupload.StartFirstUploadMatching
 import slussen.core.journal.DecisionJournal
 import slussen.core.journal.JournalControl
 import slussen.core.journal.JournalExport
@@ -186,6 +187,12 @@ class TestSlice(
         periodReadOwed = { copyStore.periodReadOwed(it) },
         offered = { offeredStore.offered() },
     )
+
+    /** UC-006 BR-017, UC-008 A8: whether Uploads wait for First Upload Matching, and what the open ones show. */
+    val firstUploadMatching = FirstUploadMatching(firstUploadMatchingStore)
+
+    /** UC-008 A9: Start First Upload Matching: compare every Budget the Budget App lists, then the Operator's confirmation. */
+    val startFirstUploadMatching = StartFirstUploadMatching(firstUploadMatchingStore, comparison, coordinator, journal, clock) { status.comparedBudgets() }
 
     /** UC-008 step 5: the transactions of one Bank Account with their statuses and reasons, weeks from Monday. */
     val bankAccountTransactions = BankAccountTransactions(

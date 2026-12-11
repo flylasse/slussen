@@ -5,7 +5,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -40,17 +39,18 @@ class UC008CheckImportStatusScreenIT {
 
     @Test
     @UseCase(id = "UC-008", scenario = "A8: First Upload Matching Open", businessRules = ["BR-009", "BR-006"])
-    @DisplayName("A8, A9 (P9-17, overview.html#open-this-build): First Upload Matching is shown with its explanation and reason line; Start First Upload Matching is unavailable while its confirmation is not built, and the build line says that it comes with Uploads and that no action is needed")
-    fun firstUploadMatchingIsShownAndCannotStartYet() = compose.use {
+    @DisplayName("A8, A9 (P9-17, overview.html#first-added): First Upload Matching is shown with its explanation and reason line, and Start First Upload Matching is available and opens it")
+    fun firstUploadMatchingIsShownAndStarts() = compose.use {
         val fixture = ScreenFixture()
         aBankAccountIsAdded(fixture)
         fixture.slice.firstUploadMatchingStore.open(FirstUploadMatchingCause.NewInstallation, fixture.slice.clock.instant())
         val viewModel = OverviewViewModel(fixture.services)
         InstrumentationRegistry.getInstrumentation().runOnMainSync { viewModel.load() }
+        var started = false
         setContent {
             SlussenTheme {
                 viewModel.state.collectAsState().value?.let {
-                    OverviewScreen(it, onBudget = {}, onOpenSettings = {}, onStartFirstUploadMatching = viewModel::startFirstUploadMatching, onRecentFetches = {},
+                    OverviewScreen(it, onBudget = {}, onOpenSettings = {}, onStartFirstUploadMatching = { started = true }, onRecentFetches = {},
                         onFetchAll = {}, onConfirmFetch = {}, onCancelFetch = {})
                 }
             }
@@ -60,12 +60,12 @@ class UC008CheckImportStatusScreenIT {
         onAllNodesWithText("Uploads wait for First Upload Matching", substring = true).onFirst().assertExists()
         onNodeWithText("Before Slussen uploads anything", substring = true).assertExists()
         onNodeWithText("This is a new installation.", substring = true).assertExists()
-        onNodeWithText("First Upload Matching comes with Uploads in a later version. Nothing is uploaded until then, and no action is needed now.").assertExists()
-        onNodeWithText("Start First Upload Matching").assertIsNotEnabled()
-        // P9-14: the Fetch stays offered with what it does: it compares with the Budget App; only Uploads are not built.
+        onNodeWithText("comes with Uploads in a later version", substring = true).assertDoesNotExist()
+        onNodeWithText("Start First Upload Matching").assertIsEnabled().performClick()
+        assertEquals(true, started)
+        // P9-14: the Fetch stays offered with what it does: it compares with the Budget App.
         onNodeWithText("Fetch all Data Providers").assertIsEnabled()
         onNodeWithText("A Fetch brings in the Bank Transactions and compares them with", substring = true).assertExists()
-        onNodeWithText("it does not compare them", substring = true).assertDoesNotExist()
     }
 
     @Test

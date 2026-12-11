@@ -56,6 +56,9 @@ import slussen.app.ui.budget.BudgetScreen
 import slussen.app.ui.budget.BudgetViewModel
 import slussen.app.ui.components.Muted
 import slussen.app.ui.fetches.RecentFetchesScreen
+import slussen.app.ui.firstupload.FirstUploadMatchingActions
+import slussen.app.ui.firstupload.FirstUploadMatchingScreen
+import slussen.app.ui.firstupload.FirstUploadMatchingViewModel
 import slussen.app.ui.fetches.RecentFetchesViewModel
 import slussen.app.ui.fileformat.FileFormatScreen
 import slussen.app.ui.fileformat.FileFormatViewModel
@@ -159,6 +162,9 @@ sealed interface Screen {
 
     /** UC-011: Export the Decision Journal, from Settings. */
     data object JournalExport : Screen
+
+    /** UC-008 A9: First Upload Matching, from the action "Start First Upload Matching" of the Overview and of every Budget. */
+    data object FirstUploadMatching : Screen
 }
 
 /**
@@ -192,7 +198,12 @@ fun SlussenScreens(services: UiServices, consentAnswers: ConsentAnswers, started
     BackHandler(enabled = stack.size > 1) { back() }
     // A6 of UC-008: a remedy starts its use case, on a service's page or in Account Mappings (UC-009).
     fun remedy(action: RemedyAction) {
-        if (action.accountMappings) go(Screen.AccountMappings) else action.service?.let { go(Screen.Service(it)) }
+        when {
+            action.accountMappings -> go(Screen.AccountMappings)
+            // A9 of UC-008: Start First Upload Matching opens its screen.
+            action.firstUploadMatching -> go(Screen.FirstUploadMatching)
+            else -> action.service?.let { go(Screen.Service(it)) }
+        }
     }
 
     val overview: OverviewViewModel = viewModel(key = "overview") { OverviewViewModel(services) }
@@ -290,7 +301,7 @@ fun SlussenScreens(services: UiServices, consentAnswers: ConsentAnswers, started
                             ui = ui,
                             onBudget = { id -> go(Screen.Budget(id, ui.budgets.single { it.budgetId == id }.name)) },
                             onOpenSettings = { tab(Screen.Settings) },
-                            onStartFirstUploadMatching = { overview.startFirstUploadMatching() },
+                            onStartFirstUploadMatching = { go(Screen.FirstUploadMatching) },
                             onRecentFetches = { go(Screen.RecentFetches) },
                             onFetchAll = overview::fetchAll,
                             onConfirmFetch = overview::confirmFetch,
@@ -319,7 +330,7 @@ fun SlussenScreens(services: UiServices, consentAnswers: ConsentAnswers, started
                         BudgetScreen(
                             ui,
                             onRemedy = ::remedy,
-                            onStartFirstUploadMatching = { overview.startFirstUploadMatching() },
+                            onStartFirstUploadMatching = { go(Screen.FirstUploadMatching) },
                             onReadAgain = vm::readAgain,
                             onBankAccount = { id -> go(Screen.BankAccount(id, current.budgetId)) },
                             onTransfers = { go(Screen.Transfers(current.budgetId, selectLeg = null)) },
@@ -367,6 +378,25 @@ fun SlussenScreens(services: UiServices, consentAnswers: ConsentAnswers, started
                             onAccountMappings = { go(Screen.AccountMappings) },
                         ),
                     )
+                }
+                Screen.FirstUploadMatching -> {
+                    val vm: FirstUploadMatchingViewModel = viewModel(key = "first-upload-matching") { FirstUploadMatchingViewModel(services) }
+                    LaunchedEffect(current) { vm.load() }
+                    val notOpened = vm.notOpened.collectAsState().value
+                    val ui = vm.state.collectAsState().value
+                    // NFR-023: a First Upload Matching whose stored data cannot be read says so, with Try again.
+                    if (ui == null && notOpened != null) NotShown(notOpened, onTryAgain = vm::load, onBack = ::back)
+                    ui?.let {
+                        FirstUploadMatchingScreen(
+                            it,
+                            FirstUploadMatchingActions(
+                                onCompare = vm::compare,
+                                onConfirm = vm::confirm,
+                                onBack = ::back,
+                                onBudget = { id -> tab(Screen.Budget(id, it.budgets.single { budget -> budget.budgetId == id }.name)) },
+                            ),
+                        )
+                    }
                 }
                 Screen.RecentFetches -> {
                     val vm: RecentFetchesViewModel = viewModel(key = "fetches") { RecentFetchesViewModel(services) }

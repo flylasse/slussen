@@ -351,7 +351,7 @@ class UC003PeriodReadOwedTest {
 
     @Test
     @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-016"])
-    @DisplayName("BR-016: a Budget read before and no longer served owes the read too, so that when it is served again its next read covers the longer period")
+    @DisplayName("BR-016 (S-B-21, review C3): a Budget read before and no longer served owes no read while it is not served, and owes it once served again, so that its next read covers the longer period")
     fun aBudgetNoLongerServedOwesTheReadToo() = runTest {
         fixture.readOnce()
         val summer = fixture.budgetId("Summer House")
@@ -367,8 +367,10 @@ class UC003PeriodReadOwedTest {
 
         slice.generalSettings.change(NumberSetting.FileUploadWindow, 90)
 
+        assertFalse(slice.copyStore.periodReadOwed(summer))
+        val again = (slice.connect.readBudgets() as slussen.core.connection.BudgetsRead.Listed).budgets
+        slice.connect.chooseBudgets(again, listed.map { it.budgetAppReference }.toSet())
         assertTrue(slice.copyStore.periodReadOwed(summer))
-        slice.connectionStore.serveBudgets(listed, listed.map { it.budgetAppReference }.toSet(), fixture.now)
         fixture.bankAccount("Summer Current again", "Current")
         val readsBefore = slice.budgetApp.reader.changeReads.size
         fixture.compare()

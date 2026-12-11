@@ -100,10 +100,6 @@ object Texts {
         else -> "$legs in Guessed Transfers wait for your Transfer Decision: open the Transfers ›"
     }
 
-    /** `overview.html#open-this-build`: why Start First Upload Matching (UC-008 A9) cannot run yet; no action is needed. */
-    const val FIRST_UPLOAD_MATCHING_COMES_WITH_UPLOADS =
-        "First Upload Matching comes with Uploads in a later version. Nothing is uploaded until then, and no action is needed now."
-
     /** UC-008 BR-006, BR-009: the Blocked Reason of First Upload Matching. */
     const val UPLOADS_WAIT_FOR_FIRST_UPLOAD_MATCHING = "Uploads wait for First Upload Matching"
 
@@ -117,16 +113,16 @@ object Texts {
         reasons = notice.causes.map { reason(it, budgetAppName) },
         tone = notice.tone,
         action = START_FIRST_UPLOAD_MATCHING,
-        actionAvailable = notice.canStart,
-        // `overview.html#open-this-build`: while its confirmation (A9) is not built, the line says why nothing starts and that no action is needed.
-        buildNote = if (notice.canStart) null else FIRST_UPLOAD_MATCHING_COMES_WITH_UPLOADS,
     )
 
+    // UC-008 BR-009: The explanation is the same in every case, with the Budget App's name; its last sentence says what UC-006 BR-017 allows.
     /** UC-008 BR-009: the explanation, the same in every case, with the Budget App's name. */
     fun firstUploadMatchingExplanation(budgetAppName: String): String =
         "Before Slussen uploads anything, it compares the transactions it fetched with what is already in $budgetAppName " +
-            "and marks every match, so that no transaction ends up in $budgetAppName twice. You look at the result and " +
-            "confirm; until then nothing is uploaded. Fetching works as usual."
+            "and marks every match, so that what is already there is not uploaded again; a transaction that resembles one " +
+            "typed there waits for your review. You look at the result and confirm; until then nothing is uploaded. Fetching " +
+            "works as usual. A transaction you deleted in $budgetAppName after Slussen had uploaded it may come back there " +
+            "once, waiting for your approval; delete it again."
 
     /** UC-008 BR-009: the reason line of each cause, without a date (ADR-002 §6). */
     fun reason(cause: FirstUploadMatchingCause, budgetAppName: String): String = when (cause) {

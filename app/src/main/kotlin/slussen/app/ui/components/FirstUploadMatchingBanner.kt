@@ -19,8 +19,8 @@ import slussen.core.firstupload.FirstUploadMatchingTone
 /**
  * UC-008 A8, A9, BR-006, BR-009 (`overview.html#first-added`, `#recovery`, `#damaged-critical`,
  * `budget.html#recovery-blocked`, `first-upload-matching.html`): the Blocked Reason [title], the [explanation], one
- * reason line per cause ([reasons]), the action [action], shown in [tone]: plain information or a caution, never an
- * error. [buildNote] says why the action is unavailable while its confirmation (UC-008 A9) waits for Uploads, and that no action is needed.
+ * reason line per cause ([reasons]), the action [action] that opens First Upload Matching (UC-008 A9), shown in [tone]:
+ * plain information or a caution, never an error.
  */
 data class FirstUploadMatchingUi(
     val title: String,
@@ -28,8 +28,6 @@ data class FirstUploadMatchingUi(
     val reasons: List<String>,
     val tone: FirstUploadMatchingTone,
     val action: String,
-    val actionAvailable: Boolean,
-    val buildNote: String?,
 )
 
 /** UC-008 BR-006 (`overview.html#recovery`): "Uploads wait for First Upload Matching" on a Budget, in its tone. */
@@ -41,9 +39,9 @@ fun toneColours(tone: FirstUploadMatchingTone): Pair<Color, Color> = when (tone)
     FirstUploadMatchingTone.Caution -> SlussenColors.AmberBackground to SlussenColors.Amber
 }
 
-/** UC-008 A8, BR-009: the First Upload Matching banner with its explanation, reason lines and action. */
+/** UC-008 A8, BR-009: the First Upload Matching banner with its explanation, reason lines and, when [onStart] is given, its action. */
 @Composable
-fun FirstUploadMatchingBanner(ui: FirstUploadMatchingUi, onStart: () -> Unit) {
+fun FirstUploadMatchingBanner(ui: FirstUploadMatchingUi, onStart: (() -> Unit)?) {
     val (background, accent) = toneColours(ui.tone)
     Column(
         modifier = Modifier
@@ -55,7 +53,7 @@ fun FirstUploadMatchingBanner(ui: FirstUploadMatchingUi, onStart: () -> Unit) {
         Text(ui.title, color = accent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
         Text(ui.explanation, color = SlussenColors.Text2, fontSize = 12.sp)
         ui.reasons.forEach { Text(it, color = SlussenColors.Text2, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)) }
-        if (ui.buildNote != null) Text(ui.buildNote, color = SlussenColors.Text, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-        OutlinedButton(onClick = onStart, enabled = ui.actionAvailable, modifier = Modifier.padding(top = 4.dp)) { Text(ui.action) }
+        // A9 of UC-008: the action "Start First Upload Matching" opens the screen that compares and confirms.
+        if (onStart != null) OutlinedButton(onClick = onStart, modifier = Modifier.padding(top = 4.dp)) { Text(ui.action) }
     }
 }

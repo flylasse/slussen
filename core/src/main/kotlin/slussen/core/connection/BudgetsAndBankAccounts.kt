@@ -114,6 +114,8 @@ class BudgetsAndBankAccounts(
             }
             // UC-003 BR-016: A served Budget that gains a Budget Account is read again over the read period, with the changes since the previous read (S-T-18); it is marked before the Budgets are stored, so that a stop in between costs one more read, never a lost transaction.
             gainingBudgetAccounts(toServe, chosen).forEach { copies.owePeriodRead(it) }
+            // UC-003 BR-016: A Budget not served owes no read of its read period once no First Upload Matching is open (O-13); served again, one read before owes it, so that its next read brings every earlier transaction of the period under the current values.
+            store.budgets().filter { !it.served && it.budgetAppReference in chosen }.forEach { copies.owePeriodRead(it.id) }
             // UC-013 BR-001: Slussen serves only the Budgets the Operator chose from those the Budget App lists.
             when (val outcome = store.serveBudgets(toServe, chosen, clock.instant())) {
                 ServeOutcome.Served -> {

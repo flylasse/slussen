@@ -50,15 +50,28 @@ abstract class OperatorSettingsDao : StateVersionDao {
     @Query("UPDATE coordinator_state SET comparison_pending = 1 WHERE id = 1")
     protected abstract suspend fun markComparisonPending()
 
-    @Query("UPDATE budget_read_state SET period_read_owed = 1")
+    /**
+     * UC-003 BR-016 (S-B-21, review C3): every Budget with a cursor, served or not, while a First Upload Matching is open;
+     * otherwise every served one, since a Budget not served owes no read of its read period then and owes it once served
+     * again (UC-013).
+     */
+    @Query(
+        "UPDATE budget_read_state SET period_read_owed = 1 WHERE budget_id IN (SELECT id FROM budget WHERE served = 1) " +
+            "OR EXISTS (SELECT 1 FROM recovery_check WHERE confirmed_at IS NULL)",
+    )
     protected abstract suspend fun owePeriodReadOfEveryBudgetWithACursor()
+
+    /** UC-003 BR-019 (review C3): the Comparison of an open First Upload Matching read a shorter period, so it must run again. */
+    @Query("UPDATE recovery_check SET compared_at = NULL WHERE confirmed_at IS NULL")
+    protected abstract suspend fun compareOpenFirstUploadMatchingAgain()
 
     /**
      * O-13 `SettingsStore.*` (UC-010 steps 4-5, ADR-002 §3): one Operator Setting in one transaction, all or nothing: the
      * one record with [change]'s value and every other value as stored, `state_version` raised (ADR-007 §6 step 2), and
      * what follows it: `comparison_pending` for the statuses given again from stored data (ADR-007 §3a), or
-     * `period_read_owed` on the existing `budget_read_state` row of every Budget, served or not, so that one served again
-     * reads the longer period too and a Budget without a `change_cursor` gets no row (UC-003 BR-016, S-B-21). Throws,
+     * `period_read_owed` on the existing `budget_read_state` row of every served Budget, and of every Budget while a First
+     * Upload Matching is open, whose `compared_at` is then cleared, and a Budget without a `change_cursor` gets no row
+     * (UC-003 BR-016, S-B-21, review C3); a Budget not served owes the read once served again (UC-013). Throws,
      * and stores nothing, when there is no record.
      */
     @Transaction
@@ -71,7 +84,10 @@ abstract class OperatorSettingsDao : StateVersionDao {
         when (change.followUp) {
             SettingFollowUp.None -> Unit
             SettingFollowUp.StatusesAgain -> markComparisonPending()
-            SettingFollowUp.PeriodReadOwed -> owePeriodReadOfEveryBudgetWithACursor()
+            SettingFollowUp.PeriodReadOwed -> {
+                owePeriodReadOfEveryBudgetWithACursor()
+                compareOpenFirstUploadMatchingAgain()
+            }
         }
     }
 
@@ -1026,7 +1042,7 @@ abstract class FetchDao : StateVersionDao {
 }
 
 @Dao
-abstract class FirstUploadMatchingDao {
+abstract class FirstUploadMatchingDao : StateVersionDao {
     @Query("SELECT * FROM recovery_check WHERE confirmed_at IS NULL ORDER BY id")
     abstract suspend fun openChecks(): List<FirstUploadMatchingEntity>
 
@@ -1036,6 +1052,51 @@ abstract class FirstUploadMatchingDao {
 
     @Insert
     abstract suspend fun insert(check: FirstUploadMatchingEntity): Long
+
+    @Query("DELETE FROM budget_read_state")
+    protected abstract suspend fun deleteEveryReadState()
+
+    @Query("UPDATE coordinator_state SET mode = :mode, upload_plan_id = NULL WHERE id = 1")
+    protected abstract suspend fun resetMode(mode: String)
+
+    @Query("UPDATE recovery_check SET confirmed_at = :at WHERE confirmed_at IS NULL")
+    protected abstract suspend fun confirmOpen(at: Instant): Int
+
+    @Query("UPDATE budget_read_state SET period_read_owed = 0 WHERE budget_id IN (SELECT id FROM budget WHERE served = 0)")
+    protected abstract suspend fun forgetReadsOwedByBudgetsNotServed()
+
+    /**
+     * O-12 `openCheck` (ADR-002 §6 step 5), one transaction: a First Upload Matching with [cause] opened at [at], the
+     * coordinator's mode reset to [normalMode] (ADR-007 §8), and every `budget_read_state` row deleted, so that the next
+     * read of every Budget is a first read over the read period (UC-003 BR-016); the stored copy is kept.
+     */
+    @Transaction
+    open suspend fun openCheck(cause: String, at: Instant, normalMode: String) {
+        insert(FirstUploadMatchingEntity(cause = cause, openedAt = at, comparedAt = null, confirmedAt = null))
+        resetMode(normalMode)
+        // UC-003 BR-016: A start that opens a First Upload Matching leaves no stored cursor to read from; the next read of every Budget is a first read over the read period.
+        deleteEveryReadState()
+    }
+
+    /**
+     * O-12 `confirmChecks` (UC-008 A9 step 4, BR-009), one transaction: every open First Upload Matching confirmed at [at]
+     * when each has `compared_at`, else none; with them `period_read_owed` cleared on every Budget not served (review C3),
+     * and `state_version` raised (ADR-007 §6 step 2). Returns the open ones as they were, or why none was confirmed.
+     */
+    @Transaction
+    open suspend fun confirm(at: Instant): Pair<ChecksConfirmedKind, List<FirstUploadMatchingEntity>> {
+        val open = openChecks()
+        if (open.isEmpty()) return ChecksConfirmedKind.NoneOpen to open
+        // UC-008 BR-009: The Operator can confirm First Upload Matching only after a Comparison that read every Budget has run since it opened; one confirmation closes every open one.
+        if (open.any { it.comparedAt == null }) return ChecksConfirmedKind.NotCompared to open
+        check(confirmOpen(at) == open.size) { "Every open First Upload Matching is confirmed together." }
+        forgetReadsOwedByBudgetsNotServed()
+        raiseStateVersion()
+        return ChecksConfirmedKind.Confirmed to open
+    }
+
+    /** What [confirm] came to. */
+    enum class ChecksConfirmedKind { Confirmed, NotCompared, NoneOpen }
 }
 
 @Dao

@@ -19,7 +19,6 @@ import slussen.core.fetch.FetchStart
 import slussen.core.status.BlockedReason
 import slussen.core.status.FirstRunCard
 import slussen.core.status.Overview
-import slussen.core.firstupload.FirstUploadMatchingStart
 import slussen.core.operation.OperationKind
 import slussen.core.operation.RunningOperation
 import slussen.app.ui.components.FetchButtonUi
@@ -376,20 +375,6 @@ class OverviewViewModel(private val services: UiServices) : ViewModel() {
     fun cancelFetch() {
         pendingWarnings = pendingWarnings.drop(1)
         mutableState.value = mutableState.value?.copy(fetchWarning = pendingWarnings.firstOrNull())
-    }
-
-    /**
-     * UC-008 A9: the Operator chooses "Start First Upload Matching". Its confirmation comes with Uploads (A-10), so First
-     * Upload Matching stays open and the screen says so, with no action needed.
-     */
-    fun startFirstUploadMatching() {
-        viewModelScope.launch {
-            val message = when (services.status.startFirstUploadMatching()) {
-                FirstUploadMatchingStart.NoneOpen -> null
-                FirstUploadMatchingStart.ComparisonNotAvailable -> mutableState.value?.firstUploadMatching?.buildNote
-            }
-            mutableState.value = mutableState.value?.copy(message = message)
-        }
     }
 
     private companion object {

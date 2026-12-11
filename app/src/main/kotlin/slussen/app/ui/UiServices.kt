@@ -86,4 +86,6 @@ class UiServices(
     val restartForStartOver: suspend (slussen.core.settings.StartOverResult) -> Nothing = { kotlinx.coroutines.awaitCancellation() },
     /** What this start read from the record of a Start Over it finished (ADR-002 §3 O-17 step 6); null for any other start. */
     val startOverRecord: slussen.core.port.StartOverRecord? = null,
+    /** Start First Upload Matching (UC-008 A9): compare every Budget the Budget App lists, then the Operator's confirmation. */
+    val firstUploadMatching: slussen.core.firstupload.StartFirstUploadMatching? = null,
 )

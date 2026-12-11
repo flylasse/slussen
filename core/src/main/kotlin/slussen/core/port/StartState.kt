@@ -68,10 +68,36 @@ data class StoredFirstUploadMatching(
     val confirmedAt: Instant?,
 )
 
+/** What O-12 `confirmChecks` came to (UC-008 A9 step 4, BR-009). */
+sealed interface ChecksConfirmed {
+    /** Every open First Upload Matching, [checks] as they were, now has `confirmed_at`. */
+    data class Confirmed(val checks: List<StoredFirstUploadMatching>) : ChecksConfirmed
+
+    /** One open First Upload Matching has no `compared_at`: none is confirmed (UC-003 BR-019). */
+    data object NotCompared : ChecksConfirmed
+
+    /** None is open. */
+    data object NoneOpen : ChecksConfirmed
+}
+
 /** The First Upload Matchings (ADR-002 §3, O-12). The start sequence of `:persistence` opens them (ADR-002 §6). */
 interface FirstUploadMatchingStore {
     /** Every First Upload Matching without `confirmed_at`, oldest first. */
     suspend fun openChecks(): List<StoredFirstUploadMatching>
+
+    /**
+     * O-12 `openCheck` (ADR-002 §6 step 5), in one transaction: a First Upload Matching with [cause] opened at [at], the
+     * coordinator's mode reset, and every `budget_read_state` row deleted, so that the next read of every Budget is a
+     * first read over the read period (UC-003 BR-016); the stored copy is kept.
+     */
+    suspend fun openCheck(cause: FirstUploadMatchingCause, at: Instant)
+
+    /**
+     * O-12 `confirmChecks` (UC-008 A9 step 4, BR-009), all or nothing: every open First Upload Matching confirmed at [at]
+     * when each has `compared_at`, else none; with them, `period_read_owed` cleared on every Budget not served, which owes
+     * no read of its read period once First Upload Matching is confirmed (review C3), and `state_version` raised.
+     */
+    suspend fun confirmChecks(at: Instant): ChecksConfirmed
 }
 
 /** The coordinator's mode, kept in `coordinator_state` so that a restart sees it (ADR-007 §2). */

@@ -6,7 +6,7 @@ import slussen.core.credential.CredentialStatusReader
 import slussen.core.fetch.FetchNotices
 import slussen.core.firstupload.FirstUploadMatching
 import slussen.core.firstupload.FirstUploadMatchingNotice
-import slussen.core.firstupload.FirstUploadMatchingStart
+import slussen.core.firstupload.BudgetCompared
 import slussen.core.journal.DecisionJournal
 import slussen.core.port.BackupSizeMonitor
 import slussen.core.port.ConnectionStore
@@ -249,8 +249,25 @@ class ImportStatus(
         return bankAccountBlocked(fetched, budget, snapshot)
     }
 
-    /** A9: the Operator chooses "Start First Upload Matching" (BR-006, BR-009). */
-    suspend fun startFirstUploadMatching(): FirstUploadMatchingStart = firstUploadMatching.start()
+    // A9 of UC-008: Slussen shows the result, the Transaction Statuses of every Budget with every Bank Transaction the Budget App already holds marked.
+    /**
+     * A9 step 2, from stored data only (BR-001): each served Budget with the time of its last read, how many of its Bank
+     * Transactions the Budget App already holds, how many would be uploaded and how many wait for a decision.
+     */
+    suspend fun comparedBudgets(): List<BudgetCompared> {
+        val snapshot = snapshot()
+        return snapshot.budgets.map { budget ->
+            val summary = summary(budget, snapshot)
+            BudgetCompared(
+                budgetId = budget.id,
+                name = budget.name,
+                readAt = budget.lastReadAt,
+                alreadyInBudgetApp = summary.alreadyInBudgetApp,
+                eligible = summary.notYetUploaded.eligible,
+                waitingForDecision = summary.notYetUploaded.waitingForDecision,
+            )
+        }
+    }
 
     private fun accountsOf(budget: StoredBudget, snapshot: Snapshot): List<StoredBankAccount> {
         val accountIds = budget.budgetAccounts.map { it.id }.toSet()
@@ -269,6 +286,7 @@ class ImportStatus(
             name = budget.name,
             currency = budget.currency,
             notYetUploaded = notYetUploaded(accounts, snapshot),
+            alreadyInBudgetApp = accounts.sumOf { snapshot.counts[it.id]?.alreadyInBudgetApp ?: 0 },
             blocked = blocked,
             lastReadAt = budget.lastReadAt,
             statusesAsOf = statusesAsOf(budget, accounts),

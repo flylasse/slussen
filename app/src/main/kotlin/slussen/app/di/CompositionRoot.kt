@@ -23,6 +23,7 @@ import slussen.core.fetch.FetchNotices
 import slussen.core.fetch.FetchTransactions
 import slussen.core.fileimport.ImportTransactionFile
 import slussen.core.firstupload.FirstUploadMatching
+import slussen.core.firstupload.StartFirstUploadMatching
 import slussen.core.journal.DecisionJournal
 import slussen.core.journal.JournalControl
 import slussen.core.journal.JournalExport
@@ -228,6 +229,8 @@ class CompositionRoot(private val log: SlussenLog, private val detailedLogging: 
             processScope = scope,
             restartForStartOver = restartForStartOver,
             startOverRecord = storage.startState.startOver,
+            // For UC-008 A9: Start First Upload Matching compares through the Comparison on the coordinator's lane and confirms with O-12.
+            firstUploadMatching = StartFirstUploadMatching(storage.firstUploadMatching, comparison, coordinator, journal, clock) { status.comparedBudgets() },
         )
     }
 

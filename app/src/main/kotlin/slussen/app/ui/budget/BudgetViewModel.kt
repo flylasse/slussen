@@ -37,6 +37,8 @@ data class RemedyAction(
     val note: String?,
     /** The remedy is taken in Account Mappings (UC-009), not on a service's page. */
     val accountMappings: Boolean = false,
+    /** The remedy is taken on the First Upload Matching screen (UC-008 A9). */
+    val firstUploadMatching: Boolean = false,
 )
 
 /** One Blocked Reason with its action, and the advice it carries (UC-001 A19, A20). */
@@ -301,9 +303,8 @@ fun remedyAction(blocked: Blocked, service: ServiceKey?): RemedyAction? {
         // steps 2-7, A8 of UC-009: identifying a Bank Account and moving its Account Mapping are done in Account Mappings.
         Remedy.IdentifyBankAccount, Remedy.MoveAccountMapping ->
             RemedyAction(title, available = true, service = null, note = "in Account Mappings", accountMappings = true)
-        // A9 of UC-008: the confirmation of First Upload Matching comes with Uploads; no action is needed now.
-        Remedy.StartFirstUploadMatching ->
-            RemedyAction(title, available = false, service = null, note = "comes with Uploads in a later version; no action is needed now")
+        // A9 of UC-008: Start First Upload Matching opens the screen that compares with the Budget App and confirms.
+        Remedy.StartFirstUploadMatching -> RemedyAction(title, available = true, service = null, note = null, firstUploadMatching = true)
         Remedy.WaitUntilItEnds -> null
         // UC-008 BR-006: Start Over is in Settings (UC-010 A12).
         Remedy.StartOver -> RemedyAction(title, available = false, service = null, note = "in Settings")

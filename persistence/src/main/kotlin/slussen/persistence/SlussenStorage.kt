@@ -42,7 +42,6 @@ import slussen.persistence.journal.JournalDatabase
 import slussen.persistence.journal.RoomJournalFile
 import slussen.persistence.journal.JournalEventType
 import slussen.persistence.main.CoordinatorStateEntity
-import slussen.persistence.main.FirstUploadMatchingEntity
 import slussen.persistence.main.SlussenDatabase
 import slussen.persistence.main.UploadPlanItemKind
 import slussen.persistence.start.SqliteDatabaseCheck
@@ -206,8 +205,7 @@ class SlussenStorage private constructor(
             }
             val cause = outcome.firstUploadMatchingCause ?: return@withTransaction
             // UC-006 BR-017: After a new installation, a restored backup or a last good copy, Uploads wait for First Upload Matching.
-            main.firstUploadMatching().insert(FirstUploadMatchingEntity(cause = cause.text, openedAt = clock.instant(), comparedAt = null, confirmedAt = null))
-            coordinatorDao.resetMode(RoomCoordinatorStore.textOf(CoordinatorMode.Normal))
+            main.firstUploadMatching().openCheck(cause.text, clock.instant(), RoomCoordinatorStore.textOf(CoordinatorMode.Normal))
         }
         // ADR-002 §2: once slussen.db is open by whichever path of the start sequence, and before anything can create a
         // Bank, device.db keeps nothing of a Bank slussen.db does not hold (after a last good copy, a restored backup or

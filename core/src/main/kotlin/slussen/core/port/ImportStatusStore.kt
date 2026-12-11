@@ -119,6 +119,8 @@ data class StoredTransactionCounts(
     val eligible: Int,
     val waitingForDecision: Int,
     val notComparedYet: Int = 0,
+    /** UC-008 A9 step 2: the Bank Transactions that are Already In Budget App. */
+    val alreadyInBudgetApp: Int = 0,
 )
 
 /**

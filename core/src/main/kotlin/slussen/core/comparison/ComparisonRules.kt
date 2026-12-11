@@ -615,5 +615,6 @@ object EligibleTransactions {
         },
         // A1 step 2 of UC-003 (S-T-08): a Bank Transaction stored since its Budget's last successful read is counted as not compared yet.
         notComparedYet = if (bankAccount.retired) 0 else transactions.count { it.status == null },
+        alreadyInBudgetApp = transactions.count { it.status == TransactionStatus.AlreadyInBudgetApp },
     )
 }

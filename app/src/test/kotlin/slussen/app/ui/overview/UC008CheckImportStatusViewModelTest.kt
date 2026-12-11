@@ -111,8 +111,10 @@ class UC008CheckImportStatusViewModelTest {
     /** UC-008 BR-009: the explanation, the same in every case, with the Budget App's name. */
     private val explanation =
         "Before Slussen uploads anything, it compares the transactions it fetched with what is already in Example Budget App " +
-            "and marks every match, so that no transaction ends up in Example Budget App twice. You look at the result and " +
-            "confirm; until then nothing is uploaded. Fetching works as usual."
+            "and marks every match, so that what is already there is not uploaded again; a transaction that resembles one " +
+            "typed there waits for your review. You look at the result and confirm; until then nothing is uploaded. Fetching " +
+            "works as usual. A transaction you deleted in Example Budget App after Slussen had uploaded it may come back there " +
+            "once, waiting for your approval; delete it again."
 
     private val newInstallationLine =
         "This is a new installation. Your earlier importer, Example Budget App's own bank import or you by hand may already " +
@@ -124,23 +126,17 @@ class UC008CheckImportStatusViewModelTest {
         "Slussen's records could not be read, so it started from its last good copy, or from empty records when it had " +
             "none. Anything uploaded after that copy was made is not in its records."
 
-    /** `overview.html#open-this-build`: the build state while First Upload Matching's confirmation (A9) waits for Uploads. */
-    private val matchingComesLater =
-        "First Upload Matching comes with Uploads in a later version. Nothing is uploaded until then, and no action is needed now."
-
     private fun firstUploadMatching(tone: FirstUploadMatchingTone, vararg reasons: String) = FirstUploadMatchingUi(
         title = "Uploads wait for First Upload Matching",
         explanation = explanation,
         reasons = reasons.toList(),
         tone = tone,
         action = "Start First Upload Matching",
-        actionAvailable = false,
-        buildNote = matchingComesLater,
     )
 
     @Test
     @UseCase(id = "UC-008", scenario = "A8: First Upload Matching Open", businessRules = ["BR-009", "BR-006"])
-    @DisplayName("A8, BR-006, BR-009 (P9-17, overview.html#first-added, #open-this-build): after a new installation the Overview shows Uploads wait for First Upload Matching with the explanation, the reason line and the action, as plain information; while its confirmation is not built the action is unavailable and the build line says that it comes with Uploads and that no action is needed; each Budget shows the Blocked Reason in the same tone")
+    @DisplayName("A8, BR-006, BR-009 (P9-17, overview.html#first-added): after a new installation the Overview shows Uploads wait for First Upload Matching with the explanation, the reason line and the action, as plain information; each Budget shows the Blocked Reason in the same tone")
     fun firstUploadMatchingOfANewInstallationIsShown() {
         household()
         slice.firstUploadMatchingStore.open(FirstUploadMatchingCause.NewInstallation, slice.clock.instant())
@@ -193,18 +189,21 @@ class UC008CheckImportStatusViewModelTest {
     }
 
     @Test
-    @UseCase(id = "UC-008", scenario = "A9: Operator Confirms First Upload Matching", businessRules = ["BR-009"])
-    @DisplayName("A9: Start First Upload Matching is unavailable while its confirmation is not built; asked anyway it says that it comes with Uploads and that no action is needed, and First Upload Matching stays open")
-    fun startingFirstUploadMatchingIsUnavailable() {
+    @UseCase(id = "UC-008", scenario = "A9: Operator Confirms First Upload Matching", businessRules = ["BR-009", "BR-006"])
+    @DisplayName("A9, BR-006 (budget.html#recovery-blocked): the Blocked Reason Uploads wait for First Upload Matching on a Budget offers Start First Upload Matching, which opens First Upload Matching, available; no line says that it comes later")
+    fun startFirstUploadMatchingIsOffered() {
         household()
         slice.firstUploadMatchingStore.open(FirstUploadMatchingCause.NewInstallation, slice.clock.instant())
-        val viewModel = OverviewViewModel(fixture.services).also { it.load() }
-        assertFalse(viewModel.state.value!!.firstUploadMatching!!.actionAvailable)
 
-        viewModel.startFirstUploadMatching()
+        val blocked = slussen.core.status.Blocked(
+            slussen.core.status.BlockedReason.UploadsWaitForFirstUploadMatching, slussen.core.status.Remedy.StartFirstUploadMatching, slice.clock.instant(), "Household",
+        )
 
-        assertEquals(matchingComesLater, viewModel.state.value!!.message)
-        assertEquals(1, runBlocking { slice.firstUploadMatchingStore.openChecks().size })
+        assertEquals(
+            RemedyAction("Start First Upload Matching", available = true, service = null, note = null, firstUploadMatching = true),
+            slussen.app.ui.budget.remedyAction(blocked, null),
+        )
+        assertNull(overview().message)
     }
 
     @Test

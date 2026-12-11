@@ -10,7 +10,6 @@ import org.junit.jupiter.api.Test
 import slussen.testing.TestSlice
 import slussen.core.fetch.FetchStart
 import slussen.core.firstupload.FirstUploadMatchingNotice
-import slussen.core.firstupload.FirstUploadMatchingStart
 import slussen.core.firstupload.FirstUploadMatchingTone
 import slussen.pluginapi.provider.BankAccountResult
 import slussen.pluginapi.provider.DeliveredBankAccount
@@ -492,7 +491,7 @@ class UC008CheckImportStatusTest {
         assertTrue(overview.unreadable.single().startedFromLastGoodCopy)
         assertEquals(
             FirstUploadMatchingNotice(
-                listOf(FirstUploadMatchingCause.LastGoodCopy), FirstUploadMatchingTone.Caution, damaged.clock.instant(), canStart = false,
+                listOf(FirstUploadMatchingCause.LastGoodCopy), FirstUploadMatchingTone.Caution, damaged.clock.instant(),
             ),
             overview.firstUploadMatching,
         )
@@ -581,7 +580,7 @@ class UC008CheckImportStatusTest {
         val openedAt = now.minus(Duration.ofDays(1))
         slice.firstUploadMatchingStore.open(FirstUploadMatchingCause.NewInstallation, openedAt)
         val expected = FirstUploadMatchingNotice(
-            listOf(FirstUploadMatchingCause.NewInstallation), FirstUploadMatchingTone.Information, openedAt, canStart = false,
+            listOf(FirstUploadMatchingCause.NewInstallation), FirstUploadMatchingTone.Information, openedAt,
         )
 
         val overview = slice.status.open()
@@ -607,7 +606,7 @@ class UC008CheckImportStatusTest {
         val first = now.minus(Duration.ofDays(3))
         slice.firstUploadMatchingStore.open(FirstUploadMatchingCause.RestoredBackup, first)
         assertEquals(
-            FirstUploadMatchingNotice(listOf(FirstUploadMatchingCause.RestoredBackup), FirstUploadMatchingTone.Caution, first, canStart = false),
+            FirstUploadMatchingNotice(listOf(FirstUploadMatchingCause.RestoredBackup), FirstUploadMatchingTone.Caution, first),
             slice.status.open().firstUploadMatching,
         )
         slice.firstUploadMatchingStore.open(FirstUploadMatchingCause.NewInstallation, now.minus(Duration.ofDays(2)))
@@ -620,7 +619,6 @@ class UC008CheckImportStatusTest {
                 listOf(FirstUploadMatchingCause.RestoredBackup, FirstUploadMatchingCause.NewInstallation),
                 FirstUploadMatchingTone.Caution,
                 now.minus(Duration.ofDays(1)),
-                canStart = false,
             ),
             shown,
         )
@@ -635,24 +633,9 @@ class UC008CheckImportStatusTest {
         slice.firstUploadMatchingStore.open(FirstUploadMatchingCause.NewInstallation, now)
 
         assertEquals(
-            FirstUploadMatchingNotice(listOf(FirstUploadMatchingCause.NewInstallation), FirstUploadMatchingTone.Information, now, canStart = false),
+            FirstUploadMatchingNotice(listOf(FirstUploadMatchingCause.NewInstallation), FirstUploadMatchingTone.Information, now),
             slice.status.open().firstUploadMatching,
         )
-    }
-
-    @Test
-    @UseCase(id = "UC-008", scenario = "A9: Operator Confirms First Upload Matching", businessRules = ["BR-009"])
-    @DisplayName("A9: First Upload Matching cannot be confirmed without a Comparison that read every Budget, which no slice builds yet (O-P2-09); it stays open and nothing is recorded")
-    fun firstUploadMatchingStaysOpenWithoutAComparison() = runTest {
-        household()
-        assertEquals(FirstUploadMatchingStart.NoneOpen, slice.status.startFirstUploadMatching())
-        slice.firstUploadMatchingStore.open(FirstUploadMatchingCause.NewInstallation, now)
-
-        val start = slice.status.startFirstUploadMatching()
-
-        assertEquals(FirstUploadMatchingStart.ComparisonNotAvailable, start)
-        assertEquals(1, slice.firstUploadMatchingStore.openChecks().size)
-        assertTrue(slice.journalRecorder.entries.none { "First Upload Matching" in it.details })
     }
 
     @Test

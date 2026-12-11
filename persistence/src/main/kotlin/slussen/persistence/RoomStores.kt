@@ -53,6 +53,7 @@ import slussen.core.port.ProviderRequestKind
 import slussen.core.port.ProviderRequestStore
 import slussen.core.port.FirstUploadMatchingCause
 import slussen.core.port.FirstUploadMatchingStore
+import slussen.core.port.ChecksConfirmed
 import slussen.core.port.RegisteredRows
 import slussen.core.port.ServeOutcome
 import slussen.core.port.StartedBy
@@ -102,6 +103,7 @@ import slussen.persistence.main.ProviderRequestDao
 import slussen.persistence.main.ProviderRequestEntity
 import slussen.persistence.main.stored
 import slussen.persistence.main.FirstUploadMatchingDao
+import slussen.persistence.main.FirstUploadMatchingEntity
 import slussen.pluginapi.value.Amount
 import slussen.pluginapi.value.CurrencyCode
 import java.time.Instant
@@ -456,15 +458,27 @@ class RoomProviderRequestStore(private val dao: ProviderRequestDao) : ProviderRe
 
 /** `FIRST_UPLOAD_MATCHING` in `slussen.db`, in the table `recovery_check` (ADR-002 §2, §3 O-12). */
 class RoomFirstUploadMatchingStore(private val dao: FirstUploadMatchingDao) : FirstUploadMatchingStore {
-    override suspend fun openChecks(): List<StoredFirstUploadMatching> = dao.openChecks().map {
-        StoredFirstUploadMatching(
-            it.id,
-            valueOfText<FirstUploadMatchingCause>(it.cause, MAIN_PART) { cause -> cause.text },
-            it.openedAt,
-            it.comparedAt,
-            it.confirmedAt,
-        )
+    override suspend fun openChecks(): List<StoredFirstUploadMatching> = dao.openChecks().map { it.stored() }
+
+    override suspend fun openCheck(cause: FirstUploadMatchingCause, at: Instant) =
+        dao.openCheck(cause.text, at, RoomCoordinatorStore.textOf(CoordinatorMode.Normal))
+
+    override suspend fun confirmChecks(at: Instant): ChecksConfirmed {
+        val (kind, open) = dao.confirm(at)
+        return when (kind) {
+            FirstUploadMatchingDao.ChecksConfirmedKind.Confirmed -> ChecksConfirmed.Confirmed(open.map { it.stored() })
+            FirstUploadMatchingDao.ChecksConfirmedKind.NotCompared -> ChecksConfirmed.NotCompared
+            FirstUploadMatchingDao.ChecksConfirmedKind.NoneOpen -> ChecksConfirmed.NoneOpen
+        }
     }
+
+    private fun FirstUploadMatchingEntity.stored() = StoredFirstUploadMatching(
+        id,
+        valueOfText<FirstUploadMatchingCause>(cause, MAIN_PART) { cause -> cause.text },
+        openedAt,
+        comparedAt,
+        confirmedAt,
+    )
 }
 
 /** `coordinator_state` in `slussen.db`. */
