@@ -283,7 +283,7 @@ The plan's G table has no column of its own for a question. Each row records a g
 - **G-10, G-12, G-14:** ended by phase B6, which built the decision screens. G-12 also by S-B-15.
 - **G-19:** settled by W4-05 and S-B-72, built in C7.
 - **G-36:** settled by W4-10 and S-B-67, built in Wave 4.
-- **G-47:** your yes of 2026-12-10, built as S-B-98, S-B-100 and S-B-101. It has no row in §6's G table.
+- **G-47:** your yes of 2026-12-10, built as S-B-98, S-B-100 and S-B-101 (its row is now in §6).
 
 ## 4. Owed after the merge
 
@@ -303,7 +303,7 @@ The plan's G table has no column of its own for a question. Each row records a g
 - **The new audit by the strongest model** of C3 (round 4 was not reviewed on its own), C5a and C5b → §7 row A1. Row A1's text still describes the earlier, wider audit; read it as this one.
 - **After real data:** whether to trust a Bank's own references (Q-05, issue #7), and G-35, G-42 and G-39 (3) from section 3.
 - **The HSA file's first overlapping export** (§7 Wave 5, item 1). A line the Bank moves outside the later export's dates still comes in New (W4-R2, S-B-96 kept narrow). Watch for one.
-- **C4's assumption, not in §6:** Read Period Lengthened opens a First Upload Matching only if one was confirmed before. Confirm it, or ask for another rule.
+- **G-52 (C4's assumption, now in §6):** Read Period Lengthened opens a First Upload Matching only if one was confirmed before. Confirm it, or ask for another rule.
 - **The smaller choices taken without asking** (§6, after Q-15): the Journal Export as one JSON file; the backup-size wording (see G-22); Start Over deletes everything; the screens built in their final form; issue #6's evidence is your checklist; no outside lookup of the device's address; and the surveys' 48 or so safe guesses. Confirm them, or name the ones to change.
 - **The version.** Wave 7 raises `VERSION` from 0.1.15 to 0.2.0. AGENTS.md §5 leaves a minor step to you alone. Say yes, or ask for 0.1.16.
 
