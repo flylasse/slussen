@@ -1231,7 +1231,7 @@ class UC003ComparisonWithSentRecordsTest {
         slice.importStatusStore.bankTransactions.replaceAll { if (it.id == arrived) it.copy(transferId = null) else it }
         val ids = slice.connectionStore.budgets().filter { it.lastReadAt != null }.map { it.id }.toSet()
         val data = slice.copyStore.comparisonDataOf(ids)
-        val windows = ComparisonWindows.of(slice.settings.current(), ExampleData.MATCHING_DATE_WINDOW_DAYS, LocalDate.of(2026, 10, 15))
+        val windows = ComparisonWindows.of(slice.settings.current(), LocalDate.of(2026, 10, 15))
 
         val forwards = ComparisonRules.conclude(data, windows)
         val backwards = ComparisonRules.conclude(data.copy(budgets = data.budgets.reversed()), windows)

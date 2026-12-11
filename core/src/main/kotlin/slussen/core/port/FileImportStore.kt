@@ -48,8 +48,7 @@ data class TransactionFileToImport(
     /** Every transaction the file delivered (UC-002 step 7: `transaction_count` is their number). */
     val transactions: List<FileTransaction>,
     /**
-     * The Matching Date Window in days, as the Budget App's part declares it (`BudgetAppProfile.matchingDateWindowDays`,
-     * the value the Comparison uses): within it of a stored transaction that vanished from the file, a new one of the
+     * The Matching Date Window in days, the Operator Setting the Comparison uses too (UC-010 BR-012): within it of a stored transaction that vanished from the file, a new one of the
      * same amount is stored without a Stable Reference (UC-002 BR-003, S-B-80).
      */
     val matchingDateWindowDays: Int,

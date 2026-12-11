@@ -34,8 +34,8 @@ import kotlin.math.abs
 
 /**
  * The days a Comparison judges by: the Upload Window, the file upload window, the transfer pairing days and the Lonely
- * Transfer grace period (Operator Settings, UC-010), the Budget App's Matching Date Window (declared by its part,
- * C-009), and today in the device's time zone.
+ * Transfer grace period and the Matching Date Window (Operator Settings, UC-010; the Matching Date Window follows the
+ * Budget App's own rule, BR-012), and today in the device's time zone.
  */
 data class ComparisonWindows(
     val uploadWindowDays: Int,
@@ -46,10 +46,11 @@ data class ComparisonWindows(
     val today: LocalDate,
 ) {
     companion object {
-        fun of(settings: OperatorSettings, matchingDateWindowDays: Int, today: LocalDate) = ComparisonWindows(
+        // UC-010 BR-012: Slussen pairs by date within the Matching Date Window of the Operator Settings, not a number of the Budget App's part.
+        fun of(settings: OperatorSettings, today: LocalDate) = ComparisonWindows(
             uploadWindowDays = settings.uploadWindowDays,
             fileUploadWindowDays = settings.fileUploadWindowDays,
-            matchingDateWindowDays = matchingDateWindowDays,
+            matchingDateWindowDays = settings.matchingDateWindowDays,
             transferPairingDays = settings.transferPairingDays,
             lonelyTransferGraceDays = settings.lonelyTransferGraceDays,
             today = today,
@@ -122,8 +123,11 @@ object ComparisonRules {
 
     // UC-003 BR-016: The first read covers today back by the longest of the fetch period, the Upload Window and the file upload window, plus the Matching Date Window.
     /** The first day of the first read of a Budget (BR-016); every later read takes all changes since the previous one. */
-    fun readFrom(settings: OperatorSettings, matchingDateWindowDays: Int, today: LocalDate): LocalDate =
-        today.minusDays((readPeriodDays(settings) + matchingDateWindowDays).toLong())
+    fun readFrom(settings: OperatorSettings, today: LocalDate): LocalDate = today.minusDays(readBackDays(settings).toLong())
+
+    // UC-010 BR-012: The read period counts the Matching Date Window of the Operator Settings, so that raising it makes the read period longer.
+    /** How many days back from today the first read of a Budget reaches (BR-016): [readPeriodDays] plus the Matching Date Window. */
+    fun readBackDays(settings: OperatorSettings): Int = readPeriodDays(settings) + settings.matchingDateWindowDays
 
     /**
      * The longest of the fetch period, the Upload Window and the file upload window (BR-016): the Operator Settings part

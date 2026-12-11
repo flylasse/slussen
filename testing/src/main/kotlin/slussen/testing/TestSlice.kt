@@ -132,6 +132,7 @@ class TestSlice(
     /** UC-002: Import a Transaction File, through the fake File Pre-processor [fileFormat] or the one given, with its Comparison (step 9). */
     val fileImport = ImportTransactionFile(
         plugins, listOf(registeredFilePreprocessor), connectionStore, importStatusStore, importStatusStore, coordinator, journal, clock, comparison,
+        settings = settings,
     )
     val settingsOverview = SettingsOverview(plugins, credentials, connectionStore, offeredStore, importStatusStore, settings, clock)
     val connect = BudgetsAndBankAccounts(
@@ -146,14 +147,14 @@ class TestSlice(
     /** UC-004: the Review Decisions, on the stored data the Comparison concludes from. */
     val review = ReviewDecisions(
         connectionStore, copyStore, copyStore, coordinator, settings, journal, clock,
-        plugins.budgetApp.profile.matchingDateWindowDays, plugins.budgetApp.profile.refusesReusedImportIdentifier,
+        plugins.budgetApp.profile.refusesReusedImportIdentifier,
         notListed = { comparisonNotices.budgetAccountsNotListed() },
         budgetAppLinksTransfers = plugins.budgetApp.profile.supportsLinkedTransfers,
         linkedSends = { uploadStore.linkedSends() },
     )
     /** UC-005: the Transfer Decisions, on the stored data the Comparison concludes from. */
     val transferDecisions = TransferDecisions(
-        connectionStore, copyStore.transferStore, copyStore, comparison, settings, journal, clock, plugins.budgetApp.profile.matchingDateWindowDays,
+        connectionStore, copyStore.transferStore, copyStore, comparison, settings, journal, clock,
     )
     /** The log the Bank Consent operations write to, kept for tests that search it (UC-007 BR-006). */
     val consentLog = RecordingSlussenLog(detailedLogging = true)
@@ -207,12 +208,12 @@ class TestSlice(
 
     /** UC-008 step 5: the transactions of one Bank Account with their statuses and reasons, weeks from Monday. */
     val bankAccountTransactions = BankAccountTransactions(
-        status, connectionStore, importStatusStore, copyStore, settings, plugins.budgetApp.profile.matchingDateWindowDays, clock,
+        status, connectionStore, importStatusStore, copyStore, settings, clock,
         DayOfWeek.MONDAY,
     )
 
     /** UC-005 step 1: the Transfers of one Budget with why each is guessed and whether it is eligible. */
-    val budgetTransfers = BudgetTransfers(status, connectionStore, copyStore, settings, plugins.budgetApp.profile.matchingDateWindowDays, clock)
+    val budgetTransfers = BudgetTransfers(status, connectionStore, copyStore, settings, clock)
 
     /** O-6 of UC-006 on the stored copy, the Sent Records and the coordinator's mode of the slice. */
     val uploadStore = InMemoryUploadStore(copyStore, coordinatorStore, stateVersion, connectionStore) { importStatusStore.bankTransactions }

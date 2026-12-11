@@ -26,7 +26,9 @@ import java.time.LocalDate
  * `transaction_file`) and lets `transfer.outflow_budget_account_id` be empty (S-B-05; build-out plan §3) with
  * [SlussenMigrations.MIGRATION_5_6], which rebuilds `transfer` and keeps every Transfer and Transfer Leg; version 7 adds
  * `bank_account.import_identifier_key` (S-B-101) with [SlussenMigrations.MIGRATION_6_7], which gives every Bank Account
- * its key and rewrites the stored Import Identifiers to version 2 while no Sent Record exists, all or nothing. Every later
+ * its key and rewrites the stored Import Identifiers to version 2 while no Sent Record exists, all or nothing; version 8 adds
+ * `operator_settings.matching_date_window_days` (S-B-116) with [SlussenMigrations.MIGRATION_7_8], 10 for the one record.
+ * Every later
  * schema change, also a table a later slice adds, raises the version by one, commits its schema file and adds a Migration
  * from the version before.
  */
@@ -62,7 +64,7 @@ import java.time.LocalDate
         UploadPlanItemEntity::class,
         TransactionFileEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 @TypeConverters(StorageConverters::class)
@@ -117,6 +119,8 @@ data class OperatorSettingsEntity(
     @ColumnInfo(name = "backup_warning_percent") val backupWarningPercent: Int,
     @ColumnInfo(name = "detailed_logging") val detailedLogging: Boolean,
     @ColumnInfo(name = "upload_as_cleared") val uploadAsCleared: Boolean,
+    /** Version 8 (S-B-116): the Matching Date Window, 10 by default, so that the one record of version 7 gets it (UC-010 BR-012). */
+    @ColumnInfo(name = "matching_date_window_days", defaultValue = "10") val matchingDateWindowDays: Int,
 )
 
 /** `DATA_PROVIDER` (entity model). */

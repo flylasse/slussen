@@ -14,6 +14,7 @@ import slussen.core.plugin.RegisteredPlugins
 import slussen.core.port.ConnectionStore
 import slussen.core.port.FetchStore
 import slussen.core.port.FileImportStore
+import slussen.core.port.OperatorSettingsStore
 import slussen.core.port.FileTransaction
 import slussen.core.port.JournalEventKind
 import slussen.core.port.ReceivedBankTransaction
@@ -53,6 +54,8 @@ class ImportTransactionFile(
     private val clock: Clock,
     /** Step 9: the Comparison with the Budget App (UC-003) that follows the import within the same operation. */
     private val comparison: Comparison? = null,
+    /** The Operator Settings, for the Matching Date Window (UC-010 BR-012) the counting of BR-003 pairs by. */
+    private val settings: OperatorSettingsStore,
 ) {
     /** A rejection the core decides, with the reason it shows and stores. */
     private class Rejection(val cause: RejectionCause, val reason: String)
@@ -82,8 +85,8 @@ class ImportTransactionFile(
     }
 
     private suspend fun imported(bankAccountId: Long, file: ByteArray, permit: OperationPermit): FileImportOutcome {
-        val bankAccount = try {
-            connections.bankAccounts().firstOrNull { it.id == bankAccountId }
+        val (bankAccount, matchingDateWindowDays) = try {
+            connections.bankAccounts().firstOrNull { it.id == bankAccountId } to settings.current().matchingDateWindowDays
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -126,8 +129,8 @@ class ImportTransactionFile(
             identifierKey = bankAccount.importIdentifierKey,
             importedAt = importedAt,
             transactions = kept.map { fileTransactionOf(it, bankAccount) },
-            // UC-002 BR-003: the Matching Date Window is the one the Budget App's part declares, as the Comparison uses it (UC-003 BR-006).
-            matchingDateWindowDays = plugins.budgetApp.profile.matchingDateWindowDays,
+            // UC-002 BR-003: the Matching Date Window is the Operator Setting the Comparison uses too (UC-003 BR-006, UC-010 BR-012).
+            matchingDateWindowDays = matchingDateWindowDays,
         )
         // UC-002 BR-001: A Transaction File is taken in as a whole or rejected as a whole, in one storage operation (O-3).
         val stored = try {

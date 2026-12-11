@@ -46,6 +46,9 @@ object AllowedRanges {
     // UC-010 BR-002: The Fetch Cooldown of each Data Provider lies between 0 and 1440 minutes; 0 switches it off.
     val FETCH_COOLDOWN_MINUTES: IntRange = 0..1440
 
+    /** UC-010 BR-002, BR-012: the floor of the Matching Date Window up to the longest the composition check accepts. */
+    val MATCHING_DATE_WINDOW_DAYS: IntRange = OperatorSettings.MATCHING_DATE_WINDOW_FLOOR_DAYS..366
+
     // UC-010 BR-002: The Decision Journal size limit lies between 10 and 500 MB.
     val JOURNAL_SIZE_LIMIT_MB: IntRange = 10..500
 
@@ -58,6 +61,8 @@ object AllowedRanges {
         NumberSetting.UploadWindow -> 1..60
         // UC-010 BR-002: The file upload window lies between 7 and 365 days.
         NumberSetting.FileUploadWindow -> 7..365
+        // UC-010 BR-002, BR-012: The Matching Date Window lies between 10 and 366 days, never below 10; a lower value is refused at the control.
+        NumberSetting.MatchingDateWindow -> MATCHING_DATE_WINDOW_DAYS
         NumberSetting.FetchPeriod -> FETCH_PERIOD_DAYS
         // UC-010 BR-002: The Fetch Schedule lies between 0 and 2 Scheduled Fetches in any 24 hours; 0 switches them off.
         NumberSetting.FetchSchedule -> 0..2
@@ -135,6 +140,7 @@ object SettingRules {
     private val STATUSES_DEPEND_ON = setOf(
         NumberSetting.UploadWindow,
         NumberSetting.FileUploadWindow,
+        NumberSetting.MatchingDateWindow,
         NumberSetting.TransferPairingDays,
         NumberSetting.LonelyTransferGracePeriod,
     )
@@ -143,6 +149,7 @@ object SettingRules {
     fun statusesDependOn(setting: NumberSetting): Boolean = setting in STATUSES_DEPEND_ON
 
     // UC-003 BR-016: After the Operator makes the longest of the fetch period, the Upload Window and the file upload window longer, every served Budget read before is read again over the read period under the new values, and until that read no conclusion from stored data changes its Transaction Statuses.
+    // UC-010 BR-012: Raising the Matching Date Window makes the read period longer and owes that read exactly as a longer Upload Window does.
     /**
      * What the storage operation of the change from [before] to [value] writes with it (ADR-002 §3 O-13, UC-010 step 5):
      * a read of the period owed when the read period becomes longer, also by a setting a Transaction Status depends on
@@ -152,7 +159,7 @@ object SettingRules {
     fun followUpOf(value: SettingValue, before: OperatorSettings): SettingFollowUp {
         val after = value.appliedTo(before)
         return when {
-            ComparisonRules.readPeriodDays(after) > ComparisonRules.readPeriodDays(before) -> SettingFollowUp.PeriodReadOwed
+            ComparisonRules.readBackDays(after) > ComparisonRules.readBackDays(before) -> SettingFollowUp.PeriodReadOwed
             value is SettingValue.Number && statusesDependOn(value.setting) -> SettingFollowUp.StatusesAgain
             else -> SettingFollowUp.None
         }
@@ -285,6 +292,7 @@ object SettingTexts {
     fun journalName(setting: NumberSetting): String = when (setting) {
         NumberSetting.UploadWindow -> "Upload Window"
         NumberSetting.FileUploadWindow -> "File upload window"
+        NumberSetting.MatchingDateWindow -> "Matching Date Window"
         NumberSetting.FetchPeriod -> "Fetch period"
         NumberSetting.FetchSchedule -> "Fetch Schedule"
         NumberSetting.DefaultWait -> "Default wait"
@@ -310,8 +318,8 @@ object SettingTexts {
 
     /** [value] of [setting] with its unit, as the journal records it ("7 days", "8 hours", "80%"). */
     fun withUnit(setting: NumberSetting, value: Int): String = when (setting) {
-        NumberSetting.UploadWindow, NumberSetting.FileUploadWindow, NumberSetting.FetchPeriod, NumberSetting.TransferPairingDays,
-        NumberSetting.LonelyTransferGracePeriod, NumberSetting.ConsentWarningLeadTime,
+        NumberSetting.UploadWindow, NumberSetting.FileUploadWindow, NumberSetting.MatchingDateWindow, NumberSetting.FetchPeriod,
+        NumberSetting.TransferPairingDays, NumberSetting.LonelyTransferGracePeriod, NumberSetting.ConsentWarningLeadTime,
         -> "$value days"
         NumberSetting.DefaultWait, NumberSetting.RequestLimitWarningPause, NumberSetting.OutdatedBalanceLimit -> "$value hours"
         NumberSetting.RequestTimeout -> "$value seconds"

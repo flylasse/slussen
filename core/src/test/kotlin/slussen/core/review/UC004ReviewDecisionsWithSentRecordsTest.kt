@@ -63,7 +63,7 @@ class UC004ReviewDecisionsWithSentRecordsTest {
     /** A Budget App that does not refuse a reused Import Identifier (UC-006 BR-007), for A10 and BR-008. */
     private val refusingNothing = ReviewDecisions(
         slice.connectionStore, slice.copyStore, slice.copyStore, slice.coordinator, slice.settings, slice.journal, slice.clock,
-        ExampleData.MATCHING_DATE_WINDOW_DAYS, budgetAppRefusesReusedImportIdentifier = false,
+        budgetAppRefusesReusedImportIdentifier = false,
     )
 
     private suspend fun ready() {
@@ -325,7 +325,7 @@ class UC004ReviewDecisionsWithSentRecordsTest {
         compare()
         val knowing = ReviewDecisions(
             slice.connectionStore, slice.copyStore, slice.copyStore, slice.coordinator, slice.settings, slice.journal, slice.clock,
-            ExampleData.MATCHING_DATE_WINDOW_DAYS, budgetAppRefusesReusedImportIdentifier = false, notListed = { slice.comparisonNotices.budgetAccountsNotListed() },
+            budgetAppRefusesReusedImportIdentifier = false, notListed = { slice.comparisonNotices.budgetAccountsNotListed() },
         )
         assertTrue(sheet(bought, knowing).choices.isEmpty())
 

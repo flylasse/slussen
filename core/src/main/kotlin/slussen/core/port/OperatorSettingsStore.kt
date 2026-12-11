@@ -26,8 +26,18 @@ data class OperatorSettings(
     val backupWarningPercent: Int,
     val detailedLogging: Boolean,
     val uploadAsCleared: Boolean,
+    /**
+     * The Matching Date Window in days (UC-010 BR-012, S-B-113): an Operator Setting that follows the Budget App's own
+     * pairing rule, never below [MATCHING_DATE_WINDOW_FLOOR_DAYS]. Every rule that pairs by date within it, and the read
+     * period of UC-003 BR-016, reads it here, never from the Budget App's part.
+     */
+    val matchingDateWindowDays: Int = MATCHING_DATE_WINDOW_FLOOR_DAYS,
 ) {
     companion object {
+        // UC-010 BR-012: The Matching Date Window is 10 days by default and never below 10; a lower value risks a double upload.
+        /** The floor of the Matching Date Window, its default too (UC-010 BR-001, BR-012): YNAB's rule today (C-009). */
+        const val MATCHING_DATE_WINDOW_FLOOR_DAYS: Int = 10
+
         /**
          * Every default the entity model names for `OPERATOR_SETTINGS`; each is a number the Operator can change. Only a
          * new installation starts with it: a value already stored is never changed by a new default (fetch period 30
@@ -54,6 +64,7 @@ data class OperatorSettings(
             backupWarningPercent = 80,
             detailedLogging = false,
             uploadAsCleared = true,
+            matchingDateWindowDays = MATCHING_DATE_WINDOW_FLOOR_DAYS,
         )
     }
 }
@@ -66,6 +77,7 @@ data class OperatorSettings(
 enum class NumberSetting(private val field: (OperatorSettings) -> Int, private val withValue: (OperatorSettings, Int) -> OperatorSettings) {
     UploadWindow({ it.uploadWindowDays }, { s, v -> s.copy(uploadWindowDays = v) }),
     FileUploadWindow({ it.fileUploadWindowDays }, { s, v -> s.copy(fileUploadWindowDays = v) }),
+    MatchingDateWindow({ it.matchingDateWindowDays }, { s, v -> s.copy(matchingDateWindowDays = v) }),
     FetchPeriod({ it.fetchPeriodDays }, { s, v -> s.copy(fetchPeriodDays = v) }),
     FetchSchedule({ it.scheduledFetchesPerDay }, { s, v -> s.copy(scheduledFetchesPerDay = v) }),
     DefaultWait({ it.defaultWaitHours }, { s, v -> s.copy(defaultWaitHours = v) }),

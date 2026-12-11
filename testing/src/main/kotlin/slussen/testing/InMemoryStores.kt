@@ -145,12 +145,18 @@ class InMemoryOperatorSettingsStore(
 
     override suspend fun current(): OperatorSettings {
         if (failsToRead) throw IllegalStateException("The invented storage of this test cannot be read.")
-        return settings
+        // As the Room store (UC-010 BR-012, S-B-116): a Matching Date Window below the floor is read as the floor.
+        val floor = OperatorSettings.MATCHING_DATE_WINDOW_FLOOR_DAYS
+        return if (settings.matchingDateWindowDays < floor) settings.copy(matchingDateWindowDays = floor) else settings
     }
 
     override suspend fun store(change: SettingChange) {
         beforeStore()
         if (failsToStore) throw IllegalStateException("The invented storage of this test cannot be written.")
+        // As the Room store (UC-010 BR-012, S-B-116): a Matching Date Window below the floor is never stored, and nothing of the change is.
+        check(change.value.appliedTo(settings).matchingDateWindowDays >= OperatorSettings.MATCHING_DATE_WINDOW_FLOOR_DAYS) {
+            "The Matching Date Window is never stored below its floor."
+        }
         when (change.followUp) {
             SettingFollowUp.None -> Unit
             SettingFollowUp.StatusesAgain -> checkNotNull(connections) { "This fake was made without the Comparison marker." }.comparisonPending = true

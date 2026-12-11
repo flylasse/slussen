@@ -748,6 +748,7 @@ The values the Operator can change inside the app, each with its allowed range a
 | backup_warning_percent     | Backup warning threshold: share in percent of the backup size limit Android sets (C-015) at which Slussen warns that the backed-up data nears it, 80 by default | Integer   | 10               | Not Null, Min: 50, Max: 95 |
 | detailed_logging           | True when Detailed Logging is switched on; false by default                                       | Boolean   | 1                | Not Null                   |
 | upload_as_cleared          | Upload as Cleared: true when Slussen marks the transactions it creates and the Transfer Counterparts of its Transfers as Cleared; true by default, as in the Predecessor App | Boolean   | 1                | Not Null                   |
+| matching_date_window_days  | Matching Date Window: number of days before or after a Bank Transaction's date within which the Budget App pairs an Import with a Typed Entry of the same amount, an Operator Setting meant to follow the Budget App's own rule (C-009), 10 by default and never below 10 (UC-010 BR-012; S-B-116, proposed) | Integer   | 10               | Not Null, Min: 10, Max: 366 |
 
 #### Constraints
 
@@ -758,7 +759,7 @@ The values the Operator can change inside the app, each with its allowed range a
 - `upload_window_days` applies to Bank Transactions from a Data Provider and `file_upload_window_days` to Bank Transactions from a Transaction File, whatever its File Format.
 - The Fetch Cooldown is an Operator Setting per Data Provider, kept as `DATA_PROVIDER.fetch_cooldown_minutes`; it starts at the default the Data Provider's part declares and is kept like the other Operator Settings.
 - The Card Payment and Bank Transfer Descriptions are Operator Settings too; because each is a list, they are kept as `TRANSFER_DESCRIPTION` records rather than as attributes here.
-- Numbers fixed by an outside party are not Operator Settings: the PSD2 access limit (C-006), the consent length the Bank or Data Provider reports (C-007), the Budget App's own rules (C-009) and the backup size limit Android sets (C-015).
+- Numbers fixed by an outside party are not Operator Settings: the PSD2 access limit (C-006), the consent length the Bank or Data Provider reports (C-007), the Budget App's own rules (C-009) and the backup size limit Android sets (C-015). The one exception is `matching_date_window_days`, an Operator Setting that follows a rule of the Budget App and is never below 10 days, also when a stored value read back is lower (UC-010 BR-012; S-B-116, proposed).
 
 ### TRANSFER_DESCRIPTION
 

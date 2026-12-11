@@ -186,7 +186,6 @@ class BudgetTransfers(
     private val connections: ConnectionStore,
     private val comparisons: ComparisonStore,
     private val settings: OperatorSettingsStore,
-    private val matchingDateWindowDays: Int,
     private val clock: Clock,
 ) {
     /** What the Transfers of one Budget are derived from: the stored data a Comparison concludes from, and its windows. */
@@ -243,7 +242,7 @@ class BudgetTransfers(
         val budget = budgets.single { it.id == budgetId && it.served }
         val summary = status.summaryOf(budgetId) ?: error("Budget $budgetId is not served")
         val current = settings.current()
-        val windows = ComparisonWindows.of(current, matchingDateWindowDays, LocalDate.ofInstant(clock.instant(), clock.zone))
+        val windows = ComparisonWindows.of(current, LocalDate.ofInstant(clock.instant(), clock.zone))
         val data = comparisons.comparisonDataOf(setOf(budgetId))
         val ground = Ground(
             budget, data, windows, ComparisonRules.transfersOf(budgetId, data, windows),

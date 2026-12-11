@@ -216,7 +216,7 @@ sealed interface NothingStored {
 
 /**
  * The boundaries "What the statuses mean" names for this Bank Account (`bank-account.html#statuses`): the
- * Upload Window that applies to it and its first day today, the Matching Date Window of the Budget App, the Lonely
+ * Upload Window that applies to it and its first day today, the Matching Date Window (an Operator Setting), the Lonely
  * Transfer grace period, the Start Date and the fetch period.
  */
 data class StatusBoundaries(
@@ -271,7 +271,6 @@ class BankAccountTransactions(
     private val fetches: FetchStore,
     private val comparisons: ComparisonStore,
     private val settings: OperatorSettingsStore,
-    private val matchingDateWindowDays: Int,
     private val clock: Clock,
     private val firstDayOfWeek: DayOfWeek = DayOfWeek.MONDAY,
 ) {
@@ -306,7 +305,7 @@ class BankAccountTransactions(
         val names = budgets.flatMap { it.budgetAccounts }.associate { it.id to it.name }
         val current = settings.current()
         val today = LocalDate.ofInstant(clock.instant(), clock.zone)
-        val windows = ComparisonWindows.of(current, matchingDateWindowDays, today)
+        val windows = ComparisonWindows.of(current, today)
         val inBudget = status.bankAccountInBudget(bankAccountId)
         // Step 2 of UC-003: only the Bank Transactions of a Bank Account that is mapped and not a Retired Account are compared.
         val ground = if (!bankAccount.retired && budget != null) {
@@ -338,7 +337,7 @@ class BankAccountTransactions(
                 uploadWindowDays = ComparisonRules.uploadWindowDays(bankAccount, windows),
                 uploadWindowStartsOn = ComparisonRules.uploadWindowStart(bankAccount, windows),
                 fileUploadWindow = bankAccount.fileFormatId != null,
-                matchingDateWindowDays = matchingDateWindowDays,
+                matchingDateWindowDays = windows.matchingDateWindowDays,
                 lonelyTransferGraceDays = current.lonelyTransferGraceDays,
                 startDate = bankAccount.startDate,
                 fetchPeriodDays = current.fetchPeriodDays,

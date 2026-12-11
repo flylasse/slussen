@@ -83,7 +83,7 @@ _None — opening Slussen before any Bank Account is added is handled by A10._
 **Trigger:** The data Slussen includes in device backups has reached the backup warning threshold of the backup size limit Android sets (step 1)  
 **Flow:**
 
-1. Slussen shows a warning with the current size of the backed-up data and Android's limit, that Android makes no backup at all once the limit is passed, and that Slussen offers no action that makes the backed-up data smaller and none is needed (BR-010).
+1. Slussen shows a warning with the current size of the backed-up data and Android's limit, that Android makes no backup at all once the limit is passed, what a lost phone then loses since the last backup, and that Slussen offers no action that makes the backed-up data smaller (BR-010; S-B-114, proposed).
 2. Use case continues at step 2.
 
 ### A8: First Upload Matching Open
@@ -176,7 +176,7 @@ After a change that makes the read period longer while no First Upload Matching 
 
 Android backs up at most 25 MB of an app's data and makes no backup at all when the data is larger, a limit Android sets (C-015). When the data Slussen includes in device backups reaches the backup warning threshold of that limit (80% by default, a number the Operator can change, UC-010), every opening of Slussen shows a warning with the current size and the limit. The Decision Journal, logs, Bank Consents, Bank Sessions and other data that are never backed up do not count.
 
-Slussen has no action that makes the backed-up data smaller and keeps what it stores; only Start Over (UC-010 A12) makes it smaller, by deleting everything. So the warning also says that Slussen offers no action for it and that none is needed: Slussen goes on working above the limit, and when a restore brings back an older backup, First Upload Matching covers what that backup lacks (BR-009).
+Slussen has no action that makes the backed-up data smaller and keeps what it stores; only Start Over (UC-010 A12) makes it smaller, by deleting everything. So the warning also says honestly what that costs (S-B-114, proposed): Slussen goes on working above the limit, but a lost or replaced phone then loses everything changed since the last backup Android made, the Account Mappings, the Operator Settings and the Review Decisions and Transfer Decisions among it; after a restore of that older backup, First Upload Matching only prevents duplicates (BR-009) and brings none of them back. Slussen offers no action for it and keeps no rule of its own on what it stores, so that nothing is deleted to make the backup fit.
 
 ### BR-011: First Opening Leads to Settings
 
@@ -186,6 +186,6 @@ While no Bank Account is added, opening Slussen shows nothing but the notices of
 
 The notice of A1 names the part that could not be read with the name below, says that its unreadable original is kept unchanged on the device, and says what the part started from and what comes next:
 
-- Stored transactions, decisions and settings: Slussen started from its last good copy, made at an earlier start of Slussen, so anything changed after that copy was made is not in it. The next actions are to check in Settings that the Budgets, Bank Accounts and Account Mappings are as the Operator left them and, while one is open and shown with the notice, the First Upload Matching (BR-009). Without a last good copy Slussen started from empty records with every default, so what was set up before is not in Slussen's records; no Bank Account is then added, so the notice stands above the card of BR-011 and names setting Slussen up again with that card as the next action.
+- Stored transactions, decisions and settings: Slussen started from its last good copy, made at an earlier start of Slussen, so anything changed after that copy was made is not in it: the Operator Settings and the Review Decisions and Transfer Decisions went back to that copy too (S-B-115, proposed). The next actions are to check in Settings that the Budgets, Bank Accounts and Account Mappings are as the Operator left them and, while one is open and shown with the notice, the First Upload Matching (BR-009). Without a last good copy Slussen started from empty records with every default, so what was set up before is not in Slussen's records; no Bank Account is then added, so the notice stands above the card of BR-011 and names setting Slussen up again with that card as the next action.
 - Service credentials, Bank Consents and Offered Bank Accounts: this part has no last good copy, so it started empty. The next actions are to enter the credentials of each service again on its page in Settings (UC-014) and to grant each Bank Consent again (UC-007); the Offered Bank Accounts come back with the next Fetch or Bank Consent. Nothing else is affected, and no First Upload Matching is opened.
 - Decision Journal: it has no last good copy, so it started empty and is never said to start from one. Nothing else is affected and no action is needed (NFR-006).
