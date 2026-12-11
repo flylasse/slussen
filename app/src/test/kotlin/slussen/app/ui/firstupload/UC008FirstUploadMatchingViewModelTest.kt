@@ -344,4 +344,21 @@ class UC008FirstUploadMatchingViewModelTest {
         slice.coordinatorStore.failsToRead = false
         assertTrue(runBlocking { slice.firstUploadMatching.uploadsWait() })
     }
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "A8: First Upload Matching Open", businessRules = ["BR-009"])
+    @DisplayName("A8, BR-009 (S-B-104): a First Upload Matching a longer read period opened names its cause and its reason line, as plain information, on its screen and on the Overview")
+    fun aLongerReadPeriodIsNamedAsTheCause() {
+        household()
+        opened(FirstUploadMatchingCause.ReadPeriodLengthened)
+        val line = "The period Slussen reads from $app became longer. The days added may hold transactions uploaded before that " +
+            "Slussen's records do not show."
+
+        val ui = screen().state.value!!
+
+        assertEquals("Read period lengthened", ui.subtitle)
+        assertEquals(listOf(line), ui.notice!!.reasons)
+        assertEquals(FirstUploadMatchingTone.Information, ui.notice!!.tone)
+        assertEquals(listOf(line), OverviewViewModel(fixture.services).also { it.load() }.state.value!!.firstUploadMatching!!.reasons)
+    }
 }

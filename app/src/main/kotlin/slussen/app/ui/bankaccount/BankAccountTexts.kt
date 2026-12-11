@@ -125,7 +125,9 @@ object BankAccountTexts {
                     "now an ordinary Bank Transaction"
             is StatusReason.TypedEntries -> "A possible pairing with your Typed Entry; nothing paired or written yet"
             is StatusReason.HeldInBudgetApp -> "$budgetApp already holds it under Slussen's own Import Identifier"
-            is StatusReason.DeletedInBudgetApp -> "Deleted in $budgetApp under its Import Identifier; not sent again"
+            // UC-003 BR-004: a transaction a complete first read no longer returned was deleted, or its date moved by hand outside the read period.
+            is StatusReason.DeletedInBudgetApp ->
+                "Not found in $budgetApp at its last complete read: deleted there, or its date moved by hand outside the read period; not sent again"
             is StatusReason.MergedInBudgetApp ->
                 "Merged in $budgetApp" + (reason.into?.let { " into your Typed Entry ${entry(it, formats, today)}" } ?: "") + "; not sent again"
             is StatusReason.ResemblesOtherImport, is StatusReason.ResemblesUnsupportedSlussenImport, is StatusReason.NoStableReference,
@@ -316,7 +318,7 @@ object BankAccountTexts {
 
     private fun reasonEntry(reason: StatusReason, formats: Formats): String? = when (reason) {
         is StatusReason.HeldInBudgetApp -> reason.entry?.let { entryIn(it, formats) }
-        is StatusReason.DeletedInBudgetApp -> reason.entry?.let { "${entryIn(it, formats)}, deleted" }
+        is StatusReason.DeletedInBudgetApp -> reason.entry?.let { "${entryIn(it, formats)}, not found at the last complete read" }
         is StatusReason.MergedInBudgetApp -> reason.into?.let { "Merged into ${entryIn(it, formats)}" }
         else -> null
     }
@@ -349,7 +351,9 @@ object BankAccountTexts {
         TransactionStatus.DecisionNoLongerHolds ->
             "Your Already Present decision no longer holds: the Budget App Transaction it named was deleted, merged, moved to another Budget Account or changed its amount. It waits for your decision again."
         TransactionStatus.HeldTransfer -> "A Transfer Leg of a Transfer you hold back: neither side is in an Upload Plan, as a Transfer or as an ordinary transaction."
-        TransactionStatus.DeletedInBudgetApp -> "$budgetApp holds its Import Identifier only as deleted; it is not sent again."
+        TransactionStatus.DeletedInBudgetApp ->
+            "Not found in $budgetApp where Slussen last read it: deleted there, or its date moved by hand outside the read period. It is not sent " +
+                "again; check $budgetApp before you choose Re-upload, since one still there under another date would be there twice."
         TransactionStatus.MergedInBudgetApp -> "$budgetApp merged it into a Typed Entry; it is not sent again."
         TransactionStatus.TooOld ->
             "Dated before the ${if (boundaries.fileUploadWindow) "file upload window" else "Upload Window"}, which starts " +

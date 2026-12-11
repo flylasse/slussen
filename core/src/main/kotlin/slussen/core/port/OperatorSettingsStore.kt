@@ -144,13 +144,19 @@ enum class SettingFollowUp {
 
     /**
      * UC-003 BR-016, UC-010 step 5: the read period is longer, so `budget_read_state.period_read_owed` is set for every
-     * served Budget that has a `change_cursor`, on its existing row only, and no `comparison_pending` of its own.
+     * served Budget that has a `change_cursor`, on its existing row only, and no `comparison_pending` of its own; while a
+     * First Upload Matching is open on every Budget with one, whose `compared_at` is cleared; while none is open and one
+     * was confirmed, a First Upload Matching of the cause Read Period Lengthened opens instead, with every
+     * `budget_read_state` row deleted (S-B-104).
      */
     PeriodReadOwed,
 }
 
-/** One changed Operator Setting with what its storage operation writes with it. */
-data class SettingChange(val value: SettingValue, val followUp: SettingFollowUp)
+/**
+ * One changed Operator Setting with what its storage operation writes with it, changed at [at]: the time a First Upload
+ * Matching that a longer read period opens is opened at (UC-010 step 5, S-B-104).
+ */
+data class SettingChange(val value: SettingValue, val followUp: SettingFollowUp, val at: java.time.Instant? = null)
 
 /**
  * One description list as it is to be stored (UC-010 A7, A8): every entry of the list [kind] after the change, in its

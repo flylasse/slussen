@@ -137,7 +137,7 @@ class UC003FirstUploadMatchingReadsTest : FirstUploadMatchingFixture() {
 
     @Test
     @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-016", "BR-019"])
-    @DisplayName("BR-016, BR-019 (review C3): while a First Upload Matching is open, a longer read period owes the read of every Budget read, served or not, and its Comparison must run again; once confirmed, a Budget stored as not served owes no read of its read period, while a served one does")
+    @DisplayName("BR-016, BR-019 (review C3): while a First Upload Matching is open, a longer read period owes the read of every Budget read, served or not, and its Comparison must run again; once confirmed, a Budget stored as not served owes no read of its read period, and a longer period opens a First Upload Matching of its own (S-B-104)")
     fun aBudgetStoredAsNotServedOwesNoPeriodReadAfterwards() = runTest {
         ready(served = setOf("budget-household"))
         checking()
@@ -159,8 +159,10 @@ class UC003FirstUploadMatchingReadsTest : FirstUploadMatchingFixture() {
 
         slice.generalSettings.change(NumberSetting.FileUploadWindow, 150)
 
+        // S-B-104: once confirmed, a longer read period opens a First Upload Matching of its own, every cursor removed; nothing is owed by a Budget not served.
         assertFalse(slice.copyStore.periodReadOwed(old.id))
-        assertTrue(slice.copyStore.periodReadOwed(budget("Household").id))
+        assertEquals(listOf(FirstUploadMatchingCause.ReadPeriodLengthened), slice.firstUploadMatchingStore.openChecks().map { it.cause })
+        assertTrue(slice.copyStore.cursors.isEmpty())
     }
 
     @Test

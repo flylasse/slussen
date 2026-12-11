@@ -179,6 +179,8 @@ class CompositionRoot(private val log: SlussenLog, private val detailedLogging: 
             generalSettings = GeneralSettings(
                 storage.settings, comparison, storage.connections, storage.comparisons, journal,
                 applied = { detailedLogging.set(it.detailedLogging) },
+                // S-B-104: a longer read period after a confirmed First Upload Matching opens one at this time.
+                clock = clock,
             ),
             descriptionLists = DescriptionLists(storage.settings, comparison, storage.connections, storage.comparisons, journal),
             // The Decision Journal's own control (UC-010 A2-A4), on journal.db through its own thread (ADR-002 §9).

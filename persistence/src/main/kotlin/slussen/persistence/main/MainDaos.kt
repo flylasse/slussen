@@ -28,6 +28,7 @@ import slussen.core.port.ReviewChoice
 import slussen.core.port.SentRecordOutcome
 import slussen.core.port.SentThrough
 import slussen.core.port.StoredSentRecord
+import slussen.core.port.FirstUploadMatchingCause
 import slussen.core.port.TransferDecision
 import slussen.persistence.valueOfText
 import java.time.Instant
@@ -62,6 +63,18 @@ abstract class OperatorSettingsDao : StateVersionDao {
     )
     protected abstract suspend fun owePeriodReadOfEveryBudgetWithACursor()
 
+    @Query("SELECT COUNT(*) FROM recovery_check WHERE confirmed_at IS NULL")
+    protected abstract suspend fun openFirstUploadMatchings(): Int
+
+    @Query("SELECT COUNT(*) FROM recovery_check WHERE confirmed_at IS NOT NULL")
+    protected abstract suspend fun confirmedFirstUploadMatchings(): Int
+
+    @Insert
+    protected abstract suspend fun insertFirstUploadMatching(check: FirstUploadMatchingEntity): Long
+
+    @Query("DELETE FROM budget_read_state")
+    protected abstract suspend fun deleteEveryReadState()
+
     /** UC-003 BR-019 (review C3): the Comparison of an open First Upload Matching read a shorter period, so it must run again. */
     @Query("UPDATE recovery_check SET compared_at = NULL WHERE confirmed_at IS NULL")
     protected abstract suspend fun compareOpenFirstUploadMatchingAgain()
@@ -85,10 +98,17 @@ abstract class OperatorSettingsDao : StateVersionDao {
         when (change.followUp) {
             SettingFollowUp.None -> Unit
             SettingFollowUp.StatusesAgain -> markComparisonPending()
-            SettingFollowUp.PeriodReadOwed -> {
-                owePeriodReadOfEveryBudgetWithACursor()
-                compareOpenFirstUploadMatchingAgain()
-            }
+            SettingFollowUp.PeriodReadOwed ->
+                // For UC-010 step 5 (S-B-104): while none is open and one was confirmed, a longer read period opens a First Upload Matching of its own, every cursor deleted as at a start.
+                if (openFirstUploadMatchings() == 0 && confirmedFirstUploadMatchings() > 0) {
+                    insertFirstUploadMatching(
+                        FirstUploadMatchingEntity(cause = FirstUploadMatchingCause.ReadPeriodLengthened.text, openedAt = change.at ?: Instant.EPOCH, comparedAt = null, confirmedAt = null),
+                    )
+                    deleteEveryReadState()
+                } else {
+                    owePeriodReadOfEveryBudgetWithACursor()
+                    compareOpenFirstUploadMatchingAgain()
+                }
         }
     }
 

@@ -57,6 +57,9 @@ enum class FirstUploadMatchingCause(val text: String) {
     LastGoodCopy("Last Good Copy"),
     RestoredBackup("Restored Backup"),
     NewInstallation("New Installation"),
+
+    /** UC-010 step 5, S-B-104: a change made the read period longer while no First Upload Matching was open; never a start. */
+    ReadPeriodLengthened("Read Period Lengthened"),
 }
 
 /** `FIRST_UPLOAD_MATCHING` (entity model) as stored. */

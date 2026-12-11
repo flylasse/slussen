@@ -131,7 +131,7 @@ class TestSlice(
     val providerSettings = DataProviderSettings(plugins, registry, coordinator, journal)
     /** What the app's log reads Detailed Logging from (ADR-006): the value the last change stored, from the stored record. */
     var detailedLoggingApplied: Boolean = settings.settings.detailedLogging
-    val generalSettings = GeneralSettings(settings, comparison, connectionStore, copyStore, journal, applied = { detailedLoggingApplied = it.detailedLogging })
+    val generalSettings = GeneralSettings(settings, comparison, connectionStore, copyStore, journal, applied = { detailedLoggingApplied = it.detailedLogging }, clock = clock)
     /** UC-010 A7, A8: the Card Payment Descriptions and Bank Transfer Descriptions, on the stored copy's lists. */
     val descriptionLists = DescriptionLists(settings, comparison, connectionStore, copyStore, journal)
     /** UC-004: the Review Decisions, on the stored data the Comparison concludes from. */

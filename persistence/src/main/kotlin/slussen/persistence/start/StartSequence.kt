@@ -183,6 +183,8 @@ class StartSequence(
             FirstUploadMatchingCause.NewInstallation -> StartKind.NewInstallation
             FirstUploadMatchingCause.RestoredBackup -> StartKind.RestoredBackup
             FirstUploadMatchingCause.LastGoodCopy -> StartKind.LastGoodCopy
+            // For UC-010 step 5: a longer read period opens one in its own O-13 transaction, never through a start intent.
+            FirstUploadMatchingCause.ReadPeriodLengthened -> StartKind.Normal
         }
         return StartOutcome(kind, cause, unreadable, intent?.startOver)
     }

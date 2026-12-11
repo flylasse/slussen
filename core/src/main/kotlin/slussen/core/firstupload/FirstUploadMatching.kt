@@ -9,7 +9,7 @@ import java.time.Instant
  * information, never an error.
  */
 enum class FirstUploadMatchingTone {
-    /** Plain information: only First Upload Matchings of a new installation are open. */
+    /** Plain information: only First Upload Matchings of a new installation or of a longer read period are open. */
     Information,
 
     /** A caution: one of a restore from a device backup or of a start from the last good copy is open. */
@@ -56,8 +56,12 @@ class FirstUploadMatching(private val store: FirstUploadMatchingStore) {
             )
         }
 
-        // UC-008 BR-009: Plain information after a new installation; a caution after a restore or a start from the last good copy, also beside a new installation; never an error.
+        // UC-008 BR-009: Plain information after a new installation or a longer read period; a caution after a restore or a start from the last good copy, also beside another cause; never an error.
         private fun toneOf(causes: List<FirstUploadMatchingCause>): FirstUploadMatchingTone =
-            if (causes.all { it == FirstUploadMatchingCause.NewInstallation }) FirstUploadMatchingTone.Information else FirstUploadMatchingTone.Caution
+            if (causes.any { it == FirstUploadMatchingCause.RestoredBackup || it == FirstUploadMatchingCause.LastGoodCopy }) {
+                FirstUploadMatchingTone.Caution
+            } else {
+                FirstUploadMatchingTone.Information
+            }
     }
 }

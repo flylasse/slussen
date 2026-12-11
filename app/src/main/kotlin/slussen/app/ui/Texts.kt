@@ -135,6 +135,10 @@ object Texts {
         FirstUploadMatchingCause.LastGoodCopy ->
             "Slussen's records could not be read, so it started from its last good copy, or from empty records when it had " +
                 "none. Anything uploaded after that copy was made is not in its records."
+        // UC-008 BR-009: the days a longer read period adds may hold earlier Uploads Slussen's records do not show.
+        FirstUploadMatchingCause.ReadPeriodLengthened ->
+            "The period Slussen reads from $budgetAppName became longer. The days added may hold transactions uploaded before " +
+                "that Slussen's records do not show."
     }
 
     /** P9-16 (`budget.html#fetch-states`): the text of the Fetch button while a Fetch of [subject] runs. */

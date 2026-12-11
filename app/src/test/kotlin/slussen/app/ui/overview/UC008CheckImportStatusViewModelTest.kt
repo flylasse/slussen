@@ -651,7 +651,7 @@ class UC008CheckImportStatusViewModelTest {
         assertEquals("No Stable Reference: same date, amount and text as 1 other, so Slussen cannot tell them apart", ui.line("no-reference-1").reason)
         assertEquals("Resembles a Slussen Import in a form this version does not support", ui.line("unsupported").reason)
         assertEquals("$budgetApp already holds it under Slussen's own Import Identifier", ui.line("already").reason)
-        assertEquals("Deleted in $budgetApp under its Import Identifier; not sent again", ui.line("deleted").reason)
+        assertEquals("Not found in $budgetApp at its last complete read: deleted there, or its date moved by hand outside the read period; not sent again", ui.line("deleted").reason)
         assertEquals("Merged in $budgetApp into your Typed Entry Dentist 10-08 −95.00; not sent again", ui.line("merged").reason)
         assertEquals("Before the Upload Window, which starts 10-08", ui.line("too-old").reason)
         assertEquals("Before the Start Date 2026-10-01 of this Bank Account", ui.line("before-start").reason)

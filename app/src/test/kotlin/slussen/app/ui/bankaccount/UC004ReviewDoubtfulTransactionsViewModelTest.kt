@@ -201,7 +201,11 @@ class UC004ReviewDoubtfulTransactionsViewModelTest {
 
         val off = screen.review().reUpload!!
         assertFalse(off.on)
-        assertEquals("Re-upload · off; switch it on to send it again as a new transaction, inside the Upload Window.", off.text)
+        assertEquals(
+            "Re-upload · off; switch it on to send it again as a new transaction, inside the Upload Window. Check the Budget App first: " +
+                "one still there under another date would be there twice.",
+            off.text,
+        )
         assertTrue(screen.review().choices.isEmpty())
 
         screen.switchReUpload(on = true)
@@ -453,7 +457,8 @@ class UC004ReviewDoubtfulTransactionsViewModelTest {
 
         assertEquals(TransactionStatus.DeletedInBudgetApp, stored("leg-out"))
         assertEquals(
-            "Re-upload · off; switch it on to send it again as a new transaction of its own Budget Account, not as a linked transfer, inside the Upload Window.",
+            "Re-upload · off; switch it on to send it again as a new transaction of its own Budget Account, not as a linked transfer, inside the Upload Window. " +
+                "Check the Budget App first: one still there under another date would be there twice.",
             screen.review().reUpload!!.text,
         )
         screen.switchReUpload(on = true)
@@ -544,5 +549,32 @@ class UC004ReviewDoubtfulTransactionsViewModelTest {
         )
         assertEquals(TransactionStatus.NeedsReview, stored("no-reference-1"))
         assertEquals(0, decisionsJournaled())
+    }
+
+    @Test
+    @UseCase(id = "UC-004", scenario = "A5: Re-upload a Deleted Transaction", businessRules = ["BR-003"])
+    @DisplayName("A5, UC-003 BR-004 (review C4, S-B-105): a Bank Transaction whose Budget App Transaction a complete first read no longer returned is Deleted In Budget App, and its reason, its meaning and its Re-upload say that it was not found in the last complete read, deleted or moved outside the read period, and to check the Budget App before choosing Re-upload")
+    fun aTransactionTheFirstReadNoLongerReturnedSaysToCheckFirst() {
+        compared()
+        runBlocking {
+            slice.firstUploadMatchingStore.openCheck(slussen.core.port.FirstUploadMatchingCause.RestoredBackup, slice.clock.instant())
+            scenario.answerHousehold(listOf(scenario.read("y-typed", LocalDate.of(2026, 10, 11), amount(-88, 400), "Northwind")))
+            slice.comparison.readAgain()
+        }
+        assertEquals(TransactionStatus.DeletedInBudgetApp, stored("already"))
+        val screen = checking(open = "already")
+        val app = slice.plugins.budgetApp.profile.name
+
+        assertEquals(
+            "Not found in $app at its last complete read: deleted there, or its date moved by hand outside the read period; not sent again",
+            screen.state.value.ui!!.weeks.flatMap { it.lines }.single { it.key == key("already") }.reason,
+        )
+        assertTrue(screen.review().reUpload!!.text.endsWith("Check the Budget App first: one still there under another date would be there twice."))
+        screen.openStatuses()
+        assertEquals(
+            "Not found in $app where Slussen last read it: deleted there, or its date moved by hand outside the read period. It is not sent " +
+                "again; check $app before you choose Re-upload, since one still there under another date would be there twice.",
+            screen.state.value.ui!!.statusesSheet!!.statuses.single { it.status == "Deleted In Budget App" }.meaning,
+        )
     }
 }

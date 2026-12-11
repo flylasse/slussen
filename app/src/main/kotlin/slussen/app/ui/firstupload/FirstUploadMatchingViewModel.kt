@@ -271,6 +271,7 @@ class FirstUploadMatchingViewModel(private val services: UiServices) : ViewModel
             FirstUploadMatchingCause.NewInstallation -> "New installation"
             FirstUploadMatchingCause.RestoredBackup -> "Restored from a backup"
             FirstUploadMatchingCause.LastGoodCopy -> "Started from the last good copy"
+            FirstUploadMatchingCause.ReadPeriodLengthened -> "Read period lengthened"
         }
     }
 

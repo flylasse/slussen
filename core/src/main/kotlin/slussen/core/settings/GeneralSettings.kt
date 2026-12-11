@@ -174,6 +174,8 @@ class GeneralSettings(
     private val copies: BudgetAppCopyStore,
     private val journal: DecisionJournal,
     private val applied: (OperatorSettings) -> Unit = {},
+    /** The time a First Upload Matching that a longer read period opens is opened at (S-B-104). */
+    private val clock: java.time.Clock? = null,
 ) {
     /** Step 1: every whole-number Operator Setting with its default and range, and every value as stored. */
     suspend fun shown(): GeneralSettingsShown {
@@ -254,7 +256,7 @@ class GeneralSettings(
         val before = readSafely { store.current() } ?: return Storing.NotStored
         if (value.appliedTo(before) == before) return Storing.Unchanged
         val followUp = SettingRules.followUpOf(value, before)
-        if (!storedSafely { store.store(SettingChange(value, followUp)) }) return Storing.NotStored
+        if (!storedSafely { store.store(SettingChange(value, followUp, clock?.instant())) }) return Storing.NotStored
         applied(value.appliedTo(before))
         // UC-011 BR-001: Every change of an Operator Setting is recorded, with the value before and after.
         journal.record(JournalEventKind.ConfigurationChange, details(before))

@@ -156,7 +156,13 @@ class InMemoryOperatorSettingsStore(
             SettingFollowUp.StatusesAgain -> checkNotNull(connections) { "This fake was made without the Comparison marker." }.comparisonPending = true
             // As the Room store (S-B-21, review C3): every Budget that has a cursor, served or not, while a First Upload Matching is open, whose Comparison must then run again; otherwise every served one.
             SettingFollowUp.PeriodReadOwed -> checkNotNull(copies) { "This fake was made without the stored copy." }.let { copy ->
-                val open = copy.firstUploadMatching?.checks?.any { it.confirmedAt == null } == true
+                val matchings = copy.firstUploadMatching
+                val open = matchings?.checks?.any { it.confirmedAt == null } == true
+                // S-B-104: while none is open and one was confirmed, a longer read period opens one of its own, its cursors removed as at a start.
+                if (matchings != null && !open && matchings.checks.any { it.confirmedAt != null }) {
+                    matchings.openCheck(FirstUploadMatchingCause.ReadPeriodLengthened, change.at ?: Instant.EPOCH)
+                    return@let
+                }
                 val served = connections?.budgetList?.filter { it.served }?.map { it.id }?.toSet()
                 copy.periodOwed += copy.cursors.keys.filter { open || served == null || it in served }
                 if (open) copy.firstUploadMatching?.clearCompared()

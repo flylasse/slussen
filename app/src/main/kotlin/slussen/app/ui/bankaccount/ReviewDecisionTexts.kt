@@ -87,17 +87,22 @@ object ReviewDecisionTexts {
     fun reUpload(on: Boolean, sheet: ReviewSheet): String {
         val leg = sheet.transfer?.decidesWholeTransfer == true
         val deletedOrMerged = sheet.statusWithoutDecision == TransactionStatus.DeletedInBudgetApp || sheet.statusWithoutDecision == TransactionStatus.MergedInBudgetApp
+        // UC-003 BR-004: one not found may only have had its date moved outside the read period; a Re-upload would then put it in twice.
+        val check = if (sheet.statusWithoutDecision == TransactionStatus.DeletedInBudgetApp) " $CHECK_FIRST" else ""
         return when {
             leg && !deletedOrMerged && on -> "Re-upload · on: this Transfer Leg rejoins its Transfer. Switch it off to clear the decision."
             leg && !deletedOrMerged -> "Re-upload · off; switch it on to let this Transfer Leg rejoin its Transfer."
             sheet.transfer != null && on ->
-                "Re-upload · on: sent again as a new transaction of its own Budget Account, not as a linked transfer, inside the Upload Window. Switch it off to clear the decision."
+                "Re-upload · on: sent again as a new transaction of its own Budget Account, not as a linked transfer, inside the Upload Window. Switch it off to clear the decision.$check"
             sheet.transfer != null ->
-                "Re-upload · off; switch it on to send it again as a new transaction of its own Budget Account, not as a linked transfer, inside the Upload Window."
-            on -> "Re-upload · on: sent again as a new transaction under a new Import Identifier, inside the Upload Window. Switch it off to clear the decision."
-            else -> "Re-upload · off; switch it on to send it again as a new transaction, inside the Upload Window."
+                "Re-upload · off; switch it on to send it again as a new transaction of its own Budget Account, not as a linked transfer, inside the Upload Window.$check"
+            on -> "Re-upload · on: sent again as a new transaction under a new Import Identifier, inside the Upload Window. Switch it off to clear the decision.$check"
+            else -> "Re-upload · off; switch it on to send it again as a new transaction, inside the Upload Window.$check"
         }
     }
+
+    /** The warning of a Re-upload of one not found: it may still be there under another date (S-B-105). */
+    private const val CHECK_FIRST = "Check the Budget App first: one still there under another date would be there twice."
 
     // UC-005 BR-007: While its Transfer is held back, a Re-upload decision a Transfer Leg already has does not make it a New transaction.
     /** A Re-upload decision the core offers no switch for now: kept, sending nothing; held back, the Transfer Decision is changed first. */
