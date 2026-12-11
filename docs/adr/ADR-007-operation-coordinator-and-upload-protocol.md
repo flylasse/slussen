@@ -184,11 +184,12 @@ Which send each Eligible Transaction becomes (this is what makes a retry possibl
 | The Bank Transaction's Sent Record for its current occurrence | Item |
 |---|---|
 | none | a new send: `occurrence` 0, the Bank Transaction's own Import Identifier, the Budget Account of its current Account Mapping |
+| none, with Re-upload (S-B-107, proposed) | a new send in the Bank Transaction's own shape, a linked transfer when its Transfer still holds both Transfer Legs (UC-004 BR-009), with the next free occurrence, 1 or more, and its Import Identifier (ADR-008 §5), to the Budget Account of the current Account Mapping; occurrence 0 would never use up the decision |
 | Rejected (UC-006 A9) | a retry of that Sent Record: same Import Identifier, the Budget Account of its current Account Mapping (UC-006 BR-020) |
 | Not Yet Known or Unknown, and the Budget App refuses a reused Import Identifier | a retry of that Sent Record (UC-006 BR-007), whatever the Upload Window and the Start Date (UC-006 A8), sent as the record was (`sent_as_transfer`, to the same other Budget Account) |
-| Not Yet Known or Unknown, the Budget App does not refuse a reused Import Identifier, and the Review Decision is Import Anyway | a retry of that Sent Record (UC-004 BR-008) |
+| Not Yet Known or Unknown, the Budget App does not refuse a reused Import Identifier, and the Review Decision is Import Anyway decided after that Sent Record's `sent_at` (S-B-106, proposed) | a retry of that Sent Record (UC-004 BR-008); O-7 renews `sent_at`, so one decision allows one resend |
 | Not Yet Known or Unknown otherwise | not eligible; the Bank Transaction waits for the Operator's Review Decision |
-| Written, Already Present or Operator Confirmed, with a Re-upload decision; or Operator Set Aside (the Operator's "it is not" of UC-004 A13) with its Re-upload decision, sent as an ordinary transaction | a new send with the next free occurrence and its Import Identifier (ADR-008 §5), to the Budget Account of the current Account Mapping |
+| Written or Already Present, with a Re-upload decision; or Operator Set Aside (the Operator's "it is not" of UC-004 A13) with its Re-upload decision, sent as an ordinary transaction | a new send with the next free occurrence and its Import Identifier (ADR-008 §5), to the Budget Account of the current Account Mapping; Operator Confirmed offers no Re-upload (UC-004 BR-001, S-B-107, proposed) |
 | Written or Already Present otherwise | not eligible (UC-006 BR-006) |
 
 A retry of a Sent Record whose outcome is Not Yet Known or Unknown uses the Budget Account recorded in its Sent Record,
