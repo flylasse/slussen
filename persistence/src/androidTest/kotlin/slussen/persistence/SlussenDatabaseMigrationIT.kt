@@ -418,7 +418,7 @@ class SlussenDatabaseMigrationIT {
     /**
      * Invented rows in every table of version 6 but `sent_record` and `transfer_counterpart`: those of version 5, a Review
      * Decision, an Upload Plan with its Eligible Transaction and write set, a Transaction File, and four Bank Accounts that
-     * carry ADR-008 §3's vectors through the Migration (Example N, Example P, Example G of a File Format, and Kestrel Twin,
+     * carry ADR-008 §3's vectors through the Migration (Example N, Example P, Example G of a File Format, and Example Twin, of the same Data Provider,
      * added after Example N with the same fingerprint).
      */
     private fun SupportSQLiteDatabase.inventedVersion6Data() {
@@ -432,7 +432,7 @@ class SlussenDatabaseMigrationIT {
                 "'ACC-EXAMPLE-7', NULL, NULL, 1760529600000, 0, NULL, NULL)",
             "INSERT INTO bank_account VALUES (5, '0f8c2b6e-9a41-4d3c-8e57-2b9d6a1c4f80', 1, NULL, NULL, 5, NULL, 'Example G', 'USD', 'Savings', NULL, " +
                 "NULL, NULL, NULL, 1760529600000, 0, NULL, NULL)",
-            "INSERT INTO bank_account VALUES (6, '00000000-0000-4000-8000-000000000006', 1, NULL, 1, NULL, NULL, 'Kestrel Twin', 'USD', 'Checking', NULL, " +
+            "INSERT INTO bank_account VALUES (6, '00000000-0000-4000-8000-000000000006', 1, NULL, 4, NULL, NULL, 'Example Twin', 'USD', 'Checking', NULL, " +
                 "'acct-twin', '$VECTOR_FINGERPRINT', NULL, 1760529600000, 0, NULL, NULL)",
             "INSERT INTO bank_transaction VALUES (8, 3, 'TX-0001', 'Supplied', 1, 'SLS1-plantednnnnnnnnnnnnnnnnn', 20517, -42500, 'USD', 'Corner Grocer', NULL, 1760533200000, NULL, NULL)",
             "INSERT INTO bank_transaction VALUES (9, 4, 'TX-0001', 'Supplied', 1, 'SLS1-plantedpppppppppppppppppp', 20517, -42500, 'USD', 'Corner Grocer', NULL, 1760533200000, NULL, NULL)",

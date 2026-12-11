@@ -73,7 +73,10 @@ data class StoredBankAccount(
      * [IdentifierKey.toString] shows nothing of it.
      */
     val importIdentifierKey: IdentifierKey?,
-)
+) {
+    /** Shows neither the fingerprint nor a reference, the identifier key's material (ADR-008 §2a). */
+    override fun toString(): String = "StoredBankAccount(id=$id, name=$name, type=${type.text}, retired=$retired, mapping=$mapping)"
+}
 
 /** `ACCOUNT_MAPPING` (entity model) as stored. */
 data class StoredAccountMapping(val id: Long, val bankAccountId: Long, val budgetAccountId: Long, val firstSentAt: Instant?)
@@ -127,7 +130,10 @@ data class NewBankAccount(
      * another Bank Account already holds it, in the same transaction (`IdentifierKeys.unique`). Never written again.
      */
     val importIdentifierKey: IdentifierKey,
-)
+) {
+    /** Shows neither the fingerprint nor a reference, the identifier key's material (ADR-008 §2a). */
+    override fun toString(): String = "NewBankAccount(name=$name, type=${type.text}, budgetAccountId=$budgetAccountId)"
+}
 
 /** The outcome of O-15 `addBankAccount`. */
 sealed interface AddOutcome {

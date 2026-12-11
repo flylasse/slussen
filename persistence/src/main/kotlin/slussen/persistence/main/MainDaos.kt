@@ -776,9 +776,9 @@ abstract class ConnectionDao : StateVersionDao {
         val ownReference = bankAccount.providerReference
         // UC-013 BR-011: A Bank Account whose reference is left out is never added; it is brought back first.
         if (ownProvider != null && ownReference != null && leftOutOf(ownProvider, ownReference) != null) return Added.LeftOut
-        // UC-003 BR-002: The identifier key is written once, here, as the Bank Account is added; a key another Bank Account already holds is replaced by the form of its generated identifier (ADR-008 §2a).
+        // UC-003 BR-002: The identifier key is written once, here, as the Bank Account is added; a key another Bank Account of the same Source already holds is replaced by the form of its generated identifier (ADR-008 §2a).
         val key = IdentifierKeys.unique(IdentifierKey(checkNotNull(bankAccount.importIdentifierKey)), bankAccount.generatedIdentifier) { candidate ->
-            bankAccountsWithKey(candidate.text) > 0
+            bankAccountsWithKey(candidate.text, bankAccount.dataProviderId, bankAccount.fileFormatId) > 0
         }
         val id = insert(bankAccount.copy(bankId = bankIdOf(bank), importIdentifierKey = key.text))
         insert(AccountMappingEntity(bankAccountId = id, budgetAccountId = budgetAccountId, firstSentAt = null))
@@ -790,9 +790,12 @@ abstract class ConnectionDao : StateVersionDao {
         return Added.Stored(id)
     }
 
-    /** How many Bank Accounts hold the identifier key [key] (ADR-008 §2a: no two share one). */
-    @Query("SELECT COUNT(*) FROM bank_account WHERE import_identifier_key = :key")
-    protected abstract suspend fun bankAccountsWithKey(key: String): Int
+    /** How many Bank Accounts of the Data Provider [dataProviderId] or the File Format [fileFormatId] hold the identifier key [key] (ADR-008 §2a: no two of one Source share one). */
+    @Query(
+        "SELECT COUNT(*) FROM bank_account WHERE import_identifier_key = :key " +
+            "AND (data_provider_id = :dataProviderId OR file_format_id = :fileFormatId)",
+    )
+    protected abstract suspend fun bankAccountsWithKey(key: String, dataProviderId: Long?, fileFormatId: Long?): Int
 
     @Query("SELECT * FROM left_out_bank_account ORDER BY id")
     abstract suspend fun leftOut(): List<LeftOutBankAccountEntity>

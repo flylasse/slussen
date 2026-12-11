@@ -82,7 +82,7 @@ class UC009IdentifierKeyKeptPersistenceIT {
         identifiedAt = now,
         startDate = null,
         budgetAccountId = budgetAccountId,
-        importIdentifierKey = IdentifierKeys.keyOf(fingerprint, "example-feeds", reference, generatedIdentifier),
+        importIdentifierKey = IdentifierKeys.keyOf(fingerprint, "example-feeds", reference, null, null, generatedIdentifier),
     )
 
     /** The column itself, as SQLite holds it. */

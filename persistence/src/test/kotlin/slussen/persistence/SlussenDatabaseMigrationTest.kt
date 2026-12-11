@@ -73,9 +73,9 @@ class SlussenDatabaseMigrationTest {
 
     /**
      * The keys the Migration to version 7 gives the invented Bank Accounts from their own data (ADR-008 §2a): Kestrel
-     * Checking its stored fingerprint, Harbor Health Savings, of a File Format, its generated identifier.
+     * Checking its stored fingerprint, Harbor Health Savings, of a File Format, its balance's Data Provider and reference (B:).
      */
-    private val inventedKeys = listOf(listOf("1", "N:fp-acct-4410"), listOf("2", "G:7a2d3b5f-1c8e-4d2f-8b66-3f9f4c2d1e5b"))
+    private val inventedKeys = listOf(listOf("1", "N:fp-acct-4410"), listOf("2", "B:13:example-feeds9:acct-0907"))
 
     /** The Source Key the Import Identifiers of each invented Bank Account carry: Kestrel Feeds, and the HSA File Format. */
     private val inventedSources = mapOf(1L to "example-feeds", 2L to "example-hsa")
@@ -817,7 +817,7 @@ class SlussenDatabaseMigrationTest {
      * Transaction File; and four Bank Accounts that carry the vectors of ADR-008 §3 through the Migration: Example N
      * (`example-provider`, the fingerprint of the vector's number), Example P (its reference `ACC-EXAMPLE-7`, no number),
      * Example G (of the File Format `example-format`, the vector's generated identifier, with two identical lines), and a
-     * Bank Account of Kestrel Feeds, added after Example N, with the same fingerprint.
+     * Bank Account of the same Data Provider, Example Twin, added after Example N with the same fingerprint.
      */
     private fun inventedVersion6Data() {
         inventedVersion5Data()
@@ -830,7 +830,7 @@ class SlussenDatabaseMigrationTest {
                 "'ACC-EXAMPLE-7', NULL, NULL, 1760529600000, 0, NULL, NULL)",
             "INSERT INTO bank_account VALUES (5, '0f8c2b6e-9a41-4d3c-8e57-2b9d6a1c4f80', 1, NULL, NULL, 5, NULL, 'Example G', 'USD', 'Savings', NULL, " +
                 "NULL, NULL, NULL, 1760529600000, 0, NULL, NULL)",
-            "INSERT INTO bank_account VALUES (6, '00000000-0000-4000-8000-000000000006', 1, NULL, 1, NULL, NULL, 'Kestrel Twin', 'USD', 'Checking', NULL, " +
+            "INSERT INTO bank_account VALUES (6, '00000000-0000-4000-8000-000000000006', 1, NULL, 4, NULL, NULL, 'Example Twin', 'USD', 'Checking', NULL, " +
                 "'acct-twin', '$VECTOR_FINGERPRINT', NULL, 1760529600000, 0, NULL, NULL)",
             "INSERT INTO bank_transaction VALUES (8, 3, 'TX-0001', 'Supplied', 1, 'SLS1-plantednnnnnnnnnnnnnnnnn', 20517, -42500, 'USD', 'Corner Grocer', NULL, 1760533200000, NULL, NULL)",
             "INSERT INTO bank_transaction VALUES (9, 4, 'TX-0001', 'Supplied', 1, 'SLS1-plantedpppppppppppppppppp', 20517, -42500, 'USD', 'Corner Grocer', NULL, 1760533200000, NULL, NULL)",

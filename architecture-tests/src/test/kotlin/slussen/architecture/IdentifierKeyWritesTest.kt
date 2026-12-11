@@ -39,7 +39,31 @@ object IdentifierKeyWrites {
     private val assignment = Regex("""\bimportIdentifierKey\s*=(?!=)""")
     private val mutable = Regex("""\bvar\s+importIdentifierKey\b""")
     private val derivation = Regex("""\bIdentifierKeys\s*\.\s*(keyOf|unique|generated)\s*\(""")
-    private val wholeEntityWrite = Regex("""@(Update|Upsert)\b|OnConflictStrategy\s*\.\s*REPLACE""")
+    private val wholeEntityWrite = Regex("""@(Update|Upsert)\b|OnConflictStrategy\s*\.\s*REPLACE|@Insert\s*\([^)]*\bREPLACE\b""")
+
+    /** Raw SQL that inserts or replaces a whole row of `bank_account`, which would write the key with every other column. */
+    private val rawWholeWrite = Regex("""(?i)\b(INSERT|REPLACE)\b.*\bINTO\s+`?bank_account`?(?![\w`])""")
+
+    /** The only statements of the Migrations' file that name the column: those of the version-7 Migration (ADR-002 §7). */
+    private val MIGRATION_STATEMENTS = setOf(
+        "ALTER TABLE `bank_account` ADD COLUMN `import_identifier_key` TEXT",
+        "UPDATE `bank_account` SET `import_identifier_key` = ? WHERE `id` = ?",
+    )
+
+    /** The only lines that set the key, by file: O-15's derivation and insert, and the store's two mappings (a read, and O-15's write). */
+    private val ASSIGNMENTS: Map<String, (String) -> Boolean> = mapOf(
+        O15_CORE to { line -> line.startsWith("importIdentifierKey = IdentifierKeys.keyOf(") },
+        O15_STORAGE to { line -> line == "val id = insert(bankAccount.copy(bankId = bankIdOf(bank), importIdentifierKey = key.text))" },
+        ROOM_STORES to { line -> line == "importIdentifierKey = e.importIdentifierKey?.let(::IdentifierKey)," || line == "importIdentifierKey = bankAccount.importIdentifierKey.text," },
+    )
+
+    /** The only lines outside the rule itself that derive a key: O-15's in the core and its replacement in storage. */
+    private val DERIVATIONS: Map<String, (String) -> Boolean> = mapOf(
+        O15_CORE to { line -> line.startsWith("importIdentifierKey = IdentifierKeys.keyOf(") },
+        O15_STORAGE to { line -> line.startsWith("val key = IdentifierKeys.unique(") },
+    )
+
+    private fun lineAt(code: String, index: Int): String = code.substring(code.lastIndexOf('\n', index) + 1).substringBefore('\n').trim()
 
     private fun lineOf(file: SourceFile, index: Int): Int = file.text.substring(0, index).count { it == '\n' } + 1
 
@@ -51,17 +75,21 @@ object IdentifierKeyWrites {
             // The column named in SQL: only to read it, outside the Migration; the entity names the column alone.
             stringLiteral.findAll(code).filter { "import_identifier_key" in it.value }.forEach { literal ->
                 val text = literal.value.removeSurrounding("\"").trim()
-                val allowed = path == MIGRATION || text.startsWith("SELECT", ignoreCase = true) || (path == ENTITY && text == "import_identifier_key")
+                val allowed = text.startsWith("SELECT", ignoreCase = true) || (path == ENTITY && text == "import_identifier_key") ||
+                    (path == MIGRATION && text in MIGRATION_STATEMENTS)
                 if (!allowed) add("$file:${lineOf(file, literal.range.first)}: SQL that names import_identifier_key and does not only read it: ${literal.value}")
             }
             // The key set on a Bank Account: only where O-15 adds one, and where a stored one is read into the port's type.
             assignment.findAll(code).forEach { found ->
-                if (path !in setOf(O15_CORE, O15_STORAGE, ROOM_STORES)) add("$file:${lineOf(file, found.range.first)}: importIdentifierKey set outside O-15")
+                if (ASSIGNMENTS[path]?.invoke(lineAt(code, found.range.first)) != true) add("$file:${lineOf(file, found.range.first)}: importIdentifierKey set outside O-15")
+            }
+            stringLiteral.findAll(code).filter { rawWholeWrite.containsMatchIn(it.value) }.forEach { literal ->
+                add("$file:${lineOf(file, literal.range.first)}: raw SQL that writes a whole row of bank_account: ${literal.value}")
             }
             mutable.findAll(code).forEach { add("$file:${lineOf(file, it.range.first)}: a mutable importIdentifierKey") }
             // The key derived: only by O-15 and by the rule itself.
             derivation.findAll(code).forEach { found ->
-                if (path !in setOf(O15_CORE, O15_STORAGE) && path !in IDENTITY) add("$file:${lineOf(file, found.range.first)}: an identifier key derived outside O-15 and the Migration")
+                if (path !in IDENTITY && DERIVATIONS[path]?.invoke(lineAt(code, found.range.first)) != true) add("$file:${lineOf(file, found.range.first)}: an identifier key derived outside O-15 and the Migration")
             }
             // A Room write of a whole row of bank_account would write the key with every other column.
             wholeEntityWrite.findAll(code).forEach { found ->
@@ -101,8 +129,16 @@ class IdentifierKeyWritesTest {
             planted(dao, "package slussen.persistence.main\n@Update\nabstract suspend fun update(bankAccount: BankAccountEntity)\n"),
             planted(dao, "package slussen.persistence.main\n@Insert(onConflict = OnConflictStrategy.REPLACE)\nabstract suspend fun put(bankAccount: BankAccountEntity): Long\n"),
             planted(mapping, "package slussen.core.mapping\nval moved = account.copy(importIdentifierKey = IdentifierKey(\"N:fp\"))\n"),
-            planted(mapping, "package slussen.core.mapping\nval key = IdentifierKeys.keyOf(offer.bankAccountFingerprint, null, null, account.generatedIdentifier)\n"),
+            planted(mapping, "package slussen.core.mapping\nval key = IdentifierKeys.keyOf(offer.bankAccountFingerprint, null, null, null, null, account.generatedIdentifier)\n"),
             planted(mapping, "package slussen.core.mapping\nclass Planted { var importIdentifierKey: String? = null }\n"),
+            // The review of G-47, item 4: a REPLACE through an imported constant, raw SQL that replaces a whole row of
+            // bank_account, a further statement of the column in the Migrations' file, and the key set again in O-15's
+            // storage or in the store's mapping.
+            planted(dao, "package slussen.persistence.main\nimport androidx.room.OnConflictStrategy.Companion.REPLACE\n@Insert(onConflict = REPLACE)\nabstract suspend fun put(bankAccount: BankAccountEntity): Long\n"),
+            planted(dao, "package slussen.persistence.main\n@Query(\"INSERT OR REPLACE INTO `bank_account` (id, name) VALUES (:id, :name)\")\nabstract suspend fun put(id: Long, name: String)\n"),
+            planted(IdentifierKeyWrites.MIGRATION, "package slussen.persistence.main\nval MIGRATION_7_8 = \"UPDATE `bank_account` SET `import_identifier_key` = NULL\"\n"),
+            planted(IdentifierKeyWrites.O15_STORAGE, "package slussen.persistence.main\nfun rekey(account: BankAccountEntity) = account.copy(importIdentifierKey = null)\n"),
+            planted(IdentifierKeyWrites.ROOM_STORES, "package slussen.persistence\nfun again(e: BankAccountEntity) = e.copy(importIdentifierKey = \"G:planted\")\n"),
         )
 
         val found = planted.map { IdentifierKeyWrites.violations(listOf(it)) }

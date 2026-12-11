@@ -17,30 +17,44 @@ object IdentifierKeys {
     /** The form of a key from the Data Provider's Source Key and reference (ADR-008 §2a). */
     private const val PROVIDER = "P:"
 
+    /** The form of a key from a File Format's balance: its Data Provider's Source Key and reference (ADR-008 §2a). */
+    private const val BALANCE = "B:"
+
     /** The form of a key from the generated identifier (ADR-008 §2a, §7). */
     private const val GENERATED = "G:"
 
-    // UC-003 BR-002: The Import Identifier carries the Bank Account's identifier key: from the fingerprint of the number it is added with, else from the Data Provider's Source Key and reference, else from its generated identifier.
+    // UC-003 BR-002: The Import Identifier carries the Bank Account's identifier key: from the fingerprint of the number it is added with, else from the Data Provider's Source Key and reference, else, for a File Format's Bank Account, from its balance's Data Provider and reference, else from its generated identifier.
     /**
-     * The key of a Bank Account at the moment it is added (ADR-008 §2a): `N:` and [bankAccountFingerprint] (the
-     * fingerprint of §8 of the Offered Bank Account it is added from, or, for a Bank Account of a File Format, of the one
-     * chosen for its balance) when there is one; otherwise `P:`, `field(Source Key)` and `field(provider_reference)` in
-     * the encoding of §2 when its Data Provider [sourceKey] identifies it with certainty by [providerReference]; otherwise
-     * `G:` and [generatedIdentifier].
+     * The key of a Bank Account at the moment it is added, the first form that applies (ADR-008 §2a, as amended after
+     * the review of G-47): `N:` and [bankAccountFingerprint], the fingerprint of §8 of the Offered Bank Account a Data
+     * Provider delivers it with; otherwise `P:`, `field(Source Key)` and `field(provider_reference)` in the encoding of
+     * §2 when its Data Provider [sourceKey] identifies it with certainty by [providerReference]; otherwise, for a Bank
+     * Account of a File Format with its balance from a Data Provider, `B:`, `field(Source Key of that Data Provider)` and
+     * `field(balance_provider_reference)` from [balanceSourceKey] and [balanceProviderReference]; otherwise `G:` and
+     * [generatedIdentifier]. O-15 and the Migration to `slussen.db` version 7 both call it, with what they hold.
      */
-    fun keyOf(bankAccountFingerprint: String?, sourceKey: String?, providerReference: String?, generatedIdentifier: String): IdentifierKey = when {
+    fun keyOf(
+        bankAccountFingerprint: String?,
+        sourceKey: String?,
+        providerReference: String?,
+        balanceSourceKey: String?,
+        balanceProviderReference: String?,
+        generatedIdentifier: String,
+    ): IdentifierKey = when {
         bankAccountFingerprint != null -> IdentifierKey(NUMBER + bankAccountFingerprint)
         sourceKey != null && providerReference != null -> IdentifierKey(PROVIDER + field(sourceKey) + field(providerReference))
+        balanceSourceKey != null && balanceProviderReference != null -> IdentifierKey(BALANCE + field(balanceSourceKey) + field(balanceProviderReference))
         else -> generated(generatedIdentifier)
     }
 
-    /** The third form, `G:` and the Bank Account's generated identifier, which is unique by its index (ADR-008 §2a, §7). */
+    /** The last form, `G:` and the Bank Account's generated identifier, which is unique by its index (ADR-008 §2a, §7). */
     fun generated(generatedIdentifier: String): IdentifierKey = IdentifierKey(GENERATED + generatedIdentifier)
 
-    // UC-003 BR-002: No two Bank Accounts share an identifier key: a key another Bank Account already holds is replaced by the form of the generated identifier.
+    // UC-003 BR-002: No two Bank Accounts of one Source share an identifier key: a key another Bank Account of the same Source already holds is replaced by the form of the generated identifier.
     /**
-     * [candidate], or, when [held] says another Bank Account already holds it, the `G:` form of [generatedIdentifier]
-     * (ADR-008 §2a). Called inside the storage transaction that writes the key, so that [held] sees what is stored then;
+     * [candidate], or, when [held] says another Bank Account of the same Source (its Data Provider or its File Format)
+     * already holds it, the `G:` form of [generatedIdentifier] (ADR-008 §2a); Bank Accounts of another Source never
+     * count, so the key does not depend on them or on the order in which Bank Accounts were added. Called inside the storage transaction that writes the key, so that [held] sees what is stored then;
      * inline, so that [held] may read the storage there.
      */
     inline fun unique(candidate: IdentifierKey, generatedIdentifier: String, held: (IdentifierKey) -> Boolean): IdentifierKey =

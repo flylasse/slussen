@@ -6,6 +6,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -13,11 +14,10 @@ import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import slussen.core.connection.BudgetsRead
+import slussen.core.connection.PairOutcome
 import slussen.core.fetch.FetchStart
-import slussen.core.port.AddOutcome
 import slussen.core.port.BankAccountType
 import slussen.core.port.FirstUploadMatchingCause
-import slussen.core.port.NewBankAccount
 import slussen.core.port.TransactionStatus
 import slussen.core.settings.StartOverOutcome
 import slussen.core.settings.StartOverResult
@@ -36,6 +36,7 @@ import slussen.pluginapi.provider.FetchResponse
 import slussen.pluginapi.provider.ProviderTransaction
 import slussen.pluginapi.provider.SourceOutcome
 import slussen.pluginapi.testfixtures.UseCase
+import slussen.testing.ExampleData
 import slussen.testing.ExampleData.USD
 import slussen.testing.ExampleData.amount
 import slussen.testing.MutableClock
@@ -68,27 +69,21 @@ class UC010StartOverFirstUploadMatchingTest {
     private fun identifier(reference: String) =
         ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(checkingKey, "example-feeds", reference))
 
+    private suspend fun TestSlice.bankNamed(): Long = connectionStore.bankNamed("Kestrel Bank").id
+
     /** Credentials, Budgets served, Kestrel Checking mapped, and the Data Provider and the Budget App answering. */
     private suspend fun TestSlice.inUse(): Long {
         enterCredentials()
         val read = connect.readBudgets() as BudgetsRead.Listed
         connect.chooseBudgets(read.budgets, setOf("budget-household"))
         val checking = connectionStore.budgets().flatMap { it.budgetAccounts }.single { it.name == "Checking" }.id
-        val id = (
-            connectionStore.addBankAccount(
-                NewBankAccount(
-                    generatedIdentifier = "00000000-0000-4000-8000-%012d".format(System.identityHashCode(this).toLong()),
-                    bank = BankChoice.Named("Kestrel Bank"), providerBankId = null, dataProviderId = feedsId, fileFormatId = null,
-                    balanceDataProviderId = null, balanceProviderReference = null, name = "Kestrel Checking", currency = USD,
-                    type = BankAccountType.Checking, providerReference = "acct-4410", bankAccountFingerprint = null,
-                    identifiedAt = clock.instant(), startDate = null, budgetAccountId = checking,
-                    // S-B-100: the key the core derives as it adds the Bank Account (O-15), the same on every installation.
-                    importIdentifierKey = slussen.core.identity.IdentifierKeys.keyOf(
-                        null, "example-feeds", "acct-4410", "00000000-0000-4000-8000-%012d".format(System.identityHashCode(this).toLong()),
-                    ),
-                ),
-            ) as AddOutcome.Added
-            ).bankAccountId
+        // S-B-100: the Bank Account is added through O-15 itself, so that the core derives its key from what the Source delivers.
+        val bank = bankNamed()
+        offeredStore.replaceOffered(
+            feedsId, null, listOf(ExampleData.offered("acct-4410", "CHK", "checking", USD, null, amount(100), bank, clock.instant(), fingerprint = null)),
+        )
+        val offered = offeredStore.offered().single { it.providerReference == "acct-4410" }.id
+        val id = (connect.add(offered, checking, "Kestrel Checking", BankAccountType.Checking, BankChoice.Known(bank), null) as PairOutcome.Added).bankAccountId
         val transactions = listOf(
             ProviderTransaction.Interpretable("TX-UPLOADED-1", oct14, amount(-64, 180), USD, "Corner Grocer", null, true),
             ProviderTransaction.Interpretable("TX-UPLOADED-2", oct14, amount(-12), USD, "Harbor Fuel", null, true),
@@ -146,9 +141,10 @@ class UC010StartOverFirstUploadMatchingTest {
         assertEquals(FirstUploadMatchingCause.NewInstallation, outcome.firstUploadMatchingCause)
         assertTrue(!files.main.exists() && !files.device.exists())
 
-        val fresh = TestSlice(startKind = outcome.kind)
+        val fresh = TestSlice(startKind = outcome.kind).also { it.random.nextBytes(ByteArray(64)) }
         fresh.firstUploadMatchingStore.open(outcome.firstUploadMatchingCause!!, fresh.clock.instant())
         val account = fresh.inUse()
+        assertNotEquals(old.connectionStore.bankAccounts().single().generatedIdentifier, fresh.connectionStore.bankAccounts().single().generatedIdentifier)
         assertEquals(old.connectionStore.bankAccounts().single().importIdentifierKey, fresh.connectionStore.bankAccounts().single().importIdentifierKey)
         assertEquals(checkingKey, fresh.connectionStore.bankAccounts().single().importIdentifierKey)
         assertNotNull(fresh.status.overview().firstUploadMatching, "before any Comparison a First Upload Matching holds every Upload back")

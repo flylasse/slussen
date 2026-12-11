@@ -22,7 +22,16 @@ object VersionTwoRewrite {
         val providerReference: String?,
         /** The Source Key its Import Identifiers carry: that of its Data Provider or of its File Format (ADR-008 §2). */
         val transactionSourceKey: String?,
-    )
+        /** For a Bank Account of a File Format with its balance from a Data Provider: that Data Provider's Source Key. */
+        val balanceSourceKey: String?,
+        val balanceProviderReference: String?,
+    ) {
+        /** Its Source, within which no two Bank Accounts share a key (ADR-008 §2a): its Data Provider, or its File Format. */
+        val source: String get() = dataProviderSourceKey?.let { "provider:$it" } ?: "format:$transactionSourceKey"
+
+        /** Shows neither the fingerprint nor a reference, the key's material (ADR-008 §2a). */
+        override fun toString(): String = "BankAccountRecord(id=$id)"
+    }
 
     /** One `bank_transaction` row as the Migration reads it. */
     data class BankTransactionRecord(
@@ -71,11 +80,17 @@ object VersionTwoRewrite {
         if (sentRecordExists) return Outcome.Refused(RefusalReason.SentRecordExists)
         // ADR-008 §2a: the keys are given in the order of the Bank Accounts' id, so that of two that would share one, the older keeps it.
         val keys = linkedMapOf<Long, IdentifierKey>()
-        bankAccounts.sortedBy { it.id }.forEach { account ->
-            val candidate = IdentifierKeys.keyOf(account.bankAccountFingerprint, account.dataProviderSourceKey, account.providerReference, account.generatedIdentifier)
-            keys[account.id] = IdentifierKeys.unique(candidate, account.generatedIdentifier) { it in keys.values }
-        }
         val accounts = bankAccounts.associateBy { it.id }
+        bankAccounts.sortedBy { it.id }.forEach { account ->
+            val candidate = IdentifierKeys.keyOf(
+                account.bankAccountFingerprint, account.dataProviderSourceKey, account.providerReference,
+                account.balanceSourceKey, account.balanceProviderReference, account.generatedIdentifier,
+            )
+            // ADR-008 §2a: only a Bank Account of the same Source holding the key replaces it.
+            keys[account.id] = IdentifierKeys.unique(candidate, account.generatedIdentifier) { key ->
+                keys.any { (id, held) -> held == key && accounts.getValue(id).source == account.source }
+            }
+        }
         val rewritten = linkedMapOf<Long, String>()
         bankTransactions.sortedBy { it.id }.forEach { row ->
             val account = accounts[row.bankAccountId] ?: return Outcome.Refused(RefusalReason.NotRecomputable)
@@ -91,14 +106,13 @@ object VersionTwoRewrite {
             }
             rewritten[row.id] = identify(input)
         }
-        // UC-003 BR-002: Within one Bank Account no two Bank Transactions share an Import Identifier: a rewrite that would give two the same one, or one another row still holds, is refused as a whole.
+        // UC-003 BR-002: Within one Bank Account no two Bank Transactions share an Import Identifier: a rewrite that would give two the same one, or one a stored row of it still holds, is refused as a whole.
         val byAccount = bankTransactions.groupBy { it.bankAccountId }
         byAccount.values.forEach { rows ->
             val new = rows.map { rewritten.getValue(it.id) }
             if (new.toSet().size != new.size) return Outcome.Refused(RefusalReason.IdentifiersWouldCollide)
-            val holders = rows.groupBy({ it.importIdentifier }, { it.id })
-            val heldByAnother = rows.any { row -> holders[rewritten.getValue(row.id)].orEmpty().any { it != row.id } }
-            if (heldByAnother) return Outcome.Refused(RefusalReason.IdentifiersWouldCollide)
+            val stored = rows.map { it.importIdentifier }.toSet()
+            if (new.any { it in stored }) return Outcome.Refused(RefusalReason.IdentifiersWouldCollide)
         }
         return Outcome.Rewrite(keys, rewritten)
     }

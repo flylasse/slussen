@@ -403,7 +403,7 @@ class BudgetsAndBankAccounts(
                     startDate = startDate,
                     budgetAccountId = budgetAccountId,
                     // UC-003 BR-002: The identifier key is set once, as the Bank Account is added: from the fingerprint of the number the Data Provider delivers, else from its Source Key and reference.
-                    importIdentifierKey = IdentifierKeys.keyOf(offer.bankAccountFingerprint, sourceKey, offer.providerReference, generatedIdentifier),
+                    importIdentifierKey = IdentifierKeys.keyOf(offer.bankAccountFingerprint, sourceKey, offer.providerReference, null, null, generatedIdentifier),
                 ),
                 mappedInto,
             )
@@ -590,8 +590,13 @@ class BudgetsAndBankAccounts(
                     identifiedAt = clock.instant(),
                     startDate = startDate,
                     budgetAccountId = budgetAccountId,
-                    // UC-003 BR-002: The identifier key of a Bank Account of a File Format is the fingerprint of the Offered Bank Account chosen for its balance, as a Bank Account fetched from it would get; without one, its generated identifier.
-                    importIdentifierKey = IdentifierKeys.keyOf(balanceOffer?.bankAccountFingerprint, null, null, generatedIdentifier),
+                    // UC-003 BR-002: The identifier key of a Bank Account of a File Format is its balance's Data Provider and reference, which slussen.db keeps and the Migration to version 7 reads alike; without a balance, its generated identifier.
+                    importIdentifierKey = IdentifierKeys.keyOf(
+                        null, null, null,
+                        balanceOffer?.let { offer -> plugins.dataProviders.firstOrNull { it.stored.id == offer.dataProviderId }?.stored?.sourceKey },
+                        balanceOffer?.providerReference,
+                        generatedIdentifier,
+                    ),
                 ),
                 mappedInto,
             )

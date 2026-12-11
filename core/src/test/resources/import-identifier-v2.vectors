@@ -17,4 +17,6 @@ N | example-provider | Example Bank (FI) | FI21 1234 5600 0007 85 | FI2112345600
 F | G:0f8c2b6e-9a41-4d3c-8e57-2b9d6a1c4f80 | example-format | 2026-03-05 | -12500 | Example Bakery | <absent> | 1 | SLS2-w4wkjeoiekrjxjt3rkzdgwfaie
 F | G:0f8c2b6e-9a41-4d3c-8e57-2b9d6a1c4f80 | example-format | 2026-03-05 | -12500 | Example Bakery | <absent> | 2 | SLS2-i4pq5s7g6ihd4xd4w7t7rbb32n
 F | G:7d1e4a90-3b62-4c58-9f0d-5e8a2b7c1d36 | example-format | 2026-03-05 | -12500 | Example Bakery | <absent> | 1 | SLS2-m3gsnfc56yxetwyfukcxqvvjaj
+# Added after the review of G-47: a Bank Account of a File Format with its balance from a Data Provider (the form B:).
+F | B:16:example-provider13:ACC-BALANCE-3 | example-format | 2026-03-05 | -12500 | Example Bakery | <absent> | 1 | SLS2-4xnoydckme7fb4xmg46yw6jook
 U | SLS2-j6h24pewyfrvqhiyuqhgfa4vjk | 1 | SLS2-pl6pxs56ovf77v4xhdvuvvbsf2

@@ -140,7 +140,7 @@ class UC013IdentifierKeyTest {
 
     @Test
     @UseCase(id = "UC-013", scenario = "A4: Bank Account of a File Format", businessRules = ["BR-006"], requirements = ["NFR-020"])
-    @DisplayName("A4, S-B-100: a Bank Account of a File Format takes the N: key of the Offered Bank Account chosen for its balance, as one fetched from it would; without a balance, G: and its generated identifier; a key another Bank Account holds is replaced by its G: form")
+    @DisplayName("A4, S-B-100 (the review of G-47): a Bank Account of a File Format with its balance from a Data Provider takes the key B: with that Data Provider's Source Key and the balance reference; without a balance, G: and its generated identifier; a key another Bank Account of the same File Format holds is replaced by its G: form")
     fun aBankAccountOfAFileFormatGetsItsKey() = runTest {
         val slice = TestSlice()
         slice.ready()
@@ -150,14 +150,36 @@ class UC013IdentifierKeyTest {
 
         val withBalance = slice.addFileBankAccount("Harbor Saver", "Reserve Savings", balanceFrom = "acct-7731")
         val withoutBalance = slice.addFileBankAccount("Harbor Euro", "Savings", balanceFrom = null, currency = EUR)
-        val sharing = slice.addFileBankAccount("Harbor Health Savings", "Health Savings", balanceFrom = "acct-4410")
+        val balanceOfChecking = slice.addFileBankAccount("Harbor Health Savings", "Health Savings", balanceFrom = "acct-4410")
+        val sharing = slice.addFileBankAccount("Harbor Second Saver", "Rewards Card", balanceFrom = "acct-7731")
 
-        assertEquals(IdentifierKey("N:${fingerprintOf(saverNumber)}"), withBalance.importIdentifierKey)
+        assertEquals(IdentifierKey("B:13:example-feeds9:acct-7731"), withBalance.importIdentifierKey)
         assertEquals(IdentifierKeys.generated(withoutBalance.generatedIdentifier), withoutBalance.importIdentifierKey)
         assertEquals(IdentifierKey("N:${fingerprintOf(number)}"), checking.importIdentifierKey)
-        assertEquals(IdentifierKeys.generated(sharing.generatedIdentifier), sharing.importIdentifierKey, "the key Kestrel Checking holds is not given twice")
+        assertEquals(IdentifierKey("B:13:example-feeds9:acct-4410"), balanceOfChecking.importIdentifierKey, "a form of its own, beside the N: key of Kestrel Checking")
+        assertEquals(IdentifierKeys.generated(sharing.generatedIdentifier), sharing.importIdentifierKey, "the key Harbor Saver of the same File Format holds is not given twice")
         val keys = slice.connectionStore.bankAccounts().map { it.importIdentifierKey }
         assertEquals(keys.size, keys.toSet().size, "no two Bank Accounts share a key")
+    }
+
+    @Test
+    @UseCase(id = "UC-013", scenario = "Main Success Scenario", businessRules = ["BR-003"], requirements = ["NFR-020"])
+    @DisplayName("S-B-100 (the review of G-47): a key is replaced by G: only when a Bank Account of the same Source holds it; the same text held by a Bank Account of another Data Provider changes nothing")
+    fun aKeyHeldInAnotherSourceIsKept() = runTest {
+        val slice = TestSlice()
+        slice.ready()
+        slice.answerFeeds()
+        slice.fetchFeeds()
+        val other = slice.connectionStore.bankAccounts().size + 9000L
+        slice.connectionStore.bankAccountList += StoredBankAccount(
+            other, "00000000-0000-4000-8000-000000009000", slice.connectionStore.bankNamed("Kestrel Bank").id, null,
+            slice.plugins.dataProviders.single { it.plugin === slice.wren }.stored.id, null, null, "Wren Checking", USD, BankAccountType.Checking, null,
+            "wren-4410", null, null, slice.clock.instant(), false, null, null, null, importIdentifierKey = IdentifierKey("N:${fingerprintOf(number)}"),
+        )
+
+        val checking = slice.add("acct-4410", "Checking")
+
+        assertEquals(IdentifierKey("N:${fingerprintOf(number)}"), checking.importIdentifierKey)
     }
 
     @Test

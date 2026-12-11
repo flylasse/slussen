@@ -22,9 +22,9 @@ class VersionTwoRewriteTest {
     private val fingerprint = "29d5a3b7f6d00fc97d723b5f01a88085c179c9a3ef2d27e37486253ccbc081fb"
     private val oct12 = LocalDate.of(2026, 10, 12)
 
-    private val checking = BankAccountRecord(1, "00000000-0000-4000-8000-000000000001", fingerprint, "example-feeds", "acct-4410", "example-feeds")
-    private val reserve = BankAccountRecord(2, "00000000-0000-4000-8000-000000000002", null, "example-feeds", "acct-7731", "example-feeds")
-    private val hsa = BankAccountRecord(3, "00000000-0000-4000-8000-000000000003", null, null, null, "example-hsa")
+    private val checking = BankAccountRecord(1, "00000000-0000-4000-8000-000000000001", fingerprint, "example-feeds", "acct-4410", "example-feeds", null, null)
+    private val reserve = BankAccountRecord(2, "00000000-0000-4000-8000-000000000002", null, "example-feeds", "acct-7731", "example-feeds", null, null)
+    private val hsa = BankAccountRecord(3, "00000000-0000-4000-8000-000000000003", null, null, null, "example-hsa", null, null)
 
     private fun withReference(id: Long, bankAccountId: Long, reference: String) =
         BankTransactionRecord(id, bankAccountId, reference, oct12, Amount(-42500), "Corner Grocer", null, 1, "SLS1-planted$id")
@@ -57,12 +57,37 @@ class VersionTwoRewriteTest {
     @UseCase(id = "UC-003", businessRules = ["BR-002"])
     @DisplayName("ADR-008 §2a: of two Bank Accounts that would share a key, the older one by its id keeps it and the newer one gets the G: form")
     fun theOlderKeepsAKeyTwoWouldShare() {
-        val twin = BankAccountRecord(7, "00000000-0000-4000-8000-000000000007", fingerprint, "example-feeds", "acct-0007", "example-feeds")
+        val twin = BankAccountRecord(7, "00000000-0000-4000-8000-000000000007", fingerprint, "example-feeds", "acct-0007", "example-feeds", null, null)
 
         val outcome = VersionTwoRewrite.plan(false, listOf(twin, checking), emptyList()) as Outcome.Rewrite
 
         assertEquals(IdentifierKey("N:$fingerprint"), outcome.keys[1L])
         assertEquals(IdentifierKey("G:00000000-0000-4000-8000-000000000007"), outcome.keys[7L])
+    }
+
+    @Test
+    @UseCase(id = "UC-003", businessRules = ["BR-002"])
+    @DisplayName("ADR-008 §2a (the review of G-47): a Bank Account of a File Format with its balance from a Data Provider gets B: with that Data Provider's Source Key and its balance reference, as O-15 gives it; a second one of the same File Format with the same balance gets its G: form")
+    fun aFileFormatWithABalanceGetsTheBKey() {
+        val saver = BankAccountRecord(4, "00000000-0000-4000-8000-000000000004", null, null, null, "example-hsa", "example-feeds", "acct-7731")
+        val second = BankAccountRecord(5, "00000000-0000-4000-8000-000000000005", null, null, null, "example-hsa", "example-feeds", "acct-7731")
+
+        val outcome = VersionTwoRewrite.plan(false, listOf(second, saver), emptyList()) as Outcome.Rewrite
+
+        assertEquals(IdentifierKey("B:13:example-feeds9:acct-7731"), outcome.keys[4L])
+        assertEquals(IdentifierKey("G:00000000-0000-4000-8000-000000000005"), outcome.keys[5L])
+    }
+
+    @Test
+    @UseCase(id = "UC-003", businessRules = ["BR-002"])
+    @DisplayName("ADR-008 §2a (the review of G-47): a key is replaced only when a Bank Account of the same Source holds it; the same text held in another Source changes nothing, whatever the order")
+    fun aKeyOfAnotherSourceIsNotReplaced() {
+        val wren = BankAccountRecord(8, "00000000-0000-4000-8000-000000000008", fingerprint, "example-wren", "acct-0008", "example-wren", null, null)
+
+        val outcome = VersionTwoRewrite.plan(false, listOf(checking, wren), emptyList()) as Outcome.Rewrite
+
+        assertEquals(IdentifierKey("N:$fingerprint"), outcome.keys[1L])
+        assertEquals(IdentifierKey("N:$fingerprint"), outcome.keys[8L])
     }
 
     @Test

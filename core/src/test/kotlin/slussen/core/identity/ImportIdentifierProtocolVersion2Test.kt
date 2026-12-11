@@ -79,7 +79,7 @@ class ImportIdentifierProtocolVersion2Test {
     @UseCase(id = "UC-003", businessRules = ["BR-002"], requirements = ["NFR-020"])
     @DisplayName("ADR-008 §3: every committed version 2 vector gives its Import Identifier, byte for byte")
     fun everyVectorGivesItsImportIdentifier() {
-        assertEquals(6, vectors.size, "the six vectors of ADR-008 §3 with a key given or a Re-upload")
+        assertEquals(7, vectors.size, "the seven vectors of ADR-008 §3 with a key given or a Re-upload, the B: one of the review of G-47 included")
         vectors.forEach { vector ->
             assertEquals(vector.expected, ImportIdentifierProtocol.importIdentifier(vector.input), "vector of line ${vector.line}")
         }
@@ -95,7 +95,7 @@ class ImportIdentifierProtocolVersion2Test {
             assertEquals(vector.fingerprint, fingerprint, "line ${vector.line}")
             assertEquals(fingerprint, BankAccountFingerprint.of(vector.sourceKey, vector.bankReference, BankAccountNumber(vector.canonical)), "the canonical number")
             assertEquals(fingerprint.lowercase(), fingerprint, "lower-case hexadecimal")
-            val key = IdentifierKeys.keyOf(fingerprint, vector.sourceKey, "acct-ignored", "00000000-0000-4000-8000-000000000000")
+            val key = IdentifierKeys.keyOf(fingerprint, vector.sourceKey, "acct-ignored", null, null, "00000000-0000-4000-8000-000000000000")
             assertEquals(IdentifierKey("N:${vector.fingerprint}"), key)
             assertEquals(
                 vector.expected,

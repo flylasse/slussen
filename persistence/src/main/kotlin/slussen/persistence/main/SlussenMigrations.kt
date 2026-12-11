@@ -251,8 +251,9 @@ object SlussenMigrations {
      * Version 6 (committed with build-out phase W2-1) to version 7 (S-B-101): adds `bank_account.import_identifier_key`
      * ([ADD_IMPORT_IDENTIFIER_KEY]) and, in the same transaction that Room runs every Migration in, all or nothing: when
      * `sent_record` holds no row, gives every Bank Account its identifier key in the order of its `id` from its own stored
-     * data (its `bank_account_fingerprint`, else its Data Provider's Source Key and `provider_reference`, else its
-     * `generated_identifier`, a key an earlier one took replaced by the last form) and rewrites every
+     * data (its `bank_account_fingerprint`, else its Data Provider's Source Key and `provider_reference`, else, for a File
+     * Format's Bank Account, its balance's Data Provider's Source Key and `balance_provider_reference`, else its
+     * `generated_identifier`, a key an earlier one of the same Source took replaced by the last form) and rewrites every
      * `bank_transaction.import_identifier` to version 2, recomputed from the stored row ([VersionTwoRewrite], ADR-008
      * §2a, §4). When a Sent Record exists, when two Bank Transactions of one Bank Account would get the same new Import
      * Identifier, or when a row cannot be recomputed, it gives no key and rewrites nothing: those Bank Accounts stay on
@@ -318,10 +319,11 @@ object SlussenMigrations {
             val sentRecords = sql.rows("SELECT COUNT(*) FROM `sent_record`").single().single()!!.toLong()
             val bankAccounts = sql.rows(
                 "SELECT ba.`id`, ba.`generated_identifier`, ba.`bank_account_fingerprint`, dp.`source_key`, ba.`provider_reference`, " +
-                    "CASE WHEN ba.`data_provider_id` IS NOT NULL THEN dp.`source_key` ELSE ff.`source_key` END " +
-                    "FROM `bank_account` ba LEFT JOIN `data_provider` dp ON dp.`id` = ba.`data_provider_id` " +
-                    "LEFT JOIN `file_format` ff ON ff.`id` = ba.`file_format_id` ORDER BY ba.`id`",
-            ).map { VersionTwoRewrite.BankAccountRecord(it[0]!!.toLong(), it[1]!!, it[2], it[3], it[4], it[5]) }
+                    "CASE WHEN ba.`data_provider_id` IS NOT NULL THEN dp.`source_key` ELSE ff.`source_key` END, bdp.`source_key`, " +
+                    "ba.`balance_provider_reference` FROM `bank_account` ba LEFT JOIN `data_provider` dp ON dp.`id` = ba.`data_provider_id` " +
+                    "LEFT JOIN `file_format` ff ON ff.`id` = ba.`file_format_id` " +
+                    "LEFT JOIN `data_provider` bdp ON bdp.`id` = ba.`balance_data_provider_id` ORDER BY ba.`id`",
+            ).map { VersionTwoRewrite.BankAccountRecord(it[0]!!.toLong(), it[1]!!, it[2], it[3], it[4], it[5], it[6], it[7]) }
             val bankTransactions = sql.rows(
                 "SELECT `id`, `bank_account_id`, `stable_reference`, `booked_date`, `amount`, `payee`, `memo`, `occurrence_number`, " +
                     "`import_identifier` FROM `bank_transaction` ORDER BY `id`",

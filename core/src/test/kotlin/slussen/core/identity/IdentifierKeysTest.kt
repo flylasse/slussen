@@ -30,15 +30,16 @@ class IdentifierKeysTest {
 
     @Test
     @UseCase(id = "UC-003", businessRules = ["BR-002"])
-    @DisplayName("ADR-008 §2a: the key is N: and the fingerprint when there is one, else P: with the Source Key and the Data Provider's reference in the encoding of §2, else G: and the generated identifier")
-    fun theThreeFormsInTheirOrder() {
-        assertEquals(IdentifierKey("N:$fingerprint"), IdentifierKeys.keyOf(fingerprint, "example-provider", "ACC-EXAMPLE-7", generated))
-        assertEquals(IdentifierKey("P:16:example-provider13:ACC-EXAMPLE-7"), IdentifierKeys.keyOf(null, "example-provider", "ACC-EXAMPLE-7", generated))
-        assertEquals(IdentifierKey("P:16:example-provider10:konto-åä"), IdentifierKeys.keyOf(null, "example-provider", "konto-åä", generated), "lengths in UTF-8 bytes")
-        assertEquals(IdentifierKey("G:$generated"), IdentifierKeys.keyOf(null, null, null, generated))
-        assertEquals(IdentifierKey("G:$generated"), IdentifierKeys.keyOf(null, "example-provider", null, generated), "a Data Provider that does not identify it with certainty")
-        assertEquals(IdentifierKey("N:$fingerprint"), IdentifierKeys.keyOf(fingerprint, null, null, generated), "a File Format's balance Offered Bank Account with a number")
-        assertEquals(IdentifierKeys.generated(generated), IdentifierKeys.keyOf(null, null, null, generated))
+    @DisplayName("ADR-008 §2a: the key is N: and the fingerprint when there is one, else P: with the Source Key and the Data Provider's reference in the encoding of §2, else B: with a File Format's balance Data Provider's Source Key and reference (the review of G-47), else G: and the generated identifier")
+    fun theFourFormsInTheirOrder() {
+        assertEquals(IdentifierKey("N:$fingerprint"), IdentifierKeys.keyOf(fingerprint, "example-provider", "ACC-EXAMPLE-7", null, null, generated))
+        assertEquals(IdentifierKey("P:16:example-provider13:ACC-EXAMPLE-7"), IdentifierKeys.keyOf(null, "example-provider", "ACC-EXAMPLE-7", null, null, generated))
+        assertEquals(IdentifierKey("P:16:example-provider10:konto-\u00e5\u00e4"), IdentifierKeys.keyOf(null, "example-provider", "konto-\u00e5\u00e4", null, null, generated), "lengths in UTF-8 bytes")
+        assertEquals(IdentifierKey("B:16:example-provider13:ACC-BALANCE-3"), IdentifierKeys.keyOf(null, null, null, "example-provider", "ACC-BALANCE-3", generated), "a File Format's balance from a Data Provider")
+        assertEquals(IdentifierKey("G:$generated"), IdentifierKeys.keyOf(null, null, null, null, null, generated))
+        assertEquals(IdentifierKey("G:$generated"), IdentifierKeys.keyOf(null, "example-provider", null, null, null, generated), "a Data Provider that does not identify it with certainty")
+        assertEquals(IdentifierKey("G:$generated"), IdentifierKeys.keyOf(null, null, null, "example-provider", null, generated), "a balance without a reference")
+        assertEquals(IdentifierKeys.generated(generated), IdentifierKeys.keyOf(null, null, null, null, null, generated))
     }
 
     @Test
@@ -78,11 +79,24 @@ class IdentifierKeysTest {
 
     @Test
     @UseCase(id = "UC-003", businessRules = ["BR-002"])
-    @DisplayName("ADR-008 §2a: the key's material never appears in a Bank Account read as text")
+    @DisplayName("ADR-008 §2a (the review of G-47): the key's material, planted in the key, the fingerprint, the Data Provider's reference and the balance reference, never appears in a Bank Account, a new one or the Migration's record of one read as text")
     fun theKeyIsNotInTheBankAccountAsText() {
-        val text = bankAccount(IdentifierKey("P:16:example-provider13:ACC-EXAMPLE-7")).toString()
+        val material = "ACC-EXAMPLE-7"
+        val fingerprintMaterial = "fp-PLANTED-6c1d"
+        val stored = bankAccount(IdentifierKey("P:16:example-provider13:$material"))
+            .copy(providerReference = material, bankAccountFingerprint = fingerprintMaterial, balanceProviderReference = material)
+        val new = slussen.core.port.NewBankAccount(
+            generatedIdentifier = generated, bank = slussen.core.port.BankChoice.Named("Kestrel Bank"), providerBankId = null, dataProviderId = 1, fileFormatId = null,
+            balanceDataProviderId = null, balanceProviderReference = material, name = "Kestrel Checking", currency = CurrencyCode("USD"), type = BankAccountType.Checking,
+            providerReference = material, bankAccountFingerprint = fingerprintMaterial, identifiedAt = Instant.parse("2026-10-01T08:00:00Z"), startDate = null,
+            budgetAccountId = 1, importIdentifierKey = IdentifierKey("N:$fingerprintMaterial"),
+        )
+        val record = VersionTwoRewrite.BankAccountRecord(1, generated, fingerprintMaterial, "example-provider", material, "example-provider", "example-provider", material)
 
-        assertFalse("ACC-EXAMPLE-7" in text, text)
-        assertFalse("P:16" in text, text)
+        listOf(stored.toString(), new.toString(), record.toString()).forEach { text ->
+            assertFalse(material in text, text)
+            assertFalse(fingerprintMaterial in text, text)
+            assertFalse("P:16" in text, text)
+        }
     }
 }
