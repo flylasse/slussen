@@ -215,7 +215,7 @@ sealed interface NothingStored {
 }
 
 /**
- * The boundaries "What the statuses mean" names for this Bank Account (`bank-account.html#legend`): the
+ * The boundaries "What the statuses mean" names for this Bank Account (`bank-account.html#statuses`): the
  * Upload Window that applies to it and its first day today, the Matching Date Window of the Budget App, the Lonely
  * Transfer grace period, the Start Date and the fetch period.
  */
@@ -596,7 +596,7 @@ class BankAccountTransactions(
 
         /**
          * The Transaction Statuses "What the statuses mean" lists on the Bank Account screen of this build
-         * (`bank-account.html#legend`): those a Comparison gives without any decision of the Operator. Deferred
+         * (`bank-account.html#statuses`): those a Comparison gives without any decision of the Operator. Deferred
          * and Decision No Longer Holds follow from a Review Decision (UC-004) and join the list with the decision screens;
          * no Transfer Decision or Sent Record exists yet, so Outcome Unknown, Held Transfer, Arrived As Transfer Counterpart
          * and Transfer Counterpart Changed do not occur.

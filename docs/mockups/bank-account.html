@@ -292,7 +292,7 @@
 <p class="lede">Adopted from the predecessor: the expanded Bank Account card with one row per transaction, date, payee, amount and a status chip, and the balance line under it. Changed: rows are grouped by what they need, every one of the eighteen Transaction Statuses has its own chip and reason, and each Bank Account has its own Review Upload Plan (UC-006 BR-002).</p>
 <div class="flow">
 <div class="state" id="checking">
-<div class="step-label"><span class="n">UC-008 6–8 · UC-003 7</span><p><b>One Bank Account's Bank Transactions</b>, grouped by what they need from the Operator. Every Transaction Status is visible with its reason; nothing disappears.</p></div>
+<div class="step-label"><span class="n">UC-008 6–8 · UC-003 7</span><p><b>One Bank Account's Bank Transactions</b>, grouped by what they need from the Operator. Every Transaction Status is visible with its reason; nothing disappears. As the app draws it: <a href="#checking-by-date">newest first, by date</a>.</p></div>
 <div class="phone">
 <div class="screen-title"><a class="back" href="budget.html#household">‹</a> Kestrel Checking</div>
 <p class="screen-sub">Household → Budget Account Checking · Kestrel Bank · SimpleFIN</p>
@@ -430,6 +430,93 @@
 </div>
 </section>
 <section>
+<h2>Bank Transactions by date</h2>
+<p class="lede">The Bank Account screen as the app draws it (UX-D2): one list, newest first, with the dates it covers; the weeks are headings, not a filter. Every row says why it has its Transaction Status; “What the statuses mean” is reached from every Bank Account (UX-14).</p>
+<div class="flow">
+<div class="state" id="checking-by-date">
+<div class="step-label"><span class="n">UC-008 5–8 · UC-003 7 · UC-001 A17 · UX-D2</span><p><b>One Bank Account's Bank Transactions, newest first</b>, under week headings that are not a filter (UX-D2), with the dates the list covers; every Transaction Status with its reason, and the date statuses name their boundary. Source Health, Freshness, the Bank balance as of the time SimpleFIN reported it and the Budget Account balance as of the read of YNAB are told apart. A row opens its details, with its Review Decision where it waits for one; a Transfer Leg or a Guessed Transfer leads to its Transfer. The same Bank Transactions drawn by what they need: <a href="#checking">by need</a>.</p></div>
+<div class="phone">
+<div class="screen-title"><a class="back" href="budget.html#household">‹</a> Kestrel Checking</div>
+<p class="screen-sub">Household → Budget Account Checking · Kestrel Bank · SimpleFIN</p>
+<div class="body">
+<div class="card">
+  <div class="acct-h"><span class="nm">Kestrel Checking</span> <span class="chip grey">Checking</span> <span class="r dot"></span></div>
+  <div class="src-note">Source Health: Fetched 2026-10-15 13:20 · started by you</div>
+  <div class="src-note">Freshness: data as of 2026-10-15 13:20</div>
+  <div class="balrow">Bank balance <b>5,135.28</b> <span>as of 13:02</span> Budget Account balance <b>4,140.05</b> <span>read 13:21</span> Difference <b>+995.23</b></div>
+  <div class="src-note">Statuses as of 13:21 · Eligible 5 · waiting for a decision 5</div>
+  <div class="tagrow"><span class="chip grey">Start Date 2026-10-01</span> <span class="chip grey">Transfer Partner: not set · set it in Account Mappings</span></div>
+  <a class="cta-btn big" href="upload-plan.html#bank-account-scope">Review Upload Plan for this Bank Account · Eligible 5</a>
+  <p class="note"><a href="#statuses" style="color:var(--app-blue)">What the statuses mean</a></p>
+</div>
+<div class="sticky small muted">Newest first · 2026-09-16 to 2026-10-15, the fetch period (the last 30 days by default, an Operator Setting)</div>
+<div class="grp">This week · from Monday 10-12</div>
+<a class="txrow" href="#statuses"><span class="d">10-16</span> <span class="p">City Parking <span class="why">Dated after today; the Comparison looks at it again once its date comes</span></span> <span class="amt">−30.00</span><div class="stc"><span class="chip grey">In The Future</span></div></a>
+<a class="txrow" href="#statuses"><span class="d">10-14</span> <span class="p">Corner Grocer <span class="why">No match in YNAB at the latest Comparison</span></span> <span class="amt">−64.18</span><div class="stc"><span class="chip green">New</span></div></a>
+<a class="txrow" href="review-decision.html#possible-import"><span class="d">10-14</span> <span class="p">Riverside Apothecary <span class="why">Resembles an Import by another importer in Checking; not proof of a duplicate</span></span> <span class="amt">−18.60</span><div class="stc"><span class="chip amber">Possible Import By Other Path</span></div></a>
+<a class="txrow" href="transfers.html#lonely"><span class="d">10-14</span> <span class="p">Pinecrest Rewards Payment <span class="why">Lonely Transfer to Rewards Card; its other side is expected by 10-20</span></span> <span class="amt">−180.00</span><div class="stc"><span class="chip teal">Transfer Leg</span></div></a>
+<a class="txrow" href="review-decision.html#needs-review"><span class="d">10-13</span> <span class="p">Card purchase <span class="why">No Stable Reference: same date, amount and text as the next one, so Slussen cannot tell them apart</span></span> <span class="amt">−12.00</span><div class="stc"><span class="chip amber">Needs Review</span></div></a>
+<a class="txrow" href="review-decision.html#needs-review"><span class="d">10-13</span> <span class="p">Card purchase <span class="why">No Stable Reference: same as the one above</span></span> <span class="amt">−12.00</span><div class="stc"><span class="chip amber">Needs Review</span></div></a>
+<a class="txrow" href="#tx-match"><span class="d">10-12</span> <span class="p">Northwind Power <span class="why">A possible pairing with your Typed Entry; nothing paired or written yet</span></span> <span class="amt">−88.40</span><div class="stc"><span class="chip blue">Match For Typed Entry</span></div></a>
+<a class="txrow" href="transfers.html#selected"><span class="d">10-12</span> <span class="p">Pinecrest Home Autopay <span class="why">Proposed as the paying side of a Card Payment to Home Card</span></span> <span class="amt">−410.00</span><div class="stc"><span class="chip amber">Guessed Transfer</span></div></a>
+<div class="grp">Last week · 10-05 to 10-11</div>
+<a class="txrow" href="transfers.html#list"><span class="d">10-11</span> <span class="p">Internet Transfer to Reserve <span class="why">One Transfer with Kestrel Reserve 10-11 +500.00; this side would carry it</span></span> <span class="amt">−500.00</span><div class="stc"><span class="chip teal">Transfer Leg</span></div></a>
+<a class="txrow" href="#statuses"><span class="d">10-10</span> <span class="p">Payroll Acme Tools <span class="why">No match in YNAB at the latest Comparison</span></span> <span class="amt">+2,450.00</span><div class="stc"><span class="chip green">New</span></div></a>
+<a class="txrow" href="#statuses"><span class="d">10-08</span> <span class="p">Bakery Holm <span class="why">Before the Upload Window, which starts 10-09</span></span> <span class="amt">−7.40</span><div class="stc"><span class="chip grey">Too Old</span></div></a>
+<a class="txrow" href="#statuses"><span class="d">10-05</span> <span class="p">Lumen Streaming <span class="why">Before the Upload Window, which starts 10-09</span></span> <span class="amt">−15.99</span><div class="stc"><span class="chip grey">Too Old</span></div></a>
+<div class="grp">Earlier · 09-16 to 10-04</div>
+<a class="txrow" href="#statuses"><span class="d">09-29</span> <span class="p">Café Brisa <span class="why">Before the Start Date 2026-10-01 of this Bank Account</span></span> <span class="amt">−4.80</span><div class="stc"><span class="chip grey">Before Start Date</span></div></a>
+<div class="grp">Without a readable date</div>
+<a class="txrow" href="review-decision.html#unreadable"><span class="d">—</span> <span class="p">Unreadable Transaction · Kiosk Nord <span class="why">Slussen could not read its date; never uploaded</span></span> <span class="amt">−7.25</span><div class="stc"><span class="chip amber">Needs Review</span></div></a>
+</div>
+<div class="nav"><a class="tab" href="overview.html#open"><span class="ic">◎</span> Overview</a> <a class="tab on" href="budget.html#household"><span class="cur">USD</span> Household</a> <a class="tab" href="budget.html#summer-house"><span class="cur">EUR</span> Summer House</a> <a class="tab" href="budget.html#care-fund"><span class="cur">USD</span> Care Fund</a> <a class="tab" href="settings.html#list"><span class="ic">⚙</span> Settings</a></div>
+</div>
+</div>
+<div class="state" id="statuses">
+<div class="step-label"><span class="n">UC-003 BR-003, BR-006, BR-011, BR-018 · UC-005 BR-010 · NFR-023</span><p><b>What the statuses mean</b>, reached from every Bank Account: each Transaction Status of the list, what it means and what to do now. The fetch period decides which Bank Transactions are fetched; the Upload Window and the Start Date decide which could be uploaded, so a longer fetch period brings in more Too Old ones, never more Eligible ones.</p></div>
+<div class="phone">
+<div class="screen-title"><a class="back" href="#checking-by-date">‹</a> Transaction Statuses</div>
+<p class="screen-sub">Kestrel Checking · statuses as of 13:21</p>
+<div class="body">
+<div class="card">
+<div class="item"><span><span class="t"><span class="chip green">New</span></span> <span class="d">The latest Comparison found nothing in YNAB that matches it. A later Upload Plan would hold it. Now: no action is needed.</span></span></div>
+<div class="item"><span><span class="t"><span class="chip blue">Match For Typed Entry</span></span> <span class="d">YNAB holds a Typed Entry of the same amount within the Matching Date Window (10 days, a rule of YNAB). A possible pairing, not a done one: YNAB pairs them when it is uploaded. Now: no action is needed.</span></span></div>
+<div class="item"><span><span class="t"><span class="chip grey">Already In Budget App</span></span> <span class="d">YNAB already holds it under Slussen's own Import Identifier; it is never sent again. Now: no action is needed.</span></span></div>
+<div class="item"><span><span class="t"><span class="chip amber">Possible Import By Other Path</span></span> <span class="d">It resembles an Import by another importer, such as YNAB's own bank import. A resemblance, not proof; it is never uploaded without your Review Decision: Already Present, Import Anyway or Defer. Now: open it and take your Review Decision.</span></span></div>
+<div class="item"><span><span class="t"><span class="chip amber">Needs Review</span></span> <span class="d">It has no Stable Reference, it resembles a Slussen Import in a form this version does not support, or it is an Unreadable Transaction. It stays visible with its reason and is never uploaded without your Review Decision. Now: open it and take your Review Decision.</span></span></div>
+<div class="item"><span><span class="t"><span class="chip teal">Transfer Leg</span></span> <span class="d">One side of a Transfer between two of your Bank Accounts. Only one side would carry it in an Upload Plan. Now: no action is needed.</span></span></div>
+<div class="item"><span><span class="t"><span class="chip amber">Guessed Transfer</span></span> <span class="d">A Transfer Slussen proposes but cannot pair for certain. It is in no Upload Plan until you confirm it or choose another Budget Account. Now: open its Transfer and confirm it or choose another Budget Account.</span></span></div>
+<div class="item"><span><span class="t"><span class="chip grey">Too Old</span></span> <span class="d">Dated before the Upload Window, which starts 10-09 (the last 7 days by default, an Operator Setting). Fetched because the fetch period reaches further back. Now: no action is needed.</span></span></div>
+<div class="item"><span><span class="t"><span class="chip grey">Before Start Date</span></span> <span class="d">Dated before the Start Date of its Bank Account, 2026-10-01. Never offered for Upload. Now: no action is needed.</span></span></div>
+<div class="item"><span><span class="t"><span class="chip grey">In The Future</span></span> <span class="d">Dated after today. A later Comparison looks at it again once its date comes. Now: no action is needed.</span></span></div>
+<div class="item"><span><span class="t"><span class="chip grey">Deferred</span></span> <span class="d">Held back by your Review Decision, its own or one on the other side of its Transfer, until you change it. Now: nothing, unless you want to change your decision.</span></span></div>
+<div class="item"><span><span class="t"><span class="chip amber">Decision No Longer Holds</span></span> <span class="d">The Budget App Transaction your Already Present decision named was deleted, merged, moved to another Budget Account or changed its amount. It waits for your decision again. Now: open it and take your Review Decision.</span></span></div>
+<div class="item"><span><span class="t"><span class="chip grey">Held Transfer</span></span> <span class="d">A Transfer Leg of a Transfer you hold back: neither side is in an Upload Plan, as a Transfer or as an ordinary transaction. Now: nothing, unless you want to change your decision.</span></span></div>
+<p class="note">Nothing is written to YNAB until you confirm an Upload Plan.</p>
+</div>
+</div>
+<div class="nav"><a class="tab" href="overview.html#open"><span class="ic">◎</span> Overview</a> <a class="tab on" href="budget.html#household"><span class="cur">USD</span> Household</a> <a class="tab" href="budget.html#summer-house"><span class="cur">EUR</span> Summer House</a> <a class="tab" href="budget.html#care-fund"><span class="cur">USD</span> Care Fund</a> <a class="tab" href="settings.html#list"><span class="ic">⚙</span> Settings</a></div>
+</div>
+</div>
+<div class="state" id="tx-match">
+<div class="step-label"><span class="n">UC-003 BR-006 · C-009</span><p><b>A Match For Typed Entry, opened</b>: the Typed Entry it may pair with, that it is not paired yet, and that it pairs only once uploaded with an Upload Plan the Operator confirms. It waits for no decision.</p></div>
+<div class="phone">
+<div class="screen-title">Kestrel Checking</div>
+<p class="screen-sub">Household</p>
+<div class="body">
+<div class="ghost"><div class="card"><div class="acct-h"><span class="nm">Kestrel Checking</span></div></div></div>
+<div class="sheet blue"><div class="grab"></div><h4>Northwind Power · −88.40 USD</h4><p class="ctx">2026-10-12 · Kestrel Checking · <span class="chip blue">Match For Typed Entry</span></p>
+<div class="kv"><span class="k">What it means</span> <span class="v">YNAB holds a Typed Entry of the same amount within the Matching Date Window (10 days, a rule of YNAB)</span></div>
+<div class="kv"><span class="k">Typed Entries with the same amount</span> <span class="v">1 · Northwind 2026-10-11 −88.40 in Budget Account Checking</span></div>
+<div class="kv"><span class="k">Paired?</span> <span class="v">Not yet. YNAB pairs them when this Bank Transaction is uploaded with an Upload Plan you confirm.</span></div>
+<p class="note">It stays visible with its reason.</p><a class="cta" href="#checking-by-date">Close</a></div>
+</div>
+<div class="nav"><a class="tab" href="overview.html#open"><span class="ic">◎</span> Overview</a> <a class="tab on" href="budget.html#household"><span class="cur">USD</span> Household</a> <a class="tab" href="budget.html#summer-house"><span class="cur">EUR</span> Summer House</a> <a class="tab" href="budget.html#care-fund"><span class="cur">USD</span> Care Fund</a> <a class="tab" href="settings.html#list"><span class="ic">⚙</span> Settings</a></div>
+</div>
+</div>
+</div>
+</section>
+<section>
 <h2>Balances, empty results and pull to refresh</h2>
 <p class="lede"></p>
 <div class="flow">
@@ -449,7 +536,7 @@
   <div class="balrow">Budget Account balance <b>4,140.05 USD</b> <span>read 13:21</span> Difference <b>+931.05</b></div>
   <div class="src-note">Nothing is needed for the Bank Transactions. If it happens again, check at SimpleFIN which currency it shows for Kestrel Checking.</div>
 </div>
-<a class="txrow" href="#checking"><span class="d">10-14</span> <span class="p">Corner Grocer <span class="why">Fetched 13:20 and compared as usual</span></span> <span class="amt">−64.18</span><div class="stc"><span class="chip green">New</span></div></a>
+<a class="txrow" href="#checking-by-date"><span class="d">10-14</span> <span class="p">Corner Grocer <span class="why">Fetched 13:20 and compared as usual</span></span> <span class="amt">−64.18</span><div class="stc"><span class="chip green">New</span></div></a>
 </div>
 <div class="nav"><a class="tab" href="overview.html#open"><span class="ic">◎</span> Overview</a> <a class="tab on" href="budget.html#household"><span class="cur">USD</span> Household</a> <a class="tab" href="budget.html#summer-house"><span class="cur">EUR</span> Summer House</a> <a class="tab" href="budget.html#care-fund"><span class="cur">USD</span> Care Fund</a> <a class="tab" href="settings.html#list"><span class="ic">⚙</span> Settings</a></div>
 </div>

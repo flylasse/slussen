@@ -454,7 +454,7 @@ object Texts {
         Remedy.StartOver -> "Start Over"
     }
 
-    // UC-008 BR-010: The backup size warning says that Slussen offers no action that makes the backed-up data smaller and that none is needed; Start Over, which would, is not in this build.
+    // UC-008 BR-010: The backup size warning says that Slussen offers no action that makes the backed-up data smaller and that none is needed; only Start Over (UC-010 A12) would, by deleting everything.
     const val NO_BACKUP_ACTION =
         "Slussen has no action that makes it smaller, and none is needed: Slussen goes on working, and First Upload Matching " +
             "covers a restore of an older backup"

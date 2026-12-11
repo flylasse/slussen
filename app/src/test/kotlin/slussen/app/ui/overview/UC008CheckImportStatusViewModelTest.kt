@@ -612,7 +612,7 @@ class UC008CheckImportStatusViewModelTest {
 
     @Test
     @UseCase(id = "UC-008", scenario = "Main Success Scenario", businessRules = ["BR-003"])
-    @DisplayName("Steps 4-5 (budget.html → bank-account.html#checking): a Bank Account card of the Budget tab opens its own screen, which shows its Bank Transactions newest first under week headings with the dates the list covers, each with its status and its reason in the Operator's words, the statuses as of the last read with the counts, the Start Date and the Transfer Partner read-only")
+    @DisplayName("Steps 4-5 (budget.html → bank-account.html#checking-by-date): a Bank Account card of the Budget tab opens its own screen, which shows its Bank Transactions newest first under week headings with the dates the list covers, each with its status and its reason in the Operator's words, the statuses as of the last read with the counts, the Start Date and the Transfer Partner read-only")
     fun bankAccountScreenShowsTheList() {
         runBlocking { scenario.compareEveryStatus() }
         val card = BudgetViewModel(fixture.services, budgetId("Household")).also { it.load() }.state.value!!.bankAccounts.first()
@@ -685,7 +685,7 @@ class UC008CheckImportStatusViewModelTest {
 
     @Test
     @UseCase(id = "UC-008", scenario = "Main Success Scenario")
-    @DisplayName("Step 5 (review-decision.html#possible-import, #unreadable): a tap opens the read-only details of a line: the Typed Entry it may pair with, the Import it resembles, what of an Unreadable Transaction could be read; no decision is offered, and Close returns to the list")
+    @DisplayName("Step 5 (bank-account.html#tx-match, review-decision.html#possible-import, #unreadable): a tap opens the read-only details of a line: the Typed Entry it may pair with, the Import it resembles, what of an Unreadable Transaction could be read; no decision is offered, and Close returns to the list")
     fun linesOpenReadOnlyDetails() {
         runBlocking { scenario.compareEveryStatus() }
         val screen = bankAccountScreen("Kestrel Checking")
@@ -726,7 +726,7 @@ class UC008CheckImportStatusViewModelTest {
 
     @Test
     @UseCase(id = "UC-008", scenario = "Main Success Scenario")
-    @DisplayName("Step 5 (bank-account.html#legend, UX-14, UX-15, UX-16): What the statuses mean lists every Transaction Status this build gives, each with what it means for this Bank Account, the boundary of its date rule, and that no action or decision is needed now")
+    @DisplayName("Step 5 (bank-account.html#statuses, UX-14, UX-15, UX-16): What the statuses mean lists every Transaction Status this build gives, each with what it means for this Bank Account, the boundary of its date rule, and that no action or decision is needed now")
     fun statusesAreExplained() {
         runBlocking { scenario.compareEveryStatus() }
         val screen = bankAccountScreen("Kestrel Checking")

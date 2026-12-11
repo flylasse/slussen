@@ -22,7 +22,7 @@ import slussen.core.status.BankAccountTransactionsView
 import slussen.core.status.TransactionKey
 import java.time.Instant
 
-/** One transaction of the list: date, payee, the reason for its status, amount and status (`bank-account.html#checking`). */
+/** One transaction of the list: date, payee, the reason for its status, amount and status (`bank-account.html#checking-by-date`). */
 data class TransactionLineUi(
     val key: TransactionKey,
     val date: String,
@@ -39,7 +39,7 @@ data class WeekUi(val heading: String, val lines: List<TransactionLineUi>)
 /** One line of a sheet: what it names, and its text. */
 data class DetailLine(val name: String, val text: String)
 
-/** The read-only details of one transaction (`review-decision.html#possible-import`, `#unreadable`). */
+/** The read-only details of one transaction (`bank-account.html#tx-match`, `review-decision.html#possible-import`, `#unreadable`). */
 data class TransactionSheetUi(
     val title: String,
     val subtitle: String,
@@ -93,7 +93,7 @@ data class UnknownOutcomeUi(val itIsIn: String?, val itIsNot: String?, val withd
 /** One Transaction Status in "What the statuses mean", with what it means and what to do now. */
 data class StatusMeaningUi(val status: String, val meaning: String, val now: String)
 
-/** "What the statuses mean" (`bank-account.html#legend`). */
+/** "What the statuses mean" (`bank-account.html#statuses`). */
 data class StatusesSheetUi(val title: String, val subtitle: String, val intro: String, val statuses: List<StatusMeaningUi>, val closing: String)
 
 /** One Bank Account's screen (UC-008 steps 5-8; `docs/mockups/bank-account.html`). */

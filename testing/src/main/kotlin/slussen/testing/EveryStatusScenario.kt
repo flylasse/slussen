@@ -30,7 +30,7 @@ import java.time.LocalDate
 /**
  * Household (USD) with Kestrel Checking, Pinecrest Rewards Card (a credit card without a Funded By) and Kestrel Reserve
  * (with the Transfer Partner Checking), whose stored Bank Transactions a real Comparison of the [slice] gives every
- * Transaction Status this build can give (`bank-account.html#checking`), on 2026-10-15 with the default
+ * Transaction Status this build can give (`bank-account.html#checking-by-date`), on 2026-10-15 with the default
  * Operator Settings: the Upload Window starts 10-08, the Matching Date Window is 10 days, the grace period 6 days. Every
  * name, amount and identifier is invented (C-005).
  */
