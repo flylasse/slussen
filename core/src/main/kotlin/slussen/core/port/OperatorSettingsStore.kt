@@ -27,16 +27,23 @@ data class OperatorSettings(
     val detailedLogging: Boolean,
     val uploadAsCleared: Boolean,
     /**
-     * The Matching Date Window in days (UC-010 BR-012, S-B-113): an Operator Setting that follows the Budget App's own
-     * pairing rule, never below [MATCHING_DATE_WINDOW_FLOOR_DAYS]. Every rule that pairs by date within it, and the read
-     * period of UC-003 BR-016, reads it here, never from the Budget App's part.
+     * The Matching Date Window the Operator set, in days (UC-010 BR-012; S-B-113, S-B-116), or null while the Operator has
+     * set none: then the value the Budget App's part declares applies. Never read directly by a rule: every rule that pairs
+     * by date within it, and the read period of UC-003 BR-016, reads [matchingDateWindowOf] with the declared value.
      */
-    val matchingDateWindowDays: Int = MATCHING_DATE_WINDOW_FLOOR_DAYS,
+    val matchingDateWindowDays: Int? = null,
 ) {
+    // UC-010 BR-012: The Matching Date Window is the value the Budget App's part declares by default and never below it; a lower one risks a double upload.
+    /**
+     * The Matching Date Window that applies: the Operator's value, or [declared] (`BudgetAppProfile.matchingDateWindowDays`)
+     * while none is set, and never below [declared], also when a lower value is read back from storage.
+     */
+    fun matchingDateWindowOf(declared: Int): Int = maxOf(matchingDateWindowDays ?: declared, declared)
+
+    /** These settings with the Matching Date Window that applies under [declared] filled in, as Settings shows them. */
+    fun withMatchingDateWindowOf(declared: Int): OperatorSettings = copy(matchingDateWindowDays = matchingDateWindowOf(declared))
+
     companion object {
-        // UC-010 BR-012: The Matching Date Window is 10 days by default and never below 10; a lower value risks a double upload.
-        /** The floor of the Matching Date Window, its default too (UC-010 BR-001, BR-012): YNAB's rule today (C-009). */
-        const val MATCHING_DATE_WINDOW_FLOOR_DAYS: Int = 10
 
         /**
          * Every default the entity model names for `OPERATOR_SETTINGS`; each is a number the Operator can change. Only a
@@ -64,7 +71,8 @@ data class OperatorSettings(
             backupWarningPercent = 80,
             detailedLogging = false,
             uploadAsCleared = true,
-            matchingDateWindowDays = MATCHING_DATE_WINDOW_FLOOR_DAYS,
+            // UC-010 BR-001: by default none is set, so the value the Budget App's part declares applies.
+            matchingDateWindowDays = null,
         )
     }
 }
@@ -77,7 +85,8 @@ data class OperatorSettings(
 enum class NumberSetting(private val field: (OperatorSettings) -> Int, private val withValue: (OperatorSettings, Int) -> OperatorSettings) {
     UploadWindow({ it.uploadWindowDays }, { s, v -> s.copy(uploadWindowDays = v) }),
     FileUploadWindow({ it.fileUploadWindowDays }, { s, v -> s.copy(fileUploadWindowDays = v) }),
-    MatchingDateWindow({ it.matchingDateWindowDays }, { s, v -> s.copy(matchingDateWindowDays = v) }),
+    /** Read only from settings filled in by [OperatorSettings.withMatchingDateWindowOf], as Settings shows them. */
+    MatchingDateWindow({ checkNotNull(it.matchingDateWindowDays) { "The Matching Date Window that applies is filled in first." } }, { s, v -> s.copy(matchingDateWindowDays = v) }),
     FetchPeriod({ it.fetchPeriodDays }, { s, v -> s.copy(fetchPeriodDays = v) }),
     FetchSchedule({ it.scheduledFetchesPerDay }, { s, v -> s.copy(scheduledFetchesPerDay = v) }),
     DefaultWait({ it.defaultWaitHours }, { s, v -> s.copy(defaultWaitHours = v) }),
@@ -168,7 +177,24 @@ enum class SettingFollowUp {
  * One changed Operator Setting with what its storage operation writes with it, changed at [at]: the time a First Upload
  * Matching that a longer read period opens is opened at (UC-010 step 5, S-B-104).
  */
-data class SettingChange(val value: SettingValue, val followUp: SettingFollowUp, val at: java.time.Instant? = null)
+data class SettingChange(
+    val value: SettingValue,
+    val followUp: SettingFollowUp,
+    val at: java.time.Instant? = null,
+    /**
+     * The Matching Date Window the Budget App's part declares (UC-010 BR-012, S-B-116): the floor the storage operation
+     * holds. A Matching Date Window below it, or one stored without it, is refused and nothing of the change is stored.
+     */
+    val matchingDateWindowFloor: Int? = null,
+) {
+    /** Whether the Matching Date Window [after] holds lies at or above [matchingDateWindowFloor], or was left as it was. */
+    fun keepsTheMatchingDateWindowFloor(before: OperatorSettings): Boolean {
+        val after = value.appliedTo(before).matchingDateWindowDays
+        if (after == before.matchingDateWindowDays) return true
+        val floor = matchingDateWindowFloor ?: return false
+        return after == null || after >= floor
+    }
+}
 
 /**
  * One description list as it is to be stored (UC-010 A7, A8): every entry of the list [kind] after the change, in its

@@ -28,7 +28,9 @@ import slussen.core.port.JournalEntry
 import slussen.core.port.JournalEventKind
 import slussen.core.port.NewBankAccount
 import slussen.core.port.ReviewChoice
+import slussen.core.port.NumberSetting
 import slussen.core.port.StableReferenceKind
+import slussen.core.settings.SettingOutcome
 import slussen.core.port.StoredReviewDecision
 import slussen.core.port.StoredTransactionFile
 import slussen.core.port.TransactionFileOutcome
@@ -985,6 +987,36 @@ class UC002ImportATransactionFileTest {
                 identities(),
             )
             assertEquals(listOf(TransactionStatus.New, TransactionStatus.NeedsReview), later.takenIn.map { it.status })
+        }
+
+        /** Pharmacy imported, then a later export without it, with a line of its amount 12 days before it and one after it. */
+        private suspend fun movedTwelveDays(raisedWindow: Int?): Pair<Long, StandardImportTransaction> {
+            ready()
+            val harbor = fileBankAccount()
+            imported(import(harbor, pharmacy, contribution))
+            raisedWindow?.let { assertTrue(slice.generalSettings.change(NumberSetting.MatchingDateWindow, it) is SettingOutcome.Stored) }
+            val moved = line(oct14.minusDays(12), -12_340)
+            imported(import(harbor, line(LocalDate.of(2026, 10, 15), 800, payee = "INTEREST EARNED"), contribution, moved))
+            return harbor to moved
+        }
+
+        @Test
+        @UseCase(id = "UC-002", scenario = "A4: Transactions That Cannot Be Told Apart", businessRules = ["BR-003"])
+        @DisplayName("BR-003, UC-010 BR-012 (S-B-113, proposed): with no Matching Date Window set, the declared value applies: a line of the vanished one's amount 12 days from it lies outside it and keeps its Stable Reference")
+        fun outsideTheDeclaredWindowALineKeepsItsReference() = runTest {
+            val (harbor, moved) = movedTwelveDays(raisedWindow = null)
+
+            assertTrue(Identity(4, harbor, r(moved.reference), moved.reference, StableReferenceKind.Derived, 1) in identities(), "${identities()}")
+        }
+
+        @Test
+        @UseCase(id = "UC-002", scenario = "A4: Transactions That Cannot Be Told Apart", businessRules = ["BR-003"])
+        @DisplayName("BR-003, UC-010 BR-012 (S-B-113, proposed): the import reads the Matching Date Window the Operator set, not the declared value: raised to 14 days, the line 12 days from the vanished one is stored without a Stable Reference and is Needs Review")
+        fun theImportReadsTheOperatorsWindow() = runTest {
+            val (harbor, moved) = movedTwelveDays(raisedWindow = slice.plugins.budgetApp.profile.matchingDateWindowDays + 4)
+
+            assertTrue(Identity(4, harbor, f(moved, 1), null, StableReferenceKind.None, 1) in identities(), "${identities()}")
+            assertEquals(TransactionStatus.NeedsReview, slice.importStatusStore.bankTransactions.single { it.id == 4L }.status)
         }
 
         // ---- UC-002 BR-003 (S-B-96): a stored transaction vanished just before the file's oldest date ----------------

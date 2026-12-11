@@ -196,6 +196,8 @@ class CompositionRoot(private val log: SlussenLog, private val detailedLogging: 
             providerSettings = DataProviderSettings(registered, storage.registry, coordinator, journal),
             generalSettings = GeneralSettings(
                 storage.settings, comparison, storage.connections, storage.comparisons, journal,
+                // UC-010 BR-012: the default and floor of the Matching Date Window, the value the Budget App's part declares.
+                declaredMatchingDateWindowDays = registered.budgetApp.profile.matchingDateWindowDays,
                 applied = { detailedLogging.set(it.detailedLogging) },
                 // S-B-104: a longer read period after a confirmed First Upload Matching opens one at this time.
                 clock = clock,
@@ -208,23 +210,23 @@ class CompositionRoot(private val log: SlussenLog, private val detailedLogging: 
             status = status,
             // Step 5 of UC-008: the weeks of a Bank Account's list start on the device locale's first day (survey §5 guess 6).
             bankAccountTransactions = BankAccountTransactions(
-                status, storage.connections, storage.fetches, storage.comparisons, storage.settings, clock,
-                WeekFields.of(Locale.getDefault()).firstDayOfWeek,
+                status, storage.connections, storage.fetches, storage.comparisons, storage.settings,
+                registered.budgetApp.profile.matchingDateWindowDays, clock, WeekFields.of(Locale.getDefault()).firstDayOfWeek,
             ),
             transfers = BudgetTransfers(
-                status, storage.connections, storage.comparisons, storage.settings, clock,
+                status, storage.connections, storage.comparisons, storage.settings, registered.budgetApp.profile.matchingDateWindowDays, clock,
             ),
             fetch = fetch,
             // For UC-002: Import a Transaction File through the File Pre-processor of its File Format, with its Comparison (step 9).
             fileImport = ImportTransactionFile(
                 registered, plugins.filePreprocessors, storage.connections, storage.fileImports, storage.fetches, coordinator, journal, clock, comparison,
-                // UC-010 BR-012: the Matching Date Window of the Operator Settings, not the Budget App part's number.
+                // UC-010 BR-012: the Matching Date Window of the Operator Settings, by default and at least the value the Budget App's part declares.
                 settings = storage.settings,
             ),
             // For UC-004, UC-005: the decisions, each one storage operation admitted by the coordinator (O-13, ADR-007 §2).
             review = ReviewDecisions(
                 storage.connections, storage.reviews, storage.comparisons, coordinator, storage.settings, journal, clock,
-                registered.budgetApp.profile.refusesReusedImportIdentifier,
+                registered.budgetApp.profile.matchingDateWindowDays, registered.budgetApp.profile.refusesReusedImportIdentifier,
                 notListed = { comparisonNotices.budgetAccountsNotListed() },
                 // A13 of UC-004: an unknown linked send is retried only by a Budget App that links transfers (ADR-001 §4.2.2).
                 budgetAppLinksTransfers = registered.budgetApp.profile.supportsLinkedTransfers,
@@ -233,6 +235,7 @@ class CompositionRoot(private val log: SlussenLog, private val detailedLogging: 
             ),
             transferDecisions = TransferDecisions(
                 storage.connections, storage.transfers, storage.comparisons, comparison, storage.settings, journal, clock,
+                registered.budgetApp.profile.matchingDateWindowDays,
             ),
             comparison = comparison,
             formats = Formats(clock.zone),

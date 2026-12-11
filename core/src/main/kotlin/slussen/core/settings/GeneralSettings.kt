@@ -17,6 +17,7 @@ import slussen.core.port.SettingChange
 import slussen.core.port.SettingFollowUp
 import slussen.core.port.SettingValue
 import slussen.core.port.SwitchSetting
+import slussen.core.upload.BudgetAppCompositionCheck
 
 /** The fetch period as Settings shows it: its value, its default and its allowed range (UC-010 step 1, BR-001, BR-002). */
 data class FetchPeriodShown(val days: Int, val defaultDays: Int, val range: IntRange)
@@ -46,8 +47,9 @@ object AllowedRanges {
     // UC-010 BR-002: The Fetch Cooldown of each Data Provider lies between 0 and 1440 minutes; 0 switches it off.
     val FETCH_COOLDOWN_MINUTES: IntRange = 0..1440
 
-    /** UC-010 BR-002, BR-012: the floor of the Matching Date Window up to the longest the composition check accepts. */
-    val MATCHING_DATE_WINDOW_DAYS: IntRange = OperatorSettings.MATCHING_DATE_WINDOW_FLOOR_DAYS..366
+    // UC-010 BR-002, BR-012: The Matching Date Window lies between the value the Budget App's part declares and 366 days; a lower value is refused at the control.
+    /** The Matching Date Window's range: from [declared], the Budget App part's value, up to the longest the composition check accepts. */
+    fun matchingDateWindow(declared: Int): IntRange = declared..BudgetAppCompositionCheck.MATCHING_DATE_WINDOW_MAX_DAYS
 
     // UC-010 BR-002: The Decision Journal size limit lies between 10 and 500 MB.
     val JOURNAL_SIZE_LIMIT_MB: IntRange = 10..500
@@ -55,14 +57,13 @@ object AllowedRanges {
     // UC-010 BR-002: The Decision Journal's warning threshold lies between 50% and 95% of its size limit.
     val JOURNAL_WARNING_PERCENT: IntRange = 50..95
 
-    /** The allowed range of [setting]. */
-    fun of(setting: NumberSetting): IntRange = when (setting) {
+    /** The allowed range of [setting]; [declaredMatchingDateWindowDays] is the Budget App part's Matching Date Window. */
+    fun of(setting: NumberSetting, declaredMatchingDateWindowDays: Int): IntRange = when (setting) {
         // UC-010 BR-002: The Upload Window lies between 1 and 60 days.
         NumberSetting.UploadWindow -> 1..60
         // UC-010 BR-002: The file upload window lies between 7 and 365 days.
         NumberSetting.FileUploadWindow -> 7..365
-        // UC-010 BR-002, BR-012: The Matching Date Window lies between 10 and 366 days, never below 10; a lower value is refused at the control.
-        NumberSetting.MatchingDateWindow -> MATCHING_DATE_WINDOW_DAYS
+        NumberSetting.MatchingDateWindow -> matchingDateWindow(declaredMatchingDateWindowDays)
         NumberSetting.FetchPeriod -> FETCH_PERIOD_DAYS
         // UC-010 BR-002: The Fetch Schedule lies between 0 and 2 Scheduled Fetches in any 24 hours; 0 switches them off.
         NumberSetting.FetchSchedule -> 0..2
@@ -156,10 +157,12 @@ object SettingRules {
      * (no statuses are given again then); otherwise the statuses again when one depends on the setting and its value
      * changes; otherwise nothing.
      */
-    fun followUpOf(value: SettingValue, before: OperatorSettings): SettingFollowUp {
-        val after = value.appliedTo(before)
+    fun followUpOf(value: SettingValue, before: OperatorSettings, declaredMatchingDateWindowDays: Int): SettingFollowUp {
+        val shownBefore = before.withMatchingDateWindowOf(declaredMatchingDateWindowDays)
+        val after = value.appliedTo(shownBefore)
+        val declared = declaredMatchingDateWindowDays
         return when {
-            ComparisonRules.readBackDays(after) > ComparisonRules.readBackDays(before) -> SettingFollowUp.PeriodReadOwed
+            ComparisonRules.readBackDays(after, declared) > ComparisonRules.readBackDays(shownBefore, declared) -> SettingFollowUp.PeriodReadOwed
             value is SettingValue.Number && statusesDependOn(value.setting) -> SettingFollowUp.StatusesAgain
             else -> SettingFollowUp.None
         }
@@ -180,13 +183,18 @@ class GeneralSettings(
     private val connections: ConnectionStore,
     private val copies: BudgetAppCopyStore,
     private val journal: DecisionJournal,
+    /**
+     * The Matching Date Window the Budget App's part declares (`BudgetAppProfile.matchingDateWindowDays`): the default and
+     * the floor of the Operator Setting (UC-010 BR-012).
+     */
+    private val declaredMatchingDateWindowDays: Int,
     private val applied: (OperatorSettings) -> Unit = {},
     /** The time a First Upload Matching that a longer read period opens is opened at (S-B-104). */
     private val clock: java.time.Clock? = null,
 ) {
     /** Step 1: every whole-number Operator Setting with its default and range, and every value as stored. */
     suspend fun shown(): GeneralSettingsShown {
-        val current = store.current()
+        val current = store.current().withMatchingDateWindowOf(declaredMatchingDateWindowDays)
         return GeneralSettingsShown(
             // UC-010 BR-001: The fetch period is 30 days by default; a stored value is never changed by the default (BR-006).
             fetchPeriod = FetchPeriodShown(current.fetchPeriodDays, OperatorSettings.DEFAULT.fetchPeriodDays, AllowedRanges.FETCH_PERIOD_DAYS),
@@ -194,7 +202,12 @@ class GeneralSettings(
             journalOn = current.journalOn,
             numbers = NumberSetting.entries.map { setting ->
                 // UC-010 BR-001: Each Operator Setting has its default, the value of a new installation only (BR-006).
-                NumberSettingShown(setting, setting.valueIn(current), setting.valueIn(OperatorSettings.DEFAULT), AllowedRanges.of(setting))
+                NumberSettingShown(
+                    setting,
+                    setting.valueIn(current),
+                    setting.valueIn(OperatorSettings.DEFAULT.withMatchingDateWindowOf(declaredMatchingDateWindowDays)),
+                    AllowedRanges.of(setting, declaredMatchingDateWindowDays),
+                )
             },
         )
     }
@@ -204,7 +217,7 @@ class GeneralSettings(
 
     /** Steps 2-6, A1, A6: [setting] becomes [value]. */
     suspend fun change(setting: NumberSetting, value: Int): SettingOutcome {
-        val range = AllowedRanges.of(setting)
+        val range = AllowedRanges.of(setting, declaredMatchingDateWindowDays)
         val result = comparison.statusesAgainAfter(OperationKind.OperatorSettingChange) {
             // UC-010 BR-002: Each Operator Setting lies within its allowed range, a whole number; A1 refuses another value and keeps the previous one.
             if (value !in range) return@statusesAgainAfter SettingOutcome.OutsideRange(range) to SettingFollowUp.None
@@ -260,10 +273,13 @@ class GeneralSettings(
      * could not be stored.
      */
     private suspend fun storeAndRecord(value: SettingValue, details: (OperatorSettings) -> String): Storing {
-        val before = readSafely { store.current() } ?: return Storing.NotStored
+        val stored = readSafely { store.current() } ?: return Storing.NotStored
+        // UC-010 BR-012: the Matching Date Window as it applies, so that the value that applies typed again is no change.
+        val before = stored.withMatchingDateWindowOf(declaredMatchingDateWindowDays)
         if (value.appliedTo(before) == before) return Storing.Unchanged
-        val followUp = SettingRules.followUpOf(value, before)
-        if (!storedSafely { store.store(SettingChange(value, followUp, clock?.instant())) }) return Storing.NotStored
+        val followUp = SettingRules.followUpOf(value, stored, declaredMatchingDateWindowDays)
+        val change = SettingChange(value, followUp, clock?.instant(), matchingDateWindowFloor = declaredMatchingDateWindowDays)
+        if (!storedSafely { store.store(change) }) return Storing.NotStored
         applied(value.appliedTo(before))
         // UC-011 BR-001: Every change of an Operator Setting is recorded, with the value before and after.
         journal.record(JournalEventKind.ConfigurationChange, details(before))

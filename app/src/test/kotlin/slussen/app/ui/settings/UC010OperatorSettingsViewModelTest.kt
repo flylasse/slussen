@@ -196,6 +196,37 @@ class UC010OperatorSettingsViewModelTest {
     }
 
     @Test
+    @UseCase(id = "UC-010", scenario = "Main Success Scenario", businessRules = ["BR-012"], requirements = ["NFR-023"])
+    @DisplayName("BR-012 (#list, #matching-date-window; S-B-113, proposed): the Matching Date Window is in Upload, its line says to set it to the Budget App's own matching rule and shows the value its part declares; its dialog explains it in plain words with the worked example; a lower value is refused at the field and nothing is stored; a raise owes the read of the Budget App")
+    fun theMatchingDateWindowFollowsTheBudgetAppsRule() {
+        budgetsReadBefore()
+        val declared = slice.plugins.budgetApp.profile.matchingDateWindowDays
+        val viewModel = settings()
+
+        assertTrue(NumberSetting.MatchingDateWindow in viewModel.ui().sections.single { it.title == "Upload" }.items.map { (it as SettingItemUi.Number).line.setting })
+        assertEquals("Set it to $app's own matching rule · $app: $declared days · $declared to 366", viewModel.line(NumberSetting.MatchingDateWindow).hint)
+        assertEquals("$declared days", viewModel.line(NumberSetting.MatchingDateWindow).value)
+
+        viewModel.startEditing(NumberSetting.MatchingDateWindow)
+        assertEquals("New value · days · default $declared", viewModel.editor().fieldName)
+        assertEquals(
+            "$app can pair an import with an entry up to that many days apart, so Slussen keeps that many extra days of $app: a " +
+                "30-day Upload Window keeps ${30 + declared}. Too low risks a double upload; too high only reads more. Change it only " +
+                "when $app changes its rule. An Operator Setting: by default the value $app's part declares, $app: $declared days, " +
+                "never below it, up to 366 days. Raising it owes a full read of $app before any Upload Plan.",
+            viewModel.editor().explanation,
+        )
+        viewModel.save("${declared - 1}")
+        assertEquals("${declared - 1} days is too few. Enter $declared to 366 days. Still $declared days, the default.", viewModel.editor().error)
+        assertNull(slice.settings.settings.matchingDateWindowDays)
+
+        viewModel.save("${declared + 4}")
+
+        assertTrue(viewModel.line(NumberSetting.MatchingDateWindow).answer!!.text.contains("does not reach back that far"), viewModel.line(NumberSetting.MatchingDateWindow).answer!!.text)
+        assertEquals(declared + 4, slice.settings.settings.matchingDateWindowDays)
+    }
+
+    @Test
     @UseCase(id = "UC-010", scenario = "A1: Value Outside the Allowed Range", businessRules = ["BR-002"])
     @DisplayName("A1 (#out-of-range): a value outside the range, or not a whole number, is refused at the field with what is wrong, what to enter and the value that stays, for days, shares and the Fetch Schedule; nothing is stored")
     fun outOfRangeIsRefusedAtTheField() {

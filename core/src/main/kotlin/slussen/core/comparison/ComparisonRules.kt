@@ -46,11 +46,12 @@ data class ComparisonWindows(
     val today: LocalDate,
 ) {
     companion object {
-        // UC-010 BR-012: Slussen pairs by date within the Matching Date Window of the Operator Settings, not a number of the Budget App's part.
-        fun of(settings: OperatorSettings, today: LocalDate) = ComparisonWindows(
+        // UC-010 BR-012: Slussen pairs by date within the Matching Date Window of the Operator Settings, by default and at least the value the Budget App's part declares.
+        /** [declaredMatchingDateWindowDays] is the Budget App part's `matchingDateWindowDays`, the default and floor of the setting. */
+        fun of(settings: OperatorSettings, declaredMatchingDateWindowDays: Int, today: LocalDate) = ComparisonWindows(
             uploadWindowDays = settings.uploadWindowDays,
             fileUploadWindowDays = settings.fileUploadWindowDays,
-            matchingDateWindowDays = settings.matchingDateWindowDays,
+            matchingDateWindowDays = settings.matchingDateWindowOf(declaredMatchingDateWindowDays),
             transferPairingDays = settings.transferPairingDays,
             lonelyTransferGraceDays = settings.lonelyTransferGraceDays,
             today = today,
@@ -123,11 +124,16 @@ object ComparisonRules {
 
     // UC-003 BR-016: The first read covers today back by the longest of the fetch period, the Upload Window and the file upload window, plus the Matching Date Window.
     /** The first day of the first read of a Budget (BR-016); every later read takes all changes since the previous one. */
-    fun readFrom(settings: OperatorSettings, today: LocalDate): LocalDate = today.minusDays(readBackDays(settings).toLong())
+    fun readFrom(settings: OperatorSettings, declaredMatchingDateWindowDays: Int, today: LocalDate): LocalDate =
+        today.minusDays(readBackDays(settings, declaredMatchingDateWindowDays).toLong())
 
     // UC-010 BR-012: The read period counts the Matching Date Window of the Operator Settings, so that raising it makes the read period longer.
-    /** How many days back from today the first read of a Budget reaches (BR-016): [readPeriodDays] plus the Matching Date Window. */
-    fun readBackDays(settings: OperatorSettings): Int = readPeriodDays(settings) + settings.matchingDateWindowDays
+    /**
+     * How many days back from today the first read of a Budget reaches (BR-016): [readPeriodDays] plus the Matching Date
+     * Window that applies, of which [declaredMatchingDateWindowDays] (the Budget App part's) is the default and floor.
+     */
+    fun readBackDays(settings: OperatorSettings, declaredMatchingDateWindowDays: Int): Int =
+        readPeriodDays(settings) + settings.matchingDateWindowOf(declaredMatchingDateWindowDays)
 
     /**
      * The longest of the fetch period, the Upload Window and the file upload window (BR-016): the Operator Settings part

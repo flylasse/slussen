@@ -201,11 +201,13 @@ Configuration of them and no reconciliation by key:
   sets it at every start from the part; when the part declares none published (`NotPublished`), it is an Operator
   Setting kept per Data Provider beside `fetch_cooldown_minutes`, changed through O-13 within the range the part
   declares (UC-010 BR-002, A11).
-- `operator_settings.matching_date_window_days` (S-B-116, proposed) holds the Matching Date Window, an Operator Setting
-  (UC-010 BR-012): `INTEGER NOT NULL DEFAULT 10`, so that the one record of an earlier version gets the default when
-  the column is added. The floor of 10 days of that Operator Setting is held where the value enters: the core refuses a lower value at the
-  control (UC-010 A1), O-13 refuses to store one and stores nothing, and a lower value read back is read as 10, never
-  lower, so that no read period or match is made shorter than the floor by damaged data.
+- `operator_settings.matching_date_window_days` (S-B-116, proposed) holds the Matching Date Window the Operator set
+  (UC-010 BR-012): `INTEGER`, nullable, with no default. Empty means that the Operator has set none and the value the
+  Budget App's part declares applies, so that neither the core nor the Migration writes a number of its own and the
+  floor stays the part's. The floor is held where the value enters: the core refuses a lower value at the control
+  (UC-010 A1); O-13 stores a Matching Date Window only with the declared value it was checked against, refuses one below
+  it or without it and then stores nothing; and the core uses a value read back below the declared value as the
+  declared value, never lower, so that damaged data makes no read period or match shorter.
 - `fetch.outcome` has the value Credentials Refused (UC-001 A7); the Phase 1-2 value Configuration Error is gone.
 - A `funded_by_budget_account_id` or `transfer_partner_budget_account_id` whose Budget Account no longer receives
   through any Account Mapping of a Bank Account that is not a Retired Account is kept unchanged; the core treats it as
@@ -536,11 +538,10 @@ stored data, and none deletes it.
   first start of a build with version 7, which must come before the first real Upload (ADR-005 §7); it is refused, as
   above, once any Sent Record exists.
 - **`slussen.db` version 8 (S-B-116, proposed).** The Migration from version 7 adds one column,
-  `operator_settings.matching_date_window_days` (`INTEGER NOT NULL DEFAULT 10`, §2), with one statement in the
-  transaction Room runs it in, all or nothing; the one record gets 10, the default and the floor of the Operator
-  Setting (UC-010 BR-012), and every other table, row and value is kept. Nothing else changes: no read is owed by the
-  Migration, since the window it gives is the one the earlier build used (the Budget App's part declared 10 days for
-  YNAB, C-009).
+  `operator_settings.matching_date_window_days` (`INTEGER`, nullable, no default, §2), with one statement in the
+  transaction Room runs it in, all or nothing; the one record holds no value, so that the value the Budget App's part
+  declares applies, the window the earlier build used, and every other table, row and value is kept. No read is owed
+  by the Migration.
 - **Migration tests from every committed version.** For each database, a `MigrationTestHelper` test creates the
   database at every committed version with invented rows in every table, migrates it to the current version, and checks that every row and value is kept, except the Import Identifiers the
   Migration to `slussen.db` version 7 rewrites (above), which it checks are the version-2 ones of ADR-008 §3. It runs instrumented (§11; ADR-005 §7 E-06) and, where Room's JVM support

@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 8,
-    "identityHash": "b628b3fd51a1b73ac4a824d3ed00ad1a",
+    "identityHash": "b854dc5934b230921579f695a1b15c60",
     "entities": [
       {
         "tableName": "operator_settings",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `upload_window_days` INTEGER NOT NULL, `file_upload_window_days` INTEGER NOT NULL, `fetch_period_days` INTEGER NOT NULL, `default_wait_hours` INTEGER NOT NULL, `request_limit_warning_hours` INTEGER NOT NULL, `request_timeout_seconds` INTEGER NOT NULL, `upload_plan_minutes` INTEGER NOT NULL, `consent_request_minutes` INTEGER NOT NULL, `fetch_history_size` INTEGER NOT NULL, `scheduled_fetches_per_day` INTEGER NOT NULL, `transfer_pairing_days` INTEGER NOT NULL, `lonely_transfer_grace_days` INTEGER NOT NULL, `outdated_balance_hours` INTEGER NOT NULL, `consent_warning_days` INTEGER NOT NULL, `journal_on` INTEGER NOT NULL, `journal_size_limit_mb` INTEGER NOT NULL, `journal_warning_percent` INTEGER NOT NULL, `backup_warning_percent` INTEGER NOT NULL, `detailed_logging` INTEGER NOT NULL, `upload_as_cleared` INTEGER NOT NULL, `matching_date_window_days` INTEGER NOT NULL DEFAULT 10)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `upload_window_days` INTEGER NOT NULL, `file_upload_window_days` INTEGER NOT NULL, `fetch_period_days` INTEGER NOT NULL, `default_wait_hours` INTEGER NOT NULL, `request_limit_warning_hours` INTEGER NOT NULL, `request_timeout_seconds` INTEGER NOT NULL, `upload_plan_minutes` INTEGER NOT NULL, `consent_request_minutes` INTEGER NOT NULL, `fetch_history_size` INTEGER NOT NULL, `scheduled_fetches_per_day` INTEGER NOT NULL, `transfer_pairing_days` INTEGER NOT NULL, `lonely_transfer_grace_days` INTEGER NOT NULL, `outdated_balance_hours` INTEGER NOT NULL, `consent_warning_days` INTEGER NOT NULL, `journal_on` INTEGER NOT NULL, `journal_size_limit_mb` INTEGER NOT NULL, `journal_warning_percent` INTEGER NOT NULL, `backup_warning_percent` INTEGER NOT NULL, `detailed_logging` INTEGER NOT NULL, `upload_as_cleared` INTEGER NOT NULL, `matching_date_window_days` INTEGER)",
         "fields": [
           {
             "fieldPath": "id",
@@ -137,9 +137,7 @@
           {
             "fieldPath": "matchingDateWindowDays",
             "columnName": "matching_date_window_days",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "10"
+            "affinity": "INTEGER"
           }
         ],
         "primaryKey": {
@@ -2779,7 +2777,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'b628b3fd51a1b73ac4a824d3ed00ad1a')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'b854dc5934b230921579f695a1b15c60')"
     ]
   }
 }

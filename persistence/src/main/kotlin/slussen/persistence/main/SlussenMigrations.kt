@@ -265,18 +265,17 @@ object SlussenMigrations {
     val MIGRATION_6_7: Migration = IdentifierKeyMigration()
 
     /**
-     * The one statement of [MIGRATION_7_8]: the column, `NOT NULL` with the default 10, the last of `operator_settings` as
-     * Room's version 8 states it, so that the one record gets the default and the floor of the Matching Date Window.
+     * The one statement of [MIGRATION_7_8]: the column, nullable with no default, the last of `operator_settings` as Room's
+     * version 8 states it, so that the one record holds no Matching Date Window of the Operator.
      */
-    const val ADD_MATCHING_DATE_WINDOW: String =
-        "ALTER TABLE `operator_settings` ADD COLUMN `matching_date_window_days` INTEGER NOT NULL DEFAULT 10"
+    const val ADD_MATCHING_DATE_WINDOW: String = "ALTER TABLE `operator_settings` ADD COLUMN `matching_date_window_days` INTEGER"
 
-    // UC-010 BR-012: The Matching Date Window is 10 days by default and never below 10.
+    // UC-010 BR-012: By default the Matching Date Window is the value the Budget App's part declares.
     /**
      * Version 7 (committed with build-out G-47) to version 8 (S-B-116): adds `operator_settings.matching_date_window_days`
-     * ([ADD_MATCHING_DATE_WINDOW]) in the transaction Room runs every Migration in, all or nothing; the one record gets 10,
-     * the default and the floor of the Operator Setting, the window the build before used (C-009). Every other table, row
-     * and value is kept, and no read of the Budget App is owed by it (ADR-002 §7).
+     * ([ADD_MATCHING_DATE_WINDOW]) in the transaction Room runs every Migration in, all or nothing; the one record holds
+     * none, so that the value the Budget App's part declares applies, the window the build before used. Every other table,
+     * row and value is kept, and no read of the Budget App is owed by it (ADR-002 §7).
      */
     val MIGRATION_7_8: Migration = Statements(7, 8, ADD_MATCHING_DATE_WINDOW)
 

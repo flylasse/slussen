@@ -56,6 +56,20 @@ class UC010ReadPeriodLengthenedTest : FirstUploadMatchingFixture() {
     }
 
     @Test
+    @UseCase(id = "UC-010", scenario = "Main Success Scenario", businessRules = ["BR-006", "BR-012"])
+    @DisplayName("BR-012 (S-B-113, proposed): a raised Matching Date Window after the confirmation lengthens the read period too, so it opens a First Upload Matching of the cause Read Period Lengthened and Uploads wait, as a longer file upload window does")
+    fun aRaisedMatchingDateWindowOpensAFirstUploadMatching() = runTest {
+        confirmed()
+        val declared = slice.plugins.budgetApp.profile.matchingDateWindowDays
+
+        slice.generalSettings.change(NumberSetting.MatchingDateWindow, declared + 4)
+
+        assertEquals(FirstUploadMatchingCause.ReadPeriodLengthened, slice.firstUploadMatchingStore.openChecks().single().cause)
+        assertTrue(slice.copyStore.cursors.isEmpty())
+        assertTrue(slice.firstUploadMatching.uploadsWait())
+    }
+
+    @Test
     @UseCase(id = "UC-010", scenario = "Main Success Scenario", businessRules = ["BR-006"])
     @DisplayName("Step 5, S-B-104: a shorter read period opens no First Upload Matching and removes no cursor")
     fun aShorterReadPeriodOpensNone() = runTest {

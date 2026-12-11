@@ -407,7 +407,7 @@ class SettingsViewModel(private val services: UiServices) : ViewModel() {
             val shown = general.number(setting)
             return SettingItemUi.Number(
                 SettingLineUi(
-                    setting, SettingTexts.name(setting), SettingTexts.hint(shown), SettingTexts.shortValue(setting, shown.value),
+                    setting, SettingTexts.name(setting), SettingTexts.hint(shown, services.budgetAppName), SettingTexts.shortValue(setting, shown.value),
                     answers[setting], SettingTexts.tag(setting),
                     notes = if (setting == NumberSetting.FetchSchedule) fetchScheduleNotes() else emptyList(),
                 ),
@@ -422,7 +422,11 @@ class SettingsViewModel(private val services: UiServices) : ViewModel() {
                     NumberSetting.RequestTimeout, NumberSetting.RecentFetchesKept,
                 ).map(::number),
             ),
-            SettingSectionUi("Upload", listOf(NumberSetting.UploadWindow, NumberSetting.FileUploadWindow, NumberSetting.UploadPlanLifetime).map(::number)),
+            SettingSectionUi(
+                "Upload",
+                listOf(NumberSetting.UploadWindow, NumberSetting.FileUploadWindow, NumberSetting.UploadPlanLifetime, NumberSetting.MatchingDateWindow)
+                    .map(::number),
+            ),
             SettingSectionUi(
                 "Transfers",
                 // UC-005 BR-001: Transfer detection is always on; it is not an Operator Setting.
@@ -524,7 +528,7 @@ class SettingsViewModel(private val services: UiServices) : ViewModel() {
         if (number.setting == NumberSetting.FetchSchedule) {
             SettingTexts.fetchSchedule(typed.trim().toIntOrNull()?.takeIf { it in number.range }, number.defaultValue)
         } else {
-            SettingTexts.explanation(number)
+            SettingTexts.explanation(number, services.budgetAppName)
         }
 
     /** The Operator types a new value; a refusal at the field goes until Save is tapped again. */

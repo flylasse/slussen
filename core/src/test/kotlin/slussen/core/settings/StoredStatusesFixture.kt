@@ -13,6 +13,7 @@ import slussen.core.port.StoredBankAccount
 import slussen.core.port.StoredBankTransaction
 import slussen.core.port.TransactionStatus
 import slussen.pluginapi.budgetapp.BudgetAccountRead
+import slussen.pluginapi.budgetapp.BudgetAppProfile
 import slussen.pluginapi.budgetapp.BudgetAppTransactionRead
 import slussen.pluginapi.budgetapp.ChangeCursor
 import slussen.pluginapi.budgetapp.ChangeSet
@@ -25,6 +26,7 @@ import slussen.testing.ChangesRead
 import slussen.testing.ExampleData
 import slussen.testing.ExampleData.USD
 import slussen.testing.ExampleData.amount
+import slussen.testing.FakeBudgetApp
 import slussen.testing.TestSlice
 import java.time.Duration
 import java.time.Instant
@@ -37,8 +39,8 @@ import java.time.LocalDate
  * Upload Window of 7 days a Bank Transaction of 2026-10-06 is Too Old and one of 2026-10-13 New. Every name, amount and
  * identifier is invented (C-005).
  */
-class StoredStatusesFixture {
-    val slice = TestSlice()
+class StoredStatusesFixture(budgetAppProfile: BudgetAppProfile = FakeBudgetApp.PROFILE) {
+    val slice = TestSlice(budgetAppProfile = budgetAppProfile)
     val now: Instant = slice.clock.instant()
     private var nextId = 8000L
 

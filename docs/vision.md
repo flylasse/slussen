@@ -187,8 +187,8 @@ continue its history, identities or Import Identifiers.
 - **The Operator sets the pace.** Every waiting time, window and limit that Slussen itself chooses can be changed
   by the Operator, and ships with a sensible default. Only limits set by others (the law, a Bank, a Data Provider
   or the Budget App) are fixed, and Slussen says where they come from. One exception: the Matching Date Window,
-  YNAB's own rule, is an Operator Setting the Operator can raise when YNAB changes its rule, 10 days by default and
-  never below 10 (S-B-113, proposed).
+  the Budget App's own rule, is an Operator Setting the Operator can raise when the Budget App changes its rule; its
+  default and floor are the value the Budget App's part declares (S-B-113, proposed).
 - **Sensitive data.** By default, logs contain no transaction data or Bank Account numbers. The Operator can switch
   on Detailed Logging that includes them, for troubleshooting; those logs stay on the device. Credentials and
   Bank Sessions are never written to logs, even then. Neither logs, credentials nor Bank Sessions are ever included

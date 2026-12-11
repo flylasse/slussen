@@ -250,4 +250,14 @@ class UC006CompositionCheckTest : UploadsFixture(FakeBudgetApp.PROFILE.copy(impo
         )
         assertTrue(BudgetAppCompositionCheck.problems(FakeBudgetApp.PROFILE).isEmpty())
     }
+
+    @Test
+    @UseCase(id = "UC-010", scenario = "Main Success Scenario", businessRules = ["BR-012"])
+    @DisplayName("UC-010 BR-012 (S-B-113, proposed), ADR-001 §4.2.4: the Matching Date Window a Budget App's part declares is the setting's default and floor, so the composition check accepts any whole number of days from 1 to the top of the setting's range, 366, and refuses 0, a negative number and anything above 366")
+    fun theDeclaredMatchingDateWindowIsChecked() {
+        fun problems(days: Int) = BudgetAppCompositionCheck.problems(FakeBudgetApp.PROFILE.copy(matchingDateWindowDays = days))
+
+        listOf(1, 14, 366).forEach { assertTrue(problems(it).isEmpty(), "$it days") }
+        listOf(-1, 0, 367).forEach { assertEquals(listOf(CompositionProblem.MatchingDateWindow), problems(it), "$it days") }
+    }
 }

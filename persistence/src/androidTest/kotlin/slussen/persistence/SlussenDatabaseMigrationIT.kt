@@ -69,12 +69,15 @@ class SlussenDatabaseMigrationIT {
 
     /**
      * What every Migration keeps (ADR-002 §7): every value of [tables], read column by column, except the identifier key
-     * version 7 adds to `bank_account` and the Import Identifiers of `bank_transaction` it rewrites (S-B-101), which the
-     * tests check apart.
+     * version 7 adds to `bank_account` and the Import Identifiers of `bank_transaction` it rewrites (S-B-101), and the
+     * Matching Date Window version 8 adds to `operator_settings` (S-B-116, proposed), which the tests check apart.
      */
     private fun SupportSQLiteDatabase.kept(tables: List<String>): Map<String, List<List<String?>>> = tables.associateWith { table ->
         val columns = select("PRAGMA table_info(`$table`)").map { it[1]!! }
-            .filterNot { (table == "bank_account" && it == "import_identifier_key") || (table == "bank_transaction" && it == "import_identifier") }
+            .filterNot {
+                (table == "bank_account" && it == "import_identifier_key") || (table == "bank_transaction" && it == "import_identifier") ||
+                    (table == "operator_settings" && it == "matching_date_window_days")
+            }
         select("SELECT ${columns.joinToString(", ") { "`$it`" }} FROM `$table` ORDER BY rowid")
     }
 
@@ -538,9 +541,43 @@ class SlussenDatabaseMigrationIT {
         }
     }
 
+    @Test
+    @DisplayName("NFR-017, S-B-116: E-06, slussen.db at version 7 with rows in every table migrates to version 8, Room validates it, every row and value is kept, and the one Operator Settings record gets no Matching Date Window, so the value the Budget App's part declares applies (UC-010 BR-012)")
+    fun version7MigratesToVersion8() {
+        val name = "migration-version-7.db"
+        helper.createDatabase(name, 6).use { it.inventedVersion6Data() }
+        val (tables, before) = helper.runMigrationsAndValidate(name, 7, true, SlussenMigrations.ALL.single { it.startVersion == 6 }).use { db ->
+            val tables = db.tables()
+            tables to db.kept(tables)
+        }
+
+        helper.runMigrationsAndValidate(name, CURRENT_VERSION, true, *SlussenMigrations.ALL).use { db ->
+            assertEquals(before, db.kept(tables))
+            assertEquals(listOf(listOf<String?>(null)), db.select("SELECT matching_date_window_days FROM operator_settings"))
+            assertTrue(db.select("PRAGMA foreign_key_check").isEmpty())
+            assertEquals(listOf(listOf("ok")), db.select("PRAGMA integrity_check"))
+        }
+    }
+
+    @Test
+    @DisplayName("NFR-017, S-B-116: E-06, a version 7 slussen.db as the Operator's phone holds it is upgraded by the app itself at its start, never cleared: its Operator Settings are read back as they were, with no Matching Date Window of their own (UC-010 BR-012)")
+    fun theAppUpgradesAnInstalledVersion7() = runBlocking {
+        helper.createDatabase(SlussenDatabases.MAIN_FILE, 6).use { it.inventedVersion6Data() }
+        helper.runMigrationsAndValidate(SlussenDatabases.MAIN_FILE, 7, true, SlussenMigrations.ALL.single { it.startVersion == 6 }).close()
+
+        val main = SlussenDatabases.openMain(DeviceFiles.context)
+        try {
+            val settings = RoomOperatorSettingsStore(main.settings()).current()
+            assertEquals(14, settings.uploadWindowDays)
+            assertEquals(null, settings.matchingDateWindowDays)
+        } finally {
+            main.close()
+        }
+    }
+
     private companion object {
         /** The schema version of `slussen.db` this build creates and migrates to (ADR-002 §7). */
-        const val CURRENT_VERSION = 7
+        const val CURRENT_VERSION = 8
 
         /** The keys the Migration to version 7 gives the invented Bank Accounts from their stored fingerprints (ADR-008 §2a, S-B-101). */
         val INVENTED_KEYS: List<List<String?>> = listOf(listOf("1", "N:fp-acct-4410"), listOf("2", "N:fp-acct-0907"))

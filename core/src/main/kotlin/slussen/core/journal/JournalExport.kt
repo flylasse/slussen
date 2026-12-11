@@ -179,7 +179,7 @@ class JournalExport(
         val today = today()
         // UC-011 BR-008: From the day of the oldest entry back by the read period of a Budget's first read, up to and including the day of the export; with no entry, from the day of the export back by that read period.
         val from = bounds?.let { LocalDate.ofInstant(it.oldestRecordedAt, clock.zone) } ?: today
-        val firstDate = ComparisonRules.readFrom(current, from)
+        val firstDate = ComparisonRules.readFrom(current, plugins.budgetApp.profile.matchingDateWindowDays, from)
         val dates = firstDate..today
         val served = connections.budgets().filter { it.served }
         // A2 of UC-011: without entered credentials, or with credentials already refused, the Budget App is not contacted (UC-014 BR-005).

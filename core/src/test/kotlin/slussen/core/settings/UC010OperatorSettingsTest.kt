@@ -36,6 +36,7 @@ class UC010OperatorSettingsTest {
     private val fixture = StoredStatusesFixture()
     private val slice = fixture.slice
     private val settings = slice.generalSettings
+    private val declared: Int = slice.plugins.budgetApp.profile.matchingDateWindowDays
 
     /** BR-001 and BR-002 as UC-010 states them: the default and the allowed range of each, written here from the rule. */
     private val ruled: Map<NumberSetting, Pair<Int, IntRange>> = mapOf(
@@ -54,7 +55,12 @@ class UC010OperatorSettingsTest {
         NumberSetting.OutdatedBalanceLimit to (36 to 1..720),
         NumberSetting.ConsentWarningLeadTime to (7 to 1..60),
         NumberSetting.BackupWarningThreshold to (80 to 50..95),
+        // BR-012 (S-B-113, proposed): the value the Budget App's part declares is the default and the floor; the test Budget App declares 10.
+        NumberSetting.MatchingDateWindow to (declared to declared..366),
     )
+
+    /** The stored value of [setting], the Matching Date Window with none set read as the declared value (UC-010 BR-012). */
+    private fun stored(setting: NumberSetting): Int = setting.valueIn(slice.settings.settings.withMatchingDateWindowOf(declared))
 
     /** The journal's words for the change of each from its default to [value], as UC-011 BR-001 asks: before and after. */
     private fun journaled(setting: NumberSetting, value: Int): String {
@@ -75,6 +81,7 @@ class UC010OperatorSettingsTest {
             NumberSetting.OutdatedBalanceLimit -> "Outdated-balance limit changed from $default to $value hours"
             NumberSetting.ConsentWarningLeadTime -> "Consent warning lead time changed from $default to $value days"
             NumberSetting.BackupWarningThreshold -> "Backup warning threshold changed from $default% to $value%"
+            NumberSetting.MatchingDateWindow -> "Matching Date Window changed from $default to $value days"
         }
     }
 
@@ -100,7 +107,7 @@ class UC010OperatorSettingsTest {
         val outcome = settings.change(setting, bound)
 
         assertEquals(bound, (outcome as SettingOutcome.Stored).value)
-        assertEquals(bound, setting.valueIn(slice.settings.settings))
+        assertEquals(bound, stored(setting))
         assertEquals(bound, settings.shown().number(setting).value)
         // ADR-007 §6 step 2: the storage operation raises state_version once, and the conclusions that follow it (O-5) once more.
         val followedByConclusions = setting in setOf(NumberSetting.UploadWindow, NumberSetting.TransferPairingDays, NumberSetting.LonelyTransferGracePeriod)
@@ -121,7 +128,7 @@ class UC010OperatorSettingsTest {
         assertEquals(SettingOutcome.OutsideRange(range), settings.change(setting, range.first - 1))
         assertEquals(SettingOutcome.OutsideRange(range), settings.change(setting, range.last + 1))
 
-        assertEquals(default, setting.valueIn(slice.settings.settings))
+        assertEquals(default, stored(setting))
         assertEquals(version, slice.stateVersion.value)
         assertTrue(slice.journalRecorder.entries.isEmpty())
     }
@@ -136,7 +143,7 @@ class UC010OperatorSettingsTest {
 
         assertEquals(SettingOutcome.NotStored, settings.change(setting, if (default == range.last) range.first else range.last))
 
-        assertEquals(default, setting.valueIn(slice.settings.settings))
+        assertEquals(default, stored(setting))
         assertTrue(slice.journalRecorder.entries.isEmpty())
     }
 

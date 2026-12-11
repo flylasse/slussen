@@ -40,7 +40,7 @@ class UC003PeriodReadOwedTest {
     private val fixture = StoredStatusesFixture()
     private val slice = fixture.slice
     private val today: LocalDate = LocalDate.of(2026, 10, 15)
-    private val matchingDays: Long = slice.settings.settings.matchingDateWindowDays.toLong()
+    private val matchingDays: Long = slice.settings.settings.matchingDateWindowOf(slice.plugins.budgetApp.profile.matchingDateWindowDays).toLong()
 
     private suspend fun owed(name: String): Boolean = slice.copyStore.periodReadOwed(fixture.budgetId(name))
 

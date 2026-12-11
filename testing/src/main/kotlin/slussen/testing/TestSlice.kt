@@ -141,20 +141,23 @@ class TestSlice(
     val providerSettings = DataProviderSettings(plugins, registry, coordinator, journal)
     /** What the app's log reads Detailed Logging from (ADR-006): the value the last change stored, from the stored record. */
     var detailedLoggingApplied: Boolean = settings.settings.detailedLogging
-    val generalSettings = GeneralSettings(settings, comparison, connectionStore, copyStore, journal, applied = { detailedLoggingApplied = it.detailedLogging }, clock = clock)
+    val generalSettings = GeneralSettings(
+        settings, comparison, connectionStore, copyStore, journal, plugins.budgetApp.profile.matchingDateWindowDays,
+        applied = { detailedLoggingApplied = it.detailedLogging }, clock = clock,
+    )
     /** UC-010 A7, A8: the Card Payment Descriptions and Bank Transfer Descriptions, on the stored copy's lists. */
     val descriptionLists = DescriptionLists(settings, comparison, connectionStore, copyStore, journal)
     /** UC-004: the Review Decisions, on the stored data the Comparison concludes from. */
     val review = ReviewDecisions(
         connectionStore, copyStore, copyStore, coordinator, settings, journal, clock,
-        plugins.budgetApp.profile.refusesReusedImportIdentifier,
+        plugins.budgetApp.profile.matchingDateWindowDays, plugins.budgetApp.profile.refusesReusedImportIdentifier,
         notListed = { comparisonNotices.budgetAccountsNotListed() },
         budgetAppLinksTransfers = plugins.budgetApp.profile.supportsLinkedTransfers,
         linkedSends = { uploadStore.linkedSends() },
     )
     /** UC-005: the Transfer Decisions, on the stored data the Comparison concludes from. */
     val transferDecisions = TransferDecisions(
-        connectionStore, copyStore.transferStore, copyStore, comparison, settings, journal, clock,
+        connectionStore, copyStore.transferStore, copyStore, comparison, settings, journal, clock, plugins.budgetApp.profile.matchingDateWindowDays,
     )
     /** The log the Bank Consent operations write to, kept for tests that search it (UC-007 BR-006). */
     val consentLog = RecordingSlussenLog(detailedLogging = true)
@@ -208,12 +211,12 @@ class TestSlice(
 
     /** UC-008 step 5: the transactions of one Bank Account with their statuses and reasons, weeks from Monday. */
     val bankAccountTransactions = BankAccountTransactions(
-        status, connectionStore, importStatusStore, copyStore, settings, clock,
+        status, connectionStore, importStatusStore, copyStore, settings, plugins.budgetApp.profile.matchingDateWindowDays, clock,
         DayOfWeek.MONDAY,
     )
 
     /** UC-005 step 1: the Transfers of one Budget with why each is guessed and whether it is eligible. */
-    val budgetTransfers = BudgetTransfers(status, connectionStore, copyStore, settings, clock)
+    val budgetTransfers = BudgetTransfers(status, connectionStore, copyStore, settings, plugins.budgetApp.profile.matchingDateWindowDays, clock)
 
     /** O-6 of UC-006 on the stored copy, the Sent Records and the coordinator's mode of the slice. */
     val uploadStore = InMemoryUploadStore(copyStore, coordinatorStore, stateVersion, connectionStore) { importStatusStore.bankTransactions }

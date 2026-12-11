@@ -4,7 +4,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,6 +29,7 @@ data class StartOverActions(
     val onOpen: () -> Unit = {},
     val onCancel: () -> Unit = {},
     val onConfirm: () -> Unit = {},
+    val onType: (String) -> Unit = {},
 )
 
 /** The row of Start Over (`settings.html#list-2`), its state while it runs (`#start-over-running`) and its answer (`#start-over-unavailable`, `#start-over-failed`). */
@@ -45,16 +49,31 @@ internal fun StartOverControl(ui: StartOverUi, actions: StartOverActions) {
     ui.answer?.let { AnswerLine(AnswerUi(it, AnswerKind.Unchanged)) }
 }
 
-/** The statement and its confirmation (`#start-over`), as clearing the Decision Journal asks: Cancel, or the red action that names what it does. */
+/**
+ * The statement and its confirmation (`#start-over`, `#start-over-word-typed`): Cancel, or the red action that names
+ * what it does, enabled only once the word shown is typed exactly (UC-010 A12 step 2; S-B-112, proposed).
+ */
 @Composable
 internal fun StartOverDialog(dialog: StartOverDialogUi, actions: StartOverActions) {
     AlertDialog(
         onDismissRequest = actions.onCancel,
         title = { Text(dialog.title) },
-        text = { Text(dialog.text) },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text(dialog.text)
+                Text(dialog.prompt, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+                OutlinedTextField(
+                    value = dialog.typed,
+                    onValueChange = actions.onType,
+                    modifier = Modifier.fillMaxWidth().testTag("start-over-word"),
+                    singleLine = true,
+                    placeholder = { Text("Type ${dialog.word}") },
+                )
+            }
+        },
         confirmButton = {
-            TextButton(onClick = actions.onConfirm, modifier = Modifier.testTag("confirm-start-over")) {
-                Text(dialog.confirm, color = SlussenColors.Red)
+            TextButton(onClick = actions.onConfirm, enabled = dialog.confirmable, modifier = Modifier.testTag("confirm-start-over")) {
+                Text(dialog.confirm, color = if (dialog.confirmable) SlussenColors.Red else SlussenColors.Text3)
             }
         },
         dismissButton = { TextButton(onClick = actions.onCancel) { Text("Cancel") } },

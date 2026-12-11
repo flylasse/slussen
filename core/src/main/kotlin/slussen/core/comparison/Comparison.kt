@@ -277,7 +277,7 @@ class Comparison(
         // Assumed (conservative): a plan that captured no cursor cannot be checked; it counts as changed and nothing is stored.
         if (since == null) return UnchangedCheck.Changed(null)
         val context = credentials.context(ServiceKey.budgetApp, permit, credential)
-        val from = ComparisonRules.readFrom(settings.current(), today())
+        val from = ComparisonRules.readFrom(settings.current(), plugins.budgetApp.profile.matchingDateWindowDays, today())
         return when (val read = plugins.budgetApp.reader.readChanges(budget.budgetAppReference, since, from, context)) {
             // UC-006 BR-004: An answer with no changed transaction leaves the Budget App unchanged; one changed transaction in any of its Budget Accounts is a change.
             is ReadResult.Answered -> if (read.value.transactions.isEmpty()) UnchangedCheck.Unchanged else UnchangedCheck.Changed(read.value)
@@ -345,7 +345,7 @@ class Comparison(
     private suspend fun readOne(budget: StoredBudget, listed: List<BudgetRead>, context: RequestContext): BudgetReadOutcome? {
         val since = copies.changeCursorOf(budget.id)
         // UC-003 BR-016: The first read of a Budget covers the read period; every later read takes all changes since the previous one.
-        val from = ComparisonRules.readFrom(settings.current(), today())
+        val from = ComparisonRules.readFrom(settings.current(), plugins.budgetApp.profile.matchingDateWindowDays, today())
         val periodOwed = since != null && copies.periodReadOwed(budget.id)
         return when (val read = readChanges(budget, since, from, periodOwed, context)) {
             is ReadResult.Answered -> {
@@ -435,7 +435,7 @@ class Comparison(
      * in O-4 before this runs, gives it its statuses.
      */
     private suspend fun conclude(budgetIds: Set<Long>, comparedAt: Instant? = null): List<StatusChange> {
-        val windows = ComparisonWindows.of(settings.current(), today())
+        val windows = ComparisonWindows.of(settings.current(), plugins.budgetApp.profile.matchingDateWindowDays, today())
         // The other writes of statuses from stored data, the Review Decisions and Transfer Decisions, are refused on such a Budget (UC-004 A12, UC-005 A11; `ReviewDecisions`, `TransferDecisions`, checked again in O-13's transaction), so this holds for every path.
         // UC-003 BR-016: Until the read of its read period, no conclusion from stored data changes the Transaction Statuses of a Budget that owes it; they stay as the latest Comparison that read it left them.
         val owing = connections.budgets().filter { copies.periodReadOwed(it.id) }

@@ -208,7 +208,7 @@ class UC008CheckImportStatusViewModelTest {
 
     @Test
     @UseCase(id = "UC-008", scenario = "A7: Backed-Up Data Nears the Backup Limit", businessRules = ["BR-010"], requirements = ["NFR-019", "C-015"])
-    @DisplayName("A7 (overview.html#backup-warning, issue #26): the backup size warning names the current size and Android's limit, and says that Slussen has no action that makes it smaller and that none is needed")
+    @DisplayName("A7, BR-010 (overview.html#backup-warning, issue #26; S-B-114, proposed): the backup size warning names the current size and Android's limit, says honestly what a lost phone then loses since the last backup, that First Upload Matching only prevents duplicates, and that Slussen has no action that makes it smaller")
     fun backupWarningIsShown() {
         household()
         slice.backupSize.bytes = (21.3 * 1024 * 1024).toLong()
@@ -216,8 +216,9 @@ class UC008CheckImportStatusViewModelTest {
         assertEquals(
             NoticeUi(
                 "Backed-up data nears Android's backup limit",
-                "21.3 MB of 25.0 MB, Android's limit · above it Android backs up nothing · Slussen has no action that makes it " +
-                    "smaller, and none is needed: Slussen goes on working, and First Upload Matching covers a restore of an older backup",
+                "21.3 MB of 25.0 MB, Android's limit · above it Android backs up nothing · Slussen goes on working, but a lost " +
+                    "phone then loses everything changed since the last backup: Account Mappings, Operator Settings and decisions; " +
+                    "First Upload Matching only prevents duplicates · Slussen has no action that makes it smaller",
             ),
             overview().backupWarning,
         )
@@ -270,7 +271,7 @@ class UC008CheckImportStatusViewModelTest {
 
     @Test
     @UseCase(id = "UC-008", scenario = "A1: Stored Data Cannot Be Read", businessRules = ["BR-009", "BR-012"], requirements = ["NFR-005"])
-    @DisplayName("A1, BR-012 (overview.html#damaged-critical, review 2): the stored transactions, decisions and settings started from the last good copy name checking Settings as next, and point to First Upload Matching only while one is open and shown below")
+    @DisplayName("A1, BR-012 (overview.html#damaged-critical, review 2; S-B-115, proposed): the stored transactions, decisions and settings started from the last good copy say that the Operator Settings and decisions went back to that copy too, name checking Settings as next, and point to First Upload Matching only while one is open and shown below")
     fun unreadableDecisionCriticalData() {
         val damaged = UiFixture(
             startKind = StartKind.LastGoodCopy,
@@ -284,8 +285,9 @@ class UC008CheckImportStatusViewModelTest {
             startKind = StartKind.LastGoodCopy,
         )
 
+        // S-B-115 (proposed): the notice says that the Operator Settings and decisions went back to the last good copy too.
         val checkSettings = "Started from its last good copy, made at an earlier start · the unreadable original is kept on this device · " +
-            "check in Settings that your Budgets, Bank Accounts and Account Mappings are as you left them"
+            "your Operator Settings and decisions went back to that copy too · check in Settings that your Budgets, Bank Accounts and Account Mappings are as you left them"
         assertEquals(
             listOf(NoticeUi("Stored data could not be read: stored transactions, decisions and settings", "$checkSettings, and see First Upload Matching below")),
             open.unreadableNotices,

@@ -38,9 +38,11 @@ class TransferDecisions(
     private val settings: OperatorSettingsStore,
     private val journal: DecisionJournal,
     private val clock: Clock,
+    /** The Matching Date Window the Budget App's part declares (C-009), the default and floor of the Operator Setting (UC-010 BR-012). */
+    private val matchingDateWindowDays: Int,
 ) {
     private suspend fun windows(): ComparisonWindows =
-        ComparisonWindows.of(settings.current(), LocalDate.ofInstant(clock.instant(), clock.zone))
+        ComparisonWindows.of(settings.current(), matchingDateWindowDays, LocalDate.ofInstant(clock.instant(), clock.zone))
 
     /** The served Budget the Bank Account of the Bank Transaction [storedBankTransaction] is mapped into, or null. */
     private suspend fun budgetOf(storedBankTransaction: StoredBankTransaction): StoredBudget? {

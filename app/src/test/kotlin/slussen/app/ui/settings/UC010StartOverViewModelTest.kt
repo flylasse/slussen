@@ -83,6 +83,34 @@ class UC010StartOverViewModelTest {
     }
 
     @Test
+    @UseCase(id = "UC-010", scenario = "A12: Start Over")
+    @DisplayName("A12 step 2 (S-B-112, proposed): the dialog shows the word DELETE to type; until it is typed exactly as shown, Delete everything is disabled and confirming deletes nothing and asks nothing: part of it, another case or a space added confirms nothing")
+    fun theTypedWordConfirms() = runTest {
+        val vm = viewModel()
+        vm.open()
+        assertEquals("To confirm, type DELETE", checkNotNull(vm.state.value.dialog).prompt)
+        assertFalse(checkNotNull(vm.state.value.dialog).confirmable)
+
+        listOf("", "DEL", "delete", "Delete", "DELETE ", " DELETE", "DELETED").forEach { typed ->
+            vm.type(typed)
+            assertFalse(checkNotNull(vm.state.value.dialog).confirmable, typed)
+            vm.confirm()
+            assertEquals(typed, checkNotNull(vm.state.value.dialog).typed)
+            assertNull(vm.state.value.running, typed)
+        }
+        assertTrue(slice.bankConsent.revoked.isEmpty())
+        assertFalse(slice.startOverStore.recorded)
+
+        vm.type("DELETE")
+
+        assertTrue(checkNotNull(vm.state.value.dialog).confirmable)
+        vm.cancel()
+        vm.open()
+        assertEquals("", checkNotNull(vm.state.value.dialog).typed, "a dialog opened again starts with an empty field")
+        assertFalse(slice.startOverStore.recorded)
+    }
+
+    @Test
     @UseCase(id = "UC-010", scenario = "A12: Start Over", requirements = ["NFR-023"])
     @DisplayName("A12 step 4, NFR-023: once confirmed, the row says what is asked before anything is sent and that nothing is deleted yet; the process is then started again with the Banks to name")
     fun confirmedShowsItsStateAtItsControl() = runTest {
@@ -93,6 +121,7 @@ class UC010StartOverViewModelTest {
         }
         val vm = viewModel().also { model = it }
         vm.open()
+        vm.type(StartOverTexts.WORD)
 
         vm.confirm()
 
@@ -115,6 +144,7 @@ class UC010StartOverViewModelTest {
         val running = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launchHeld(held)
         val vm = viewModel()
         vm.open()
+        vm.type(StartOverTexts.WORD)
 
         vm.confirm()
 
@@ -139,12 +169,12 @@ class UC010StartOverViewModelTest {
     fun notNowAnswers() = runTest {
         slice.coordinatorStore.mode = CoordinatorMode.PlanOpen
         val vm = viewModel()
-        vm.open(); vm.confirm()
+        vm.open(); vm.type(StartOverTexts.WORD); vm.confirm()
         assertTrue("an Upload Plan awaits confirmation" in vm.state.value.answer.orEmpty(), vm.state.value.answer)
         slice.coordinatorStore.mode = CoordinatorMode.Normal
 
         slice.bankConsents.start(slice.openBankingKey, "Waiting Bank (FI)", browserAvailable = true)
-        vm.open(); vm.confirm()
+        vm.open(); vm.type(StartOverTexts.WORD); vm.confirm()
         assertTrue("a Consent Request for Waiting Bank (FI) waits for the Bank's result" in vm.state.value.answer.orEmpty(), vm.state.value.answer)
 
         assertEquals(
@@ -159,7 +189,7 @@ class UC010StartOverViewModelTest {
     fun notRecorded() = runTest {
         slice.startOverStore.fails = true
         val vm = viewModel()
-        vm.open(); vm.confirm()
+        vm.open(); vm.type(StartOverTexts.WORD); vm.confirm()
 
         val answer = vm.state.value.answer.orEmpty()
         assertEquals(
@@ -193,7 +223,7 @@ class UC010StartOverViewModelTest {
         slice.bankConsents.complete(ScriptedBankConsent.answer(ExampleData.CONSENT_RETURN_ADDRESS, "code=c&state=${slice.bankConsent.stateTexts().last()}"))
         slice.bankConsent.revokeAnswer = { RevokeResult.Ended.also { slice.vault.failsToRead = true } }
         val vm = viewModel()
-        vm.open(); vm.confirm()
+        vm.open(); vm.type(StartOverTexts.WORD); vm.confirm()
 
         assertEquals(
             "Not started over: the stored data could not be read. Nothing was deleted. Already asked: $aurora, ended. " +

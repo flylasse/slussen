@@ -454,10 +454,10 @@ object Texts {
         Remedy.StartOver -> "Start Over"
     }
 
-    // UC-008 BR-010: The backup size warning says that Slussen offers no action that makes the backed-up data smaller and that none is needed; only Start Over (UC-010 A12) would, by deleting everything.
+    // UC-008 BR-010: The backup size warning says honestly what a lost or replaced phone then loses since Android's last backup, that First Upload Matching only prevents duplicates, and that Slussen has no action that makes the data smaller (S-B-114, proposed).
     const val NO_BACKUP_ACTION =
-        "Slussen has no action that makes it smaller, and none is needed: Slussen goes on working, and First Upload Matching " +
-            "covers a restore of an older backup"
+        "Slussen goes on working, but a lost phone then loses everything changed since the last backup: Account Mappings, " +
+            "Operator Settings and decisions; First Upload Matching only prevents duplicates · Slussen has no action that makes it smaller"
 
     /**
      * UC-008 A1 (`overview.html#damaged`, `#damaged-critical`): the notice of a part that could not be read, which points to
@@ -467,9 +467,10 @@ object Texts {
         val kept = "the unreadable original is kept on this device"
         val below = if (firstUploadMatchingShown) ", and see First Upload Matching below" else ""
         val detail = when (notice.part) {
-            // UC-008 BR-012: Started from its last good copy, the notice names checking the Budgets, Bank Accounts and Account Mappings in Settings, and the First Upload Matching shown with it.
+            // UC-008 BR-012: Started from its last good copy, the notice says the Operator Settings and decisions went back to that copy too (S-B-115, proposed), and names checking the Budgets, Bank Accounts and Account Mappings in Settings, and the First Upload Matching shown with it.
             StoredPart.TransactionsDecisionsAndSettings -> if (notice.startedFromLastGoodCopy) {
-                "Started from its last good copy, made at an earlier start · $kept · check in Settings that your Budgets, Bank " +
+                "Started from its last good copy, made at an earlier start · $kept · your Operator Settings and decisions went " +
+                    "back to that copy too · check in Settings that your Budgets, Bank " +
                     "Accounts and Account Mappings are as you left them$below"
             } else {
                 // UC-008 BR-012: Started from empty records, no Bank Account is added, so the notice stands above the card of BR-011 and names setting Slussen up again with it.

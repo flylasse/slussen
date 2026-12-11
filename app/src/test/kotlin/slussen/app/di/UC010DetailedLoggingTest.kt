@@ -58,6 +58,7 @@ class UC010DetailedLoggingTest {
         val slice = TestSlice()
         val settings = slussen.core.settings.GeneralSettings(
             slice.settings, slice.comparison, slice.connectionStore, slice.copyStore, slice.journal,
+            declaredMatchingDateWindowDays = slice.plugins.budgetApp.profile.matchingDateWindowDays,
             applied = { switch.set(it.detailedLogging) },
         )
 

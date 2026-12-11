@@ -14,6 +14,7 @@ internal object SettingTexts {
     fun name(setting: NumberSetting): String = when (setting) {
         NumberSetting.UploadWindow -> "Upload Window"
         NumberSetting.FileUploadWindow -> "File upload window"
+        NumberSetting.MatchingDateWindow -> "Matching Date Window"
         NumberSetting.FetchPeriod -> "Fetch period"
         NumberSetting.FetchSchedule -> "Fetch Schedule"
         NumberSetting.DefaultWait -> "Default wait"
@@ -32,7 +33,7 @@ internal object SettingTexts {
     /** The setting as a sentence names it, for "Tap the … to try again". */
     fun inText(setting: NumberSetting): String = when (setting) {
         NumberSetting.UploadWindow, NumberSetting.FetchSchedule, NumberSetting.RequestLimitWarningPause, NumberSetting.UploadPlanLifetime,
-        NumberSetting.ConsentRequestLifetime, NumberSetting.LonelyTransferGracePeriod,
+        NumberSetting.ConsentRequestLifetime, NumberSetting.LonelyTransferGracePeriod, NumberSetting.MatchingDateWindow,
         -> name(setting)
         else -> name(setting).replaceFirstChar { it.lowercase() }
     }
@@ -44,7 +45,7 @@ internal object SettingTexts {
 
     private fun unitOf(setting: NumberSetting): Measure = when (setting) {
         NumberSetting.UploadWindow, NumberSetting.FileUploadWindow, NumberSetting.FetchPeriod, NumberSetting.LonelyTransferGracePeriod,
-        NumberSetting.ConsentWarningLeadTime,
+        NumberSetting.ConsentWarningLeadTime, NumberSetting.MatchingDateWindow,
         -> Measure.Days
         NumberSetting.DefaultWait, NumberSetting.RequestLimitWarningPause, NumberSetting.OutdatedBalanceLimit -> Measure.Hours
         NumberSetting.RequestTimeout -> Measure.Seconds
@@ -110,9 +111,16 @@ internal object SettingTexts {
     /** The default in a hint and an answer, without its unit except a share ("default 30", "80% by default"). */
     fun bare(setting: NumberSetting, value: Int): String = if (unitOf(setting) == Measure.Percent) "$value%" else "$value"
 
-    /** The hint under the name (`settings.html#list`, `#list-2`). */
-    fun hint(shown: NumberSettingShown): String {
+    /**
+     * The hint under the name (`settings.html#list`, `#list-2`); the Matching Date Window's says to set it to the Budget
+     * App's own matching rule and shows the value its part declares, its default, as "<Budget App>: <days> days" (UC-010 BR-012).
+     */
+    fun hint(shown: NumberSettingShown, budgetAppName: String): String {
         val setting = shown.setting
+        // UC-010 BR-012: The line says to set it to the Budget App's own matching rule and shows the value the Budget App's part declares.
+        if (setting == NumberSetting.MatchingDateWindow) {
+            return "Set it to $budgetAppName's own matching rule · $budgetAppName: ${shown.defaultValue} days · ${range(setting, shown.range)}"
+        }
         val what = when (setting) {
             NumberSetting.UploadWindow -> "Days back · "
             NumberSetting.FileUploadWindow -> "Days back, every File Format · "
@@ -126,6 +134,7 @@ internal object SettingTexts {
             NumberSetting.LonelyTransferGracePeriod -> "Days · "
             NumberSetting.ConsentWarningLeadTime -> "Days before expiry · "
             NumberSetting.BackupWarningThreshold -> "Share of Android's backup size limit · "
+            NumberSetting.MatchingDateWindow -> ""
         }
         val default = if (what.isEmpty()) "Default" else "default"
         return "$what$default ${bare(setting, shown.defaultValue)} · ${range(setting, shown.range)}"
@@ -184,8 +193,8 @@ internal object SettingTexts {
         return "$will (the Fetch Schedule, $default by default, an Operator Setting). A Scheduled Fetch only fetches and compares; it never uploads."
     }
 
-    /** Step 2: what the dialog says the setting is and what a change does. */
-    fun explanation(shown: NumberSettingShown): String {
+    /** Step 2: what the dialog says the setting is and what a change does; [budgetAppName] names the Budget App. */
+    fun explanation(shown: NumberSettingShown, budgetAppName: String): String {
         val setting = shown.setting
         val defaults = "${value(setting, shown.defaultValue)} by default, ${range(setting, shown.range)}${rangeUnit(setting)}"
         val statusesAgain = "Every stored Bank Transaction gets its Transaction Status again under the new value, from stored data."
@@ -218,7 +227,23 @@ internal object SettingTexts {
                 "How many days before a Bank Consent expires Slussen warns, an Operator Setting: $defaults."
             NumberSetting.BackupWarningThreshold ->
                 "At what share of the backup size limit Android sets Slussen warns, an Operator Setting: $defaults."
+            // UC-010 BR-012: The help explains the Matching Date Window in plain words with an example, and that raising it owes a full read.
+            NumberSetting.MatchingDateWindow -> matchingDateWindowHelp(shown, budgetAppName)
         } + applies(setting, null)?.let { " $it" }.orEmpty()
+    }
+
+    /**
+     * UC-010 BR-012 (`#matching-date-window`): the plain explanation with its worked example, the declared value as its
+     * default and floor, and that raising it owes a full read of the Budget App before any Upload Plan.
+     */
+    fun matchingDateWindowHelp(shown: NumberSettingShown, budgetAppName: String): String {
+        val app = budgetAppName
+        val example = 30
+        return "$app can pair an import with an entry up to that many days apart, so Slussen keeps that many extra days of " +
+            "$app: a $example-day Upload Window keeps ${example + shown.defaultValue}. Too low risks a double upload; too high only " +
+            "reads more. Change it only when $app changes its rule. An Operator Setting: by default the value $app's part declares, " +
+            "$app: ${shown.defaultValue} days, never below it, up to ${shown.range.last} days. Raising it owes a full read of $app " +
+            "before any Upload Plan."
     }
 
     /** Step 4: from when the new value applies; null for one that a Transaction Status depends on (step 5 says it). */

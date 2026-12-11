@@ -86,7 +86,8 @@ class ImportTransactionFile(
 
     private suspend fun imported(bankAccountId: Long, file: ByteArray, permit: OperationPermit): FileImportOutcome {
         val (bankAccount, matchingDateWindowDays) = try {
-            connections.bankAccounts().firstOrNull { it.id == bankAccountId } to settings.current().matchingDateWindowDays
+            connections.bankAccounts().firstOrNull { it.id == bankAccountId } to
+                settings.current().matchingDateWindowOf(plugins.budgetApp.profile.matchingDateWindowDays)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {

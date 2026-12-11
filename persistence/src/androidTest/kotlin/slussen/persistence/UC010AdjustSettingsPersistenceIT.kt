@@ -104,6 +104,36 @@ class UC010AdjustSettingsPersistenceIT {
     }
 
     @Test
+    @UseCase(id = "UC-010", scenario = "Main Success Scenario", businessRules = ["BR-006", "BR-012"])
+    @DisplayName("BR-012 (S-B-113, S-B-116, proposed): a new slussen.db holds no Matching Date Window, so the declared value applies; a raise at or above the floor the change carries is stored with the read owed and kept after a restart; one below that floor, or one without a floor, is refused and changes nothing")
+    fun theMatchingDateWindowKeepsTheDeclaredFloor() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        val ids = budgets(storage)
+        assertNull(storage.settings.current().matchingDateWindowDays)
+
+        storage.settings.store(
+            SettingChange(SettingValue.Number(NumberSetting.MatchingDateWindow, 14), SettingFollowUp.PeriodReadOwed, matchingDateWindowFloor = 14),
+        )
+        val version = storage.stateVersion()
+        val belowTheFloor = runCatching {
+            storage.settings.store(SettingChange(SettingValue.Number(NumberSetting.MatchingDateWindow, 13), SettingFollowUp.StatusesAgain, matchingDateWindowFloor = 14))
+        }
+        val withoutAFloor = runCatching {
+            storage.settings.store(SettingChange(SettingValue.Number(NumberSetting.MatchingDateWindow, 20), SettingFollowUp.PeriodReadOwed))
+        }
+        storage.close()
+        val restarted = SlussenStorage.open(DeviceFiles.context, clock)
+
+        assertTrue(belowTheFloor.exceptionOrNull() is IllegalStateException, "$belowTheFloor")
+        assertTrue(withoutAFloor.exceptionOrNull() is IllegalStateException, "$withoutAFloor")
+        assertEquals(OperatorSettings.DEFAULT.copy(matchingDateWindowDays = 14), restarted.settings.current())
+        assertEquals(version, restarted.stateVersion())
+        assertTrue(restarted.comparisons.periodReadOwed(ids.getValue("Household")))
+        assertFalse(restarted.comparisons.comparisonPending())
+        restarted.close()
+    }
+
+    @Test
     @UseCase(id = "UC-010", scenario = "A5: Switch On Detailed Logging", businessRules = ["BR-006"])
     @DisplayName("A5, A9, BR-006: Detailed Logging and Upload as Cleared are stored with state_version raised and nothing following them, and kept after a restart")
     fun switchesAreStoredAndKept() = runBlocking {

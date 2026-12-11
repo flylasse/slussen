@@ -571,7 +571,7 @@ fun SlussenScreens(services: UiServices, consentAnswers: ConsentAnswers, started
                             startedOver = startedOverCard,
                             onCloseStartedOver = startedOver::close,
                             startOver = startOverUi.takeIf { services.startOver != null },
-                            startOverActions = StartOverActions(startOverVm::open, startOverVm::cancel, startOverVm::confirm),
+                            startOverActions = StartOverActions(startOverVm::open, startOverVm::cancel, startOverVm::confirm, startOverVm::type),
                         )
                     }
                 }

@@ -22,8 +22,24 @@ import slussen.core.settings.StartOverOutcome
 import slussen.core.settings.StartOverStatement
 import slussen.core.settings.StartOverUnavailable
 
-/** The statement and confirmation of Start Over (`settings.html#start-over`), like clearing the Decision Journal asks. */
-data class StartOverDialogUi(val title: String, val text: String, val confirm: String)
+/**
+ * The statement and confirmation of Start Over (`settings.html#start-over`, `#start-over-word-typed`): the Operator
+ * confirms by typing [word], exactly as shown, into the field holding [typed]; until then [confirmable] is false and the
+ * deletion cannot be confirmed (UC-010 A12 step 2; S-B-112, proposed).
+ */
+data class StartOverDialogUi(
+    val title: String,
+    val text: String,
+    val confirm: String,
+    val word: String = StartOverTexts.WORD,
+    val typed: String = "",
+) {
+    /** The prompt above the field. */
+    val prompt: String get() = "To confirm, type $word"
+
+    // UC-010 A12: Until the word the statement shows is typed exactly as shown, the deletion cannot be confirmed (S-B-112, proposed).
+    val confirmable: Boolean get() = typed == word
+}
 
 /**
  * The row of Start Over at the end of Settings with its state (`#start-over-running`), its answer (`#start-over-unavailable`,
@@ -42,6 +58,9 @@ data class StartedOverCardUi(val title: String, val text: String)
 /** Slussen's own words for Start Over (`settings.html#start-over` to `#started-over`). */
 object StartOverTexts {
     const val ENTRY = "Start over…"
+
+    /** The word the Operator types to confirm Start Over, exactly as shown, case included (UC-010 A12 step 2; S-B-112, proposed). */
+    const val WORD = "DELETE"
     const val ENTRY_HINT = "Delete everything Slussen stores and start as newly installed"
     const val RESTARTING = "Starting over: Slussen deletes everything and starts again by itself"
     const val NOTHING_DELETED_YET = "Nothing is deleted yet. Slussen then deletes everything and starts again by itself."
@@ -194,10 +213,17 @@ class StartOverViewModel(private val services: UiServices) : ViewModel() {
     /** Step 2: cancelled, nothing deleted. */
     fun cancel() = current.update { it.copy(dialog = null) }
 
-    /** Step 2, confirmed: Start Over runs in the process's scope, its state at the row from before anything is sent. */
+    /** Step 2: what the Operator has typed into the field of the confirming word so far. */
+    fun type(text: String) = current.update { it.copy(dialog = it.dialog?.copy(typed = text)) }
+
+    /**
+     * Step 2, confirmed: Start Over runs in the process's scope, its state at the row from before anything is sent. A word
+     * typed otherwise than shown confirms nothing (S-B-112, proposed).
+     */
     fun confirm() {
         val startOver = services.startOver ?: return
-        if (current.value.dialog == null || !current.value.enabled) return
+        val dialog = current.value.dialog
+        if (dialog == null || !current.value.enabled || !dialog.confirmable) return
         current.value = StartOverUi(running = Texts.operation(slussen.core.operation.RunningOperation(slussen.core.operation.OperationKind.StartOver, null)), enabled = false)
         services.processScope.launch {
             val outcome = try {

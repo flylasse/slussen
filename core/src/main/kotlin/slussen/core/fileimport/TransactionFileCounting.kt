@@ -95,7 +95,7 @@ object TransactionFileCounting {
         val inserts = mutableListOf<NewBankTransaction>()
         transactions.forEachIndexed { index, transaction ->
             if (counted[index]) return@forEachIndexed
-            // UC-002 BR-003: a new transaction of the same amount as a stored one that vanished from the file, within the Matching Date Window the Budget App's part declares (the Comparison's window), has no Stable Reference.
+            // UC-002 BR-003: a new transaction of the same amount as a stored one that vanished from the file, within the Matching Date Window, the Operator Setting whose default and floor the Budget App's part declares (the Comparison's window), has no Stable Reference.
             val resemblesVanished = vanished.any { one ->
                 one.amount == transaction.amount.thousandths &&
                     abs(ChronoUnit.DAYS.between(one.bookedDate, transaction.bookedDate)) <= file.matchingDateWindowDays &&

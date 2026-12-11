@@ -54,6 +54,8 @@ class ReviewDecisions(
     private val settings: OperatorSettingsStore,
     private val journal: DecisionJournal,
     private val clock: Clock,
+    /** The Matching Date Window the Budget App's part declares (C-009), the default and floor of the Operator Setting (UC-010 BR-012). */
+    private val matchingDateWindowDays: Int,
     /** Whether the Budget App refuses a reused Import Identifier, declared by its part (UC-006 BR-007). */
     private val budgetAppRefusesReusedImportIdentifier: Boolean,
     /** UC-004 A13: the Budget Accounts the Budget App's latest list lacked, known to the process that read it (G-45). */
@@ -67,7 +69,7 @@ class ReviewDecisions(
     private val linkedSends: suspend () -> Map<Long, Long>? = { null },
 ) {
     private suspend fun windows(): ComparisonWindows =
-        ComparisonWindows.of(settings.current(), LocalDate.ofInstant(clock.instant(), clock.zone))
+        ComparisonWindows.of(settings.current(), matchingDateWindowDays, LocalDate.ofInstant(clock.instant(), clock.zone))
 
     // UC-003 BR-021: A Bank Transaction with a Sent Record is compared in the Budget of its Sent Record's Budget Account while the Budget it is mapped into has not been read, or it is mapped into none.
     /**

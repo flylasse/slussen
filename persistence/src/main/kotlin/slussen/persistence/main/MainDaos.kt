@@ -92,10 +92,8 @@ abstract class OperatorSettingsDao : StateVersionDao {
     @Transaction
     open suspend fun store(change: SettingChange) {
         val stored = checkNotNull(current()) { "The one record of the Operator Settings is stored at the first start." }
-        // UC-010 BR-012 (S-B-116): the Matching Date Window is never stored below its floor; the change is refused and nothing of it stored.
-        check(change.value.appliedTo(stored.settings()).matchingDateWindowDays >= OperatorSettings.MATCHING_DATE_WINDOW_FLOOR_DAYS) {
-            "The Matching Date Window is never stored below its floor."
-        }
+        // UC-010 BR-012 (S-B-116): the Matching Date Window is never stored below the value the Budget App's part declares, nor without it; the change is refused and nothing of it stored.
+        check(change.keepsTheMatchingDateWindowFloor(stored.settings())) { "The Matching Date Window is never stored below the value the Budget App's part declares." }
         check(update(change.value.appliedTo(stored.settings()).entity(stored.id)) == 1) { "The one record of the Operator Settings is updated." }
         // UC-001 BR-013: A Fetch Schedule of 0 switches Scheduled Fetches off and removes the schedule, a deferred Scheduled Fetch with it.
         if (change.value == SettingValue.Number(NumberSetting.FetchSchedule, 0)) removeDeferredScheduledFetch()
@@ -167,8 +165,8 @@ internal fun OperatorSettingsEntity.settings(): OperatorSettings = OperatorSetti
     backupWarningPercent = backupWarningPercent,
     detailedLogging = detailedLogging,
     uploadAsCleared = uploadAsCleared,
-    // UC-010 BR-012 (S-B-116): a Matching Date Window read back below the floor is read as the floor, never lower.
-    matchingDateWindowDays = matchingDateWindowDays.coerceAtLeast(OperatorSettings.MATCHING_DATE_WINDOW_FLOOR_DAYS),
+    // S-B-116: the Operator's Matching Date Window, or none; the core applies the declared value as its default and floor (UC-010 BR-012).
+    matchingDateWindowDays = matchingDateWindowDays,
 )
 
 /** [this] as the one record stores it, with the record's [id]. */

@@ -99,7 +99,9 @@ class UC008CheckImportStatusScreenIT {
         onNodeWithText("last good copy, made at an earlier start", substring = true).assertDoesNotExist()
         onNodeWithText("Uploads wait for First Upload Matching", substring = true).assertDoesNotExist()
         onNodeWithText("Backed-up data nears Android's backup limit").assertExists()
-        onNodeWithText("Slussen has no action that makes it smaller, and none is needed", substring = true).assertExists()
+        // S-B-114 (proposed): the warning says what a lost phone then loses since the last backup.
+        onNodeWithText("a lost phone then loses everything changed since the last backup", substring = true).assertExists()
+        onNodeWithText("Slussen has no action that makes it smaller", substring = true).assertExists()
     }
 
     @Test
