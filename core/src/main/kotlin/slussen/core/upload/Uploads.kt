@@ -141,6 +141,7 @@ class Uploads(
     init {
         // UC-006 BR-005: A changed decision replaces the open plan: the coordinator calls for the new plan within the decision's own lane operation (A3, ADR-007 §5).
         coordinator.replacesOpenPlanWith(::replaceOpenPlan)
+        coordinator.expiresDuePlanWith(::expireDueOnLane)
     }
 
     // UC-006 BR-001: Slussen writes to the Budget App only after the Operator confirms an Upload Plan; a Scheduled Fetch never prepares one.
@@ -156,7 +157,7 @@ class Uploads(
         if (problems.isNotEmpty()) return Preparation.Refused(PreparationRefusal.BudgetAppPartUnfit(problems))
         val result = coordinator.run(OperationKind.UploadPreparation, StartedBy.Operator) { permit -> prepareOnLane(scope, permit) }
         return when (result) {
-            is OperationResult.Ran -> result.value.also { if (it is Preparation.Prepared) watchExpiry(it.plan) }
+            is OperationResult.Ran -> result.value
             // UC-006 BR-005: At most one Upload Plan awaits confirmation at a time.
             is OperationResult.Refused -> Preparation.Refused(PreparationRefusal.Paused(result.reason))
         }
@@ -187,13 +188,39 @@ class Uploads(
         val bankAccountId = (scope as? UploadScope.OneBankAccount)?.bankAccountId
         return when (val stored = store(budget, bankAccountId, replacing = null) ?: return Preparation.Refused(PreparationRefusal.StoredDataUnreadable)) {
             is PlanStored.Prepared -> {
-                recordPrepared(stored.plan, budget, replaced = false)
-                Preparation.Prepared(stored.plan, uploads.itemsOf(stored.plan.id))
+                // UC-006 BR-003: The plan's expiry is watched from the moment it is stored, whatever follows.
+                watchExpiry(stored.plan)
+                shown(stored.plan, budget)
             }
             // A1: The scope holds no Eligible Transaction and no Transfer Counterpart to be marked Cleared.
             PlanStored.NothingToPlan -> Preparation.NothingToUpload
             PlanStored.NotAdmitted -> Preparation.Refused(PreparationRefusal.Paused(OperationRefusal.UploadPlanAwaitingConfirmation))
         }
+    }
+
+    /**
+     * The plan O-6 stored, recorded and read back with its items; when they cannot be read, nothing is shown and the plan
+     * is Cancelled on this lane operation, so that no plan the Operator cannot see holds the pause (NFR-023).
+     */
+    private suspend fun shown(plan: StoredUploadPlan, budget: StoredBudget): Preparation = try {
+        recordPrepared(plan, budget, replaced = false)
+        Preparation.Prepared(plan, uploads.itemsOf(plan.id))
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        val ended = try {
+            uploads.endPlan(plan.id, UploadPlanState.Cancelled)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (again: Exception) {
+            // Its timer expires it.
+            false
+        }
+        if (ended) {
+            journal.record(JournalEventKind.UploadPlan, "Upload Plan cancelled: it could not be read back to be shown; nothing was written")
+            pauseEnded()
+        }
+        Preparation.Refused(PreparationRefusal.StoredDataUnreadable)
     }
 
     private sealed interface Admitted {
@@ -272,7 +299,13 @@ class Uploads(
             emptyList()
         }
         val resends = items.count { it.reusedSentRecordId != null }
-        val bankAccount = plan.bankAccountId?.let { id -> connections.bankAccounts().firstOrNull { it.id == id }?.name }
+        val bankAccount = try {
+            plan.bankAccountId?.let { id -> connections.bankAccounts().firstOrNull { it.id == id }?.name ?: "of this plan" }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            plan.bankAccountId?.let { "of this plan" }
+        }
         val cleared = items.firstOrNull { it.kind != UploadWriteKind.ClearCounterpart }?.cleared
         journal.record(
             JournalEventKind.UploadPlan,
@@ -307,11 +340,25 @@ class Uploads(
             null
         }
         // ADR-007 §5: the new plan is prepared only after the conclusions the decision owes are committed (§3a).
-        val replaced = if (budget != null && comparison.noComparisonPending()) store(budget, open.bankAccountId, replacing = open.id) else null
+        val noneLeftPending = try {
+            comparison.noComparisonPending()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            false
+        }
+        val replaced = if (budget != null && noneLeftPending) store(budget, open.bankAccountId, replacing = open.id) else null
         when (replaced) {
             is PlanStored.Prepared -> {
-                recordPrepared(replaced.plan, budget!!, replaced = true)
+                // UC-006 BR-003: The replacing plan's expiry is watched from the moment it is stored.
                 watchExpiry(replaced.plan)
+                try {
+                    recordPrepared(replaced.plan, budget!!, replaced = true)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    // The decision is stored and the plan prepared; the screen reads the plan from what is stored.
+                }
             }
             PlanStored.NothingToPlan -> {
                 journal.record(JournalEventKind.UploadPlan, "Upload Plan cancelled: after the changed decision nothing is left to upload")
@@ -377,10 +424,11 @@ class Uploads(
         return Preparation.Prepared(plan, uploads.itemsOf(plan.id))
     }
 
-    // ADR-007 §8: At every start a plan that awaited confirmation becomes Expired, a send not yet known becomes Unknown, and the mode Normal.
+    // UC-006 BR-019: A process that ends makes the plan it showed expired: at every start a plan that awaited confirmation becomes Expired, a send not yet known becomes Unknown, and the mode Normal.
     /**
-     * The restart of ADR-007 §8, run once at a start after the start sequence and before the pending Comparison is
-     * concluded; null when the stored state could not be handled now, so that every operation stays refused.
+     * The start of ADR-007 §8, run once by the composition root after the start sequence of ADR-002 §6 and before any
+     * other operation: the stored mode first, then a Comparison left pending (§3a). Null when the stored mode could not
+     * be handled, so that the coordinator keeps every operation refused.
      */
     suspend fun atStart(): UploadRestart? {
         val restart = try {
@@ -399,7 +447,36 @@ class Uploads(
                 "Slussen stopped while an Upload was written: ${restart.unknownSends} sends whose outcome was not yet known are now unknown",
             )
         }
+        // ADR-007 §3a: a Comparison left between storing its read and its conclusions is concluded from stored data, after the mode; while it cannot be, no Upload Plan is prepared.
+        try {
+            comparison.recomputePending()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Unit
+        }
         return restart
+    }
+
+    /**
+     * UC-006 A4 (ADR-007 §5), on the lane of an operation the open plan would refuse: the plan is Expired when its
+     * expiry has passed, the pause ends; true when it was. A plan not yet due, or one that cannot be read, stays open.
+     */
+    private suspend fun expireDueOnLane(): Boolean {
+        val ended = try {
+            val open = uploads.openPlan() ?: return false
+            if (clock.instant().isBefore(open.expiresAt)) return false
+            uploads.endPlan(open.id, UploadPlanState.Expired)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            false
+        }
+        if (ended) {
+            journal.record(JournalEventKind.UploadPlan, "Upload Plan expired before its confirmation; nothing was written")
+            pauseEnded()
+        }
+        return ended
     }
 
     /**

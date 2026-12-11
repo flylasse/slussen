@@ -81,6 +81,12 @@ enum class OperationRefusal {
 
     /** A confirmed Upload Plan is being written (UC-006 BR-005). */
     UploadBeingWritten,
+
+    /**
+     * ADR-007 §8: the start has not handled the stored mode, a plan the previous process left among it; until it has,
+     * nothing is admitted.
+     */
+    StartNotFinished,
 }
 
 /** The result of asking the coordinator to run an operation; nothing is half started (ADR-007 §2). */
@@ -196,13 +202,39 @@ class OperationCoordinator(private val store: CoordinatorStore) {
         planReplacement = replace
     }
 
+    /** ADR-007 §5: what expires the open Upload Plan once it is due, on the lane; true when it did. */
+    @Volatile
+    private var duePlanExpiry: (suspend () -> Boolean)? = null
+
+    /**
+     * Set once by `slussen.core.upload` (UC-006 A4): before an operation is refused because a plan awaits confirmation,
+     * [expire] runs on the lane and expires that plan when its expiry has passed, so that a timer that never fired leaves
+     * no plan open past its expiry.
+     */
+    internal fun expiresDuePlanWith(expire: suspend () -> Boolean) {
+        duePlanExpiry = expire
+    }
+
+    /** ADR-007 §8: set once the start has handled the stored mode ([runAtStart]); until then nothing is admitted. */
+    @Volatile
+    private var started = false
+
+    /** The stored mode, held on the lane, after a due open plan is expired (UC-006 A4). */
+    private suspend fun modeNow(): CoordinatorMode {
+        val mode = store.mode()
+        if (mode != CoordinatorMode.PlanOpen) return mode
+        // UC-006 BR-003: An Upload Plan expires when the Upload Plan lifetime has passed after it was prepared; a plan past it holds back no operation.
+        return if (duePlanExpiry?.invoke() == true) store.mode() else mode
+    }
+
     suspend fun <T> run(
         kind: OperationKind,
         startedBy: StartedBy,
         block: suspend (OperationPermit) -> T,
     ): OperationResult<T> = lane.withLock {
+        if (!started) return OperationResult.Refused(OperationRefusal.StartNotFinished)
         // UC-006 BR-005: While an Upload Plan awaits confirmation or an Upload is written, credential changes, choosing Budgets, adding or changing Bank Accounts, changing Operator Settings, a Fetch the Operator starts and confirming First Upload Matching are unavailable.
-        val planOpen = when (store.mode()) {
+        val planOpen = when (modeNow()) {
             // ADR-007 §2: a Review Decision and a Transfer Decision are admitted while an Upload Plan awaits confirmation; every other operation is refused, a second preparation and a plan command among them (runOnPlan).
             CoordinatorMode.PlanOpen -> if (kind !in ADMITTED_WHILE_A_PLAN_IS_OPEN) return OperationResult.Refused(OperationRefusal.UploadPlanAwaitingConfirmation) else true
             CoordinatorMode.Uploading -> return OperationResult.Refused(OperationRefusal.UploadBeingWritten)
@@ -227,6 +259,7 @@ class OperationCoordinator(private val store: CoordinatorStore) {
      * Open for that plan; refused while an Upload is written (no second confirmation); not applicable in Normal.
      */
     suspend fun <T> runOnPlan(planId: Long, block: suspend (OperationPermit) -> T): PlanAdmission<T> = lane.withLock {
+        if (!started) return PlanAdmission.Refused(OperationRefusal.StartNotFinished)
         // UC-006 BR-005: While the plan awaits confirmation, only confirming, cancelling and changing Review Decisions or Transfer Decisions are allowed.
         when (store.mode()) {
             CoordinatorMode.Normal -> return PlanAdmission.NotOpen
@@ -242,7 +275,7 @@ class OperationCoordinator(private val store: CoordinatorStore) {
      * returns the mode to Normal.
      */
     suspend fun <T> runAtStart(block: suspend (OperationPermit) -> T): T = lane.withLock {
-        onLane(OperationKind.UploadPlanCommand, StartedBy.Operator, block)
+        onLane(OperationKind.UploadPlanCommand, StartedBy.Operator, block).also { started = true }
     }
 
     /**
@@ -254,7 +287,8 @@ class OperationCoordinator(private val store: CoordinatorStore) {
         // ADR-007 §2: Start Over is admitted only while no other operation runs or waits; it never waits for the lane.
         if (!lane.tryLock()) return AloneAdmission.Busy(runningNow.value)
         try {
-            when (store.mode()) {
+            if (!started) return AloneAdmission.Refused(OperationRefusal.StartNotFinished)
+            when (modeNow()) {
                 CoordinatorMode.PlanOpen -> return AloneAdmission.Refused(OperationRefusal.UploadPlanAwaitingConfirmation)
                 CoordinatorMode.Uploading -> return AloneAdmission.Refused(OperationRefusal.UploadBeingWritten)
                 CoordinatorMode.Normal -> Unit
@@ -271,8 +305,13 @@ class OperationCoordinator(private val store: CoordinatorStore) {
      * setting `scheduled_fetch_deferred`, with nothing contacted. One that finds the lane busy waits for it (§1).
      */
     suspend fun <T> runScheduledFetch(block: suspend (OperationPermit) -> T): ScheduledAdmission<T> = lane.withLock {
+        if (!started) {
+            // ADR-007 §8: before the start has handled the stored mode, a Scheduled Fetch is remembered, not run.
+            store.deferScheduledFetch()
+            return ScheduledAdmission.Deferred(OperationRefusal.StartNotFinished)
+        }
         // UC-001 BR-013: A Scheduled Fetch that falls due while an Upload Plan awaits confirmation or its Upload is being written starts when that pause ends, as one Scheduled Fetch however many fell due meanwhile.
-        when (store.mode()) {
+        when (modeNow()) {
             CoordinatorMode.PlanOpen -> {
                 store.deferScheduledFetch()
                 return ScheduledAdmission.Deferred(OperationRefusal.UploadPlanAwaitingConfirmation)
@@ -295,8 +334,9 @@ class OperationCoordinator(private val store: CoordinatorStore) {
      * A start of Slussen never calls this (UC-008 BR-001, ADR-007 §8).
      */
     suspend fun <T> runDeferredScheduledFetch(block: suspend (OperationPermit) -> T): ScheduledAdmission<T> = lane.withLock {
+        if (!started) return ScheduledAdmission.Deferred(OperationRefusal.StartNotFinished)
         if (!store.scheduledFetchDeferred()) return ScheduledAdmission.NoneDeferred
-        when (store.mode()) {
+        when (modeNow()) {
             CoordinatorMode.PlanOpen -> return ScheduledAdmission.Deferred(OperationRefusal.UploadPlanAwaitingConfirmation)
             CoordinatorMode.Uploading -> return ScheduledAdmission.Deferred(OperationRefusal.UploadBeingWritten)
             CoordinatorMode.Normal -> Unit

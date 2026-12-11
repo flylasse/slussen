@@ -106,6 +106,11 @@ data class StoredSentRecord(
     val budgetAppReference: String? = null,
     /** `id`; 0 only for a record a test plants without one. */
     val id: Long = 0,
+    /**
+     * `upload_plan_id`: the Upload Plan that last sent it, whose linked-transfer line names the other Budget Account of a
+     * send made as a linked transfer (ADR-007 §4); null only for a record a test plants without one.
+     */
+    val uploadPlanId: Long? = null,
 )
 
 /** `TRANSFER_COUNTERPART` (entity model) as stored: the other side the Budget App created for the send [sentRecordId]. */

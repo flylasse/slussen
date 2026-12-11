@@ -282,6 +282,7 @@ object Texts {
         OperationRefusal.UploadPlanAwaitingConfirmation ->
             "Unavailable while an Upload Plan awaits confirmation. Confirm or cancel it first."
         OperationRefusal.UploadBeingWritten -> "Unavailable while an Upload is being written."
+        OperationRefusal.StartNotFinished -> "Unavailable: Slussen could not finish its start. Close Slussen and open it again."
     }
 
     fun failure(kind: FailureKind?): String = when (kind) {

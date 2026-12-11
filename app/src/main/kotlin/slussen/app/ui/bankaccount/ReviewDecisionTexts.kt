@@ -200,6 +200,7 @@ object ReviewDecisionTexts {
     fun refusal(reason: OperationRefusal): String = when (reason) {
         OperationRefusal.UploadPlanAwaitingConfirmation -> "Not stored: unavailable while an Upload Plan awaits confirmation. Confirm or cancel it first."
         OperationRefusal.UploadBeingWritten -> "Not stored: unavailable while an Upload is being written."
+        OperationRefusal.StartNotFinished -> "Not stored: Slussen could not finish its start. Close Slussen and open it again."
     }
 
     /** The answer at the control, for every outcome of a Review Decision (UC-004 steps 6-8, A1-A7, A11). */

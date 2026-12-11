@@ -120,10 +120,8 @@ class CompositionRoot(private val log: SlussenLog, private val detailedLogging: 
             processScope = scope,
             afterPause = { fetch.scheduledFetchAfterPause() },
         )
-        // ADR-007 §8: the mode first, a plan left open Expired and a send left Not Yet Known Unknown, before any other operation.
+        // ADR-007 §8, before any other operation: the mode first (a plan left open Expired, a send left Not Yet Known Unknown), then a Comparison left pending (§3a); until it succeeds the coordinator admits nothing.
         uploads.atStart()
-        // ADR-007 §3a, §8: a Comparison left between storing its read and its conclusions is concluded from the stored data before any other operation.
-        comparison.recomputePending()
         // ADR-006 §3, UC-010 A5: the app's log follows the stored Detailed Logging, read at the start and after every change.
         detailedLogging.readFrom(storage.settings)
         val settingsOverview = SettingsOverview(

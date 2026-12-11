@@ -1084,6 +1084,7 @@ private class TwoDataProviders {
     private val importStatus = slussen.testing.InMemoryImportStatusStore(connections = connections)
     private val consents = slussen.testing.InMemoryConsentStore(importStatus.consents)
     private val coordinator = slussen.core.operation.OperationCoordinator(slussen.testing.InMemoryCoordinatorStore())
+        .also { started -> kotlinx.coroutines.runBlocking { started.runAtStart { } } }
     val plugins = kotlinx.coroutines.runBlocking {
         slussen.core.plugin.PluginRegistration(slussen.testing.InMemoryPluginRegistryStore())
             .register(slussen.testing.FakeBudgetApp(), listOf(firstProvider, secondProvider), emptyList())

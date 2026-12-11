@@ -1,5 +1,6 @@
 package slussen.core.upload
 
+import kotlinx.coroutines.test.TestScope
 import slussen.core.identity.IdentifierKeys
 import slussen.core.identity.ImportIdentifierInput
 import slussen.core.identity.ImportIdentifierProtocol
@@ -33,8 +34,14 @@ import java.time.LocalDate
  * House and Care Fund served as the Budget App lists them, Kestrel Checking mapped into Household's Checking, scripted
  * reads of the Budget App, and the Uploads of the slice. Invented data only (C-005).
  */
-abstract class UploadsFixture(profile: BudgetAppProfile = FakeBudgetApp.PROFILE) {
-    protected val slice = TestSlice(budgetAppProfile = profile)
+abstract class UploadsFixture(
+    profile: BudgetAppProfile = FakeBudgetApp.PROFILE,
+    /** Whether the slice has run the start of ADR-007 §8, as the composition root does before any operation. */
+    started: Boolean = true,
+    /** The process's scope whose time a test of the expiry timer advances; null for the slice's own, which runs at once. */
+    protected val timers: TestScope? = null,
+) {
+    protected val slice = TestSlice(budgetAppProfile = profile, started = started, givenProcessScope = timers)
     protected val now: Instant = slice.clock.instant()
     protected var nextId = 6000L
     protected val oct14: LocalDate = LocalDate.of(2026, 10, 14)
@@ -68,7 +75,7 @@ abstract class UploadsFixture(profile: BudgetAppProfile = FakeBudgetApp.PROFILE)
     protected suspend fun household(): Long = budget("Household").id
 
     /** A Bank Account with its `P:` key, mapped to the Budget Account [mappedTo]. */
-    protected suspend fun bankAccount(name: String, mappedTo: String): Long {
+    protected suspend fun bankAccount(name: String, mappedTo: String, type: BankAccountType = BankAccountType.Checking): Long {
         val id = nextId++
         val generated = "00000000-0000-4000-8000-%012d".format(id)
         slice.connectionStore.bankAccountList += StoredBankAccount(
@@ -81,7 +88,7 @@ abstract class UploadsFixture(profile: BudgetAppProfile = FakeBudgetApp.PROFILE)
             balanceDataProviderId = null,
             name = name,
             currency = USD,
-            type = BankAccountType.Checking,
+            type = type,
             startDate = null,
             providerReference = "acct-$id",
             bankAccountFingerprint = null,

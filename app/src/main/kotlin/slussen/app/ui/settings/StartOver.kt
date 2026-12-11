@@ -85,6 +85,7 @@ object StartOverTexts {
         is StartOverUnavailable.Paused -> when (why.reason) {
             slussen.core.operation.OperationRefusal.UploadPlanAwaitingConfirmation -> "an Upload Plan awaits confirmation"
             slussen.core.operation.OperationRefusal.UploadBeingWritten -> "an Upload is being written"
+            slussen.core.operation.OperationRefusal.StartNotFinished -> "Slussen could not finish its start; close it and open it again"
         }
     } + ". Nothing was deleted. Start over once it has ended."
 

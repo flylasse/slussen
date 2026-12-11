@@ -635,7 +635,16 @@ class InMemoryConnectionStore(val stateVersion: InMemoryStateVersion = InMemoryS
     /** Runs as [banks] is read: a test can hold a read of a page here, to put two reads in the order it needs. */
     var beforeBanksRead: suspend () -> Unit = {}
 
-    override suspend fun bankAccounts(): List<StoredBankAccount> = bankAccountList.toList()
+    /** How many of the next reads of the Bank Accounts fail, as a storage that cannot be read would. */
+    var failingBankAccountReads: Int = 0
+
+    override suspend fun bankAccounts(): List<StoredBankAccount> {
+        if (failingBankAccountReads > 0) {
+            failingBankAccountReads--
+            throw IllegalStateException("The invented storage of this test cannot be read.")
+        }
+        return bankAccountList.toList()
+    }
 
     private fun mappedInto(budget: StoredBudget): List<StoredBankAccount> {
         val accountIds = budget.budgetAccounts.map { it.id }.toSet()

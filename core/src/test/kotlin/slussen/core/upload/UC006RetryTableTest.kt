@@ -122,6 +122,21 @@ class UC006RetryTableTest : PlanGroundFixture() {
         assertEquals(old.importIdentifier, item.importIdentifier)
     }
 
+    @Test
+    @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-007"], requirements = ["NFR-015"])
+    @DisplayName("S-B-106: an Import Anyway decided before the send allows no resend of its unknown outcome; one decided after it allows one")
+    fun importAnywayBeforeTheSendAllowsNoResend() {
+        val old = transaction(kestrelChecking, -42_500, TransactionStatus.OutcomeUnknown)
+        val record = sent(old, checking, SentRecordOutcome.Unknown, sentAt = now.minus(java.time.Duration.ofDays(2)))
+        decided(old, ReviewChoice.ImportAnyway, at = now.minus(java.time.Duration.ofDays(3)))
+
+        assertNull(plan(profile = profile(refuses = false)))
+
+        decisions.clear()
+        decided(old, ReviewChoice.ImportAnyway, at = now.minus(java.time.Duration.ofDays(1)))
+        assertEquals(record.id, plan(profile = profile(refuses = false))?.itemOf(old)?.reusedSentRecordId)
+    }
+
     @ParameterizedTest(name = "decision {0}")
     @ValueSource(strings = ["", "Defer", "AlreadyPresent"])
     @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-007"])
@@ -137,11 +152,19 @@ class UC006RetryTableTest : PlanGroundFixture() {
     @ParameterizedTest(name = "outcome {0}")
     @ValueSource(strings = ["Written", "AlreadyPresent"])
     @UseCase(id = "UC-006", scenario = "Main Success Scenario", businessRules = ["BR-006"])
-    @DisplayName("Row 'Written or Already Present otherwise': not eligible, whatever status the Bank Transaction shows")
+    @DisplayName("Row 'Written or Already Present otherwise': not eligible, whether the Comparison finds it held or deleted")
     fun sentOtherwiseIsNotEligible(outcome: String) {
-        val done = transaction(kestrelChecking, -42_500, TransactionStatus.New)
-        sent(done, checking, SentRecordOutcome.valueOf(outcome))
+        val held = transaction(kestrelChecking, -42_500, null)
+        sent(held, checking, SentRecordOutcome.valueOf(outcome))
+        held(held, checking, BudgetAppTransactionState.Present)
+        val deleted = transaction(kestrelChecking, -10_000, null)
+        sent(deleted, checking, SentRecordOutcome.valueOf(outcome))
+        held(deleted, checking, BudgetAppTransactionState.Deleted)
 
+        compared()
+
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, transactions.single { it.id == held.id }.status)
+        assertEquals(TransactionStatus.DeletedInBudgetApp, transactions.single { it.id == deleted.id }.status)
         assertNull(plan())
     }
 
@@ -187,11 +210,13 @@ class UC006RetryTableTest : PlanGroundFixture() {
     @UseCase(id = "UC-006", scenario = "Main Success Scenario", businessRules = ["BR-006"])
     @DisplayName("At most one item for a Bank Transaction: an unsettled send beside a Rejected Re-upload is only its own retry")
     fun oneItemForABankTransaction() {
-        val both = transaction(kestrelChecking, -42_500, TransactionStatus.OutcomeUnknown)
+        val both = transaction(kestrelChecking, -42_500, null)
         val unsettled = sent(both, checking, SentRecordOutcome.Unknown)
         sent(both, checking, SentRecordOutcome.Rejected, occurrence = 1)
         decided(both, ReviewChoice.ReUpload)
 
+        compared()
+        assertEquals(TransactionStatus.OutcomeUnknown, transactions.single { it.id == both.id }.status)
         val built = requireNotNull(plan())
 
         assertEquals(1, built.items.count { it.storedBankTransaction == both.id })
@@ -218,7 +243,7 @@ class UC006RetryTableTest : PlanGroundFixture() {
 class UC004ReUploadInAnUploadPlanTest : PlanGroundFixture() {
 
     @ParameterizedTest(name = "outcome {0}")
-    @ValueSource(strings = ["Written", "AlreadyPresent", "OperatorConfirmed", "OperatorSetAside"])
+    @ValueSource(strings = ["Written", "AlreadyPresent", "OperatorSetAside"])
     @UseCase(id = "UC-004", scenario = "A13: Unknown Outcome That Cannot Be Retried", businessRules = ["BR-003", "BR-009"])
     @DisplayName("Row 'counted or set aside, with Re-upload': a new send under the next free occurrence, an ordinary transaction to the current mapping")
     fun reUploadIsANewSendUnderTheNextOccurrence(outcome: String) {
@@ -234,6 +259,37 @@ class UC004ReUploadInAnUploadPlanTest : PlanGroundFixture() {
         assertEquals(checking, item.budgetAccountId)
         assertEquals(UploadWriteKind.Create, item.kind)
         assertNull(item.reusedSentRecordId)
+    }
+
+    @Test
+    @UseCase(id = "UC-004", scenario = "A13: Unknown Outcome That Cannot Be Retried", businessRules = ["BR-001"])
+    @DisplayName("S-B-107: a send the Operator confirmed is in the Budget App; a Re-upload decision it cannot be offered sends nothing")
+    fun operatorConfirmedIsNeverSentAgain() {
+        val confirmed = transaction(kestrelChecking, -42_500, TransactionStatus.New)
+        sent(confirmed, checking, SentRecordOutcome.OperatorConfirmed)
+        held(confirmed, checking, BudgetAppTransactionState.Deleted)
+        decided(confirmed, ReviewChoice.ReUpload)
+
+        assertNull(plan())
+    }
+
+    @Test
+    @UseCase(id = "UC-004", scenario = "A11: Doubtful Transfer Leg", businessRules = ["BR-009"])
+    @DisplayName("S-B-107: a Re-upload of a Transfer Leg never sent rejoins its Transfer: one linked transfer at occurrence 1 under that occurrence's Import Identifier")
+    fun reUploadOfATransferLegNeverSentRejoinsItsTransfer() {
+        val move = transfer(checking, reserve, 100_000)
+        val outflow = transaction(kestrelChecking, -100_000, TransactionStatus.TransferLeg, transferId = move.id)
+        val inflow = transaction(kestrelSavings, 100_000, TransactionStatus.TransferLeg, transferId = move.id)
+        decided(outflow, ReviewChoice.ReUpload)
+
+        val built = requireNotNull(plan())
+
+        val item = requireNotNull(built.itemOf(outflow))
+        assertNull(built.itemOf(inflow))
+        assertEquals(UploadWriteKind.LinkedTransfer, item.kind)
+        assertEquals(reserve, item.transferBudgetAccountId)
+        assertEquals(1, item.occurrence)
+        assertEquals(reUploadIdentifier(outflow.importIdentifier, 1), item.importIdentifier)
     }
 
     @Test

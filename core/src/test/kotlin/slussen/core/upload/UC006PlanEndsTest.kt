@@ -1,6 +1,21 @@
 package slussen.core.upload
 
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.TestScope
+import org.junit.jupiter.api.Assertions.assertInstanceOf
+import slussen.core.operation.AloneAdmission
+import slussen.core.operation.OperationKind
+import slussen.core.operation.OperationRefusal
+import slussen.core.operation.OperationResult
+import slussen.core.operation.PlanAdmission
+import slussen.core.operation.ScheduledAdmission
+import slussen.core.port.BankAccountType
+import slussen.core.port.StartedBy
+import slussen.core.port.StoredUploadPlan
+import slussen.core.port.UploadWriteKind
+import slussen.core.transfer.TransferChoice
+import slussen.core.transfer.TransferOutcome
+import slussen.pluginapi.value.Amount
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
@@ -117,14 +132,24 @@ class UC006PlanEndsTest : UploadsFixture() {
     @UseCase(id = "UC-006", scenario = "A3: Decision Changed While the Plan Awaits Confirmation", businessRules = ["BR-005"])
     @DisplayName("A3: a Transfer Decision is admitted while the plan is open and replaces it too")
     fun transferDecisionReplacesThePlan() = runTest {
-        oneNew()
+        ready()
+        val checking = bankAccount("Kestrel Checking", "Checking")
+        val card = bankAccount("Kestrel Rewards", "Rewards Card", BankAccountType.CreditCard)
+        val paid = stored(checking, "pay-1", -25_000)
+        stored(card, "pay-2", 25_000)
+        stored(checking, "grocer-1", -42_500)
         val old = prepared()
+        assertEquals(TransactionStatus.GuessedTransfer, status(paid))
+        assertTrue(old.items.none { it.storedBankTransaction == paid.id })
 
-        slice.comparison.statusesAgainAfter(slussen.core.operation.OperationKind.TransferDecision) { }
+        val outcome = slice.transferDecisions.decide(paid.id, TransferChoice.Confirm)
 
+        assertInstanceOf(TransferOutcome.Stored::class.java, outcome)
         assertEquals(UploadPlanState.Cancelled, slice.uploadStore.plan(old.plan.id)?.state)
         assertEquals(CoordinatorMode.PlanOpen, slice.coordinatorStore.mode)
-        assertNotEquals(old.plan.id, slice.coordinatorStore.uploadPlanId)
+        val replacing = requireNotNull(slice.uploads.openPlan())
+        assertNotEquals(old.plan.id, replacing.plan.id)
+        assertEquals(UploadWriteKind.LinkedTransfer, replacing.items.single { it.storedBankTransaction == paid.id }.kind)
     }
 
     @Test
@@ -143,53 +168,47 @@ class UC006PlanEndsTest : UploadsFixture() {
     }
 
     @Test
-    @UseCase(id = "UC-006", scenario = "A3: Decision Changed While the Plan Awaits Confirmation", businessRules = ["BR-005"])
-    @DisplayName("ADR-007 §8: a restart in Plan Open sets the plan Expired and the mode Normal before the pending Comparison is concluded")
-    fun restartInPlanOpen() = runTest {
+    @UseCase(id = "UC-006", scenario = "A4: Plan Expires Before Confirmation", businessRules = ["BR-003", "BR-005"])
+    @DisplayName("C5a review: a plan past its expiry whose timer did not fire is Expired by the coordinator before it would refuse an operation; a Scheduled Fetch then runs")
+    fun aDuePlanIsExpiredBeforeAnOperationIsRefused() = runTest {
+        oneNew()
+        val first = prepared().plan
+        slice.clock.advance(Duration.ofMinutes(11))
+
+        assertEquals(OperationResult.Ran(1), slice.coordinator.run(OperationKind.Fetch, StartedBy.Operator) { 1 })
+        assertEquals(UploadPlanState.Expired, slice.uploadStore.plan(first.id)?.state)
+        assertEquals(CoordinatorMode.Normal, slice.coordinatorStore.mode)
+
+        val second = prepared().plan
+        slice.clock.advance(Duration.ofMinutes(11))
+        assertEquals(ScheduledAdmission.Ran(2), slice.coordinator.runScheduledFetch { 2 })
+        assertEquals(UploadPlanState.Expired, slice.uploadStore.plan(second.id)?.state)
+        assertFalse(slice.coordinatorStore.scheduledFetchDeferred)
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A4: Plan Expires Before Confirmation", businessRules = ["BR-003"])
+    @DisplayName("C5a review: a plan not yet due stays open, and the operation is refused")
+    fun aPlanNotDueStaysOpen() = runTest {
         oneNew()
         val plan = prepared().plan
-        slice.copyStore.pending = true
+        slice.clock.advance(Duration.ofMinutes(9))
 
-        val restart = slice.uploads.atStart()!!
-        assertTrue(slice.comparison.recomputePending())
-
-        assertEquals(1, restart.expiredPlans)
-        assertEquals(UploadPlanState.Expired, slice.uploadStore.plan(plan.id)?.state)
-        assertEquals(CoordinatorMode.Normal, slice.coordinatorStore.mode)
-        assertNull(slice.coordinatorStore.uploadPlanId)
-        assertEquals(0, slice.coordinatorStore.scheduledFetchStarts, "a start never starts a deferred Scheduled Fetch")
+        assertEquals(OperationResult.Refused(OperationRefusal.UploadPlanAwaitingConfirmation), slice.coordinator.run(OperationKind.Fetch, StartedBy.Operator) { 1 })
+        assertEquals(UploadPlanState.AwaitingConfirmation, slice.uploadStore.plan(plan.id)?.state)
     }
 
     @Test
-    @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-007"])
-    @DisplayName("ADR-007 §8: a restart in Uploading makes the plan's sends not yet known Unknown and the mode Normal; a plan in restored data with no plan named expires too")
-    fun restartInUploadingAndRestoredData() = runTest {
-        val grocer = oneNew()
-        val record = sent(grocer, budgetAccountId("Checking"), SentRecordOutcome.NotYetKnown)
-        val restored = prepared().plan
-        slice.coordinatorStore.mode = CoordinatorMode.Uploading
-
-        val restart = slice.uploads.atStart()!!
-
-        assertEquals(1, restart.unknownSends)
-        assertEquals(SentRecordOutcome.Unknown, slice.copyStore.sentRecords.single { it.id == record.id }.outcome)
-        assertEquals(UploadPlanState.Expired, slice.uploadStore.plan(restored.id)?.state)
-        assertEquals(CoordinatorMode.Normal, slice.coordinatorStore.mode)
-        assertEquals(1, restart.expiredPlans)
-    }
-
-    @Test
-    @UseCase(id = "UC-006", scenario = "Main Success Scenario", businessRules = ["BR-005"])
-    @DisplayName("ADR-007 §8: a restart in Normal changes nothing")
-    fun restartInNormal() = runTest {
+    @UseCase(id = "UC-006", scenario = "A2: Operator Cancels or Leaves the Upload Plan", businessRules = ["BR-005"])
+    @DisplayName("C5a review: when the plan's items cannot be read after O-6 stored it, nothing is shown, the plan is Cancelled and the pause ends")
+    fun itemsThatCannotBeReadCancelThePlan() = runTest {
         oneNew()
-        val version = slice.stateVersion.value
+        slice.uploadStore.failsToReadItems = true
 
-        val restart = slice.uploads.atStart()!!
+        val result = slice.uploads.prepare(UploadScope.WholeBudget(household()))
 
-        assertEquals(0, restart.expiredPlans)
-        assertEquals(0, restart.unknownSends)
-        assertEquals(version, slice.stateVersion.value)
+        assertEquals(Preparation.Refused(PreparationRefusal.StoredDataUnreadable), result)
+        assertEquals(UploadPlanState.Cancelled, slice.uploadStore.plans.single().state)
         assertEquals(CoordinatorMode.Normal, slice.coordinatorStore.mode)
     }
 }
@@ -255,5 +274,141 @@ class UC001ScheduledFetchAfterAnUploadPlanTest : UploadsFixture() {
         slice.uploads.expireIfDue(plan.id)
 
         assertEquals(1, slice.coordinatorStore.scheduledFetchStarts)
+    }
+}
+
+/**
+ * ADR-007 §8 through the start the composition root runs (C5a review): nothing is admitted before it; it handles the
+ * mode first, then a Comparison left pending; a start that fails leaves every operation refused.
+ */
+class UC006StartTest : UploadsFixture(started = false) {
+    private var nextPlan = 900L
+
+    /** A plan a stopped process left in [state], as `upload_plan` holds it. */
+    private fun planted(state: UploadPlanState = UploadPlanState.AwaitingConfirmation): StoredUploadPlan = StoredUploadPlan(
+        nextPlan++, budgetId = 1, bankAccountId = null, preparedAt = now.minus(Duration.ofMinutes(3)), expiresAt = now.plus(Duration.ofMinutes(7)),
+        newCount = 1, matchCount = 0, counterpartCount = 0, totalInflow = Amount(0), totalOutflow = Amount(42_500), state = state,
+    ).also { slice.uploadStore.plans += it }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "Main Success Scenario", businessRules = ["BR-005"])
+    @DisplayName("ADR-007 §8: before the start has handled the stored mode, every operation is refused and a Scheduled Fetch deferred; after it they run")
+    fun nothingIsAdmittedBeforeTheStart() = runTest {
+        assertEquals(OperationResult.Refused(OperationRefusal.StartNotFinished), slice.coordinator.run(OperationKind.ReviewDecision, StartedBy.Operator) { 1 })
+        assertEquals(AloneAdmission.Refused(OperationRefusal.StartNotFinished), slice.coordinator.runAlone(OperationKind.StartOver) { 1 })
+        assertEquals(PlanAdmission.Refused(OperationRefusal.StartNotFinished), slice.coordinator.runOnPlan(7) { 1 })
+        assertEquals(ScheduledAdmission.Deferred(OperationRefusal.StartNotFinished), slice.coordinator.runScheduledFetch { 1 })
+
+        assertTrue(slice.start())
+
+        assertEquals(OperationResult.Ran(1), slice.coordinator.run(OperationKind.ReviewDecision, StartedBy.Operator) { 1 })
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A4: Plan Expires Before Confirmation", businessRules = ["BR-019"])
+    @DisplayName("C5a review: a start that cannot handle the stored mode leaves every operation refused, so that no decision replaces a plan of the previous process")
+    fun aFailedStartRefusesEverything() = runTest {
+        val plan = planted()
+        slice.coordinatorStore.mode = CoordinatorMode.PlanOpen
+        slice.coordinatorStore.uploadPlanId = plan.id
+        slice.uploadStore.failsToRestart = true
+
+        assertFalse(slice.start())
+
+        assertEquals(OperationResult.Refused(OperationRefusal.StartNotFinished), slice.coordinator.run(OperationKind.ReviewDecision, StartedBy.Operator) { 1 })
+        assertEquals(UploadPlanState.AwaitingConfirmation, slice.uploadStore.plan(plan.id)?.state)
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A4: Plan Expires Before Confirmation", businessRules = ["BR-019"])
+    @DisplayName("ADR-007 §8: a start in Plan Open sets the plan Expired and the mode Normal, then concludes the pending Comparison; it starts no deferred Scheduled Fetch")
+    fun startInPlanOpen() = runTest {
+        val plan = planted()
+        slice.coordinatorStore.mode = CoordinatorMode.PlanOpen
+        slice.coordinatorStore.uploadPlanId = plan.id
+        slice.coordinatorStore.scheduledFetchDeferred = true
+        slice.copyStore.pending = true
+
+        assertTrue(slice.start())
+
+        assertEquals(UploadPlanState.Expired, slice.uploadStore.plan(plan.id)?.state)
+        assertEquals(CoordinatorMode.Normal, slice.coordinatorStore.mode)
+        assertNull(slice.coordinatorStore.uploadPlanId)
+        assertFalse(slice.copyStore.pending, "the pending Comparison is concluded after the mode, not refused by it")
+        assertEquals(0, slice.coordinatorStore.scheduledFetchStarts, "a start never starts a deferred Scheduled Fetch")
+        assertTrue(slice.journalRecorder.entries.any { it.eventKind == JournalEventKind.UploadPlan && it.details.contains("expired") })
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-007"])
+    @DisplayName("ADR-007 §8: a start in Uploading makes the sends not yet known Unknown and the mode Normal; a plan in restored data with no plan named expires too")
+    fun startInUploadingAndRestoredData() = runTest {
+        ready(credentials = false)
+        val checking = bankAccount("Kestrel Checking", "Checking")
+        val grocer = stored(checking, "grocer-1", -42_500)
+        val record = sent(grocer, budgetAccountId("Checking"), SentRecordOutcome.NotYetKnown)
+        val restored = planted()
+        slice.coordinatorStore.mode = CoordinatorMode.Uploading
+        val version = slice.stateVersion.value
+
+        assertTrue(slice.start())
+
+        assertEquals(SentRecordOutcome.Unknown, slice.copyStore.sentRecords.single { it.id == record.id }.outcome)
+        assertEquals(UploadPlanState.Expired, slice.uploadStore.plan(restored.id)?.state)
+        assertEquals(CoordinatorMode.Normal, slice.coordinatorStore.mode)
+        assertTrue(slice.stateVersion.value > version)
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "Main Success Scenario", businessRules = ["BR-005"])
+    @DisplayName("ADR-007 §8: a start in Normal changes nothing and records nothing")
+    fun startInNormal() = runTest {
+        val confirmed = planted(UploadPlanState.Confirmed)
+        val version = slice.stateVersion.value
+
+        assertTrue(slice.start())
+
+        assertEquals(UploadPlanState.Confirmed, slice.uploadStore.plan(confirmed.id)?.state)
+        assertEquals(version, slice.stateVersion.value)
+        assertEquals(CoordinatorMode.Normal, slice.coordinatorStore.mode)
+        assertTrue(slice.journalRecorder.entries.none { it.eventKind == JournalEventKind.UploadPlan || it.eventKind == JournalEventKind.Upload })
+    }
+}
+
+/** UC-006 A4 (ADR-007 §5): the expiry timer runs in the process's scope, whose time these tests advance. */
+class UC006ExpiryTimerTest : UploadsFixture(timers = TestScope()) {
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A4: Plan Expires Before Confirmation", businessRules = ["BR-003"])
+    @DisplayName("A4: the timer started with the plan expires it once its lifetime has passed")
+    fun theTimerExpiresThePlan() = runTest {
+        oneNew()
+        val plan = prepared().plan
+
+        slice.clock.advance(Duration.ofMinutes(11))
+        timers!!.testScheduler.advanceUntilIdle()
+
+        assertEquals(UploadPlanState.Expired, slice.uploadStore.plan(plan.id)?.state)
+        assertEquals(CoordinatorMode.Normal, slice.coordinatorStore.mode)
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A3: Decision Changed While the Plan Awaits Confirmation", businessRules = ["BR-003", "BR-005"])
+    @DisplayName("C5a review: a replacing plan whose Journal reads fail after O-6 keeps its timer, and the decision is stored without a failure")
+    fun aReplacingPlanWhoseReadsFailKeepsItsTimer() = runTest {
+        val grocer = oneNew()
+        val noReference = stored(grocer.bankAccountId, null, -2_500)
+        val old = prepared(UploadScope.OneBankAccount(grocer.bankAccountId))
+        slice.uploadStore.afterPrepare = { slice.connectionStore.failingBankAccountReads = 1 }
+
+        val outcome = slice.review.decide(noReference.id, ReviewChoice.ImportAnyway)
+
+        assertInstanceOf(ReviewOutcome.Stored::class.java, outcome)
+        assertEquals(UploadPlanState.Cancelled, slice.uploadStore.plan(old.plan.id)?.state)
+        val replacing = requireNotNull(slice.uploadStore.openPlan())
+        slice.clock.advance(Duration.ofMinutes(11))
+        timers!!.testScheduler.advanceUntilIdle()
+        assertEquals(UploadPlanState.Expired, slice.uploadStore.plan(replacing.id)?.state)
+        assertEquals(CoordinatorMode.Normal, slice.coordinatorStore.mode)
     }
 }

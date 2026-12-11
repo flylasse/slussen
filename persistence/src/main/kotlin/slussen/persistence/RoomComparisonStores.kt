@@ -139,6 +139,7 @@ internal fun SentRecordEntity.stored() = StoredSentRecord(
     sentAt = sentAt,
     budgetAppReference = budgetAppReference,
     id = id,
+    uploadPlanId = uploadPlanId,
 )
 
 /** `transfer_counterpart` read back as the core's [StoredTransferCounterpart]; an unknown `Values:` text is unreadable data. */

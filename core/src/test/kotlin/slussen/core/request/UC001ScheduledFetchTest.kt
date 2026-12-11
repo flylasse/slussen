@@ -180,7 +180,7 @@ class UC001ScheduledFetchTest {
     /** The Fetch of a later process on the same stored data: a new coordinator, nothing held in memory (ADR-007 §8). */
     private fun fetchOfALaterProcess(): FetchTransactions = FetchTransactions(
         slice.plugins, slice.credentials, slice.connectionStore, slice.offeredStore, slice.importStatusStore, slice.providerRequests,
-        OperationCoordinator(slice.coordinatorStore), slice.settings, slice.journal, slice.clock, FetchNotices(), slice.comparison,
+        OperationCoordinator(slice.coordinatorStore).also { later -> kotlinx.coroutines.runBlocking { later.runAtStart { } } }, slice.settings, slice.journal, slice.clock, FetchNotices(), slice.comparison,
     )
 
     /** The import status of a later process: what it shows comes from stored data only (BR-013). */

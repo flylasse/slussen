@@ -431,6 +431,7 @@ object TransfersTexts {
     fun refusal(reason: OperationRefusal): String = when (reason) {
         OperationRefusal.UploadPlanAwaitingConfirmation -> "Not stored: unavailable while an Upload Plan awaits confirmation. Confirm or cancel it first."
         OperationRefusal.UploadBeingWritten -> "Not stored: unavailable while an Upload is being written."
+        OperationRefusal.StartNotFinished -> "Not stored: Slussen could not finish its start. Close Slussen and open it again."
     }
 
     /**

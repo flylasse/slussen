@@ -258,3 +258,37 @@ class UC004NewTransferLegInAnUploadPlanTest : PlanGroundFixture() {
         assertNull(item.transferBudgetAccountId)
     }
 }
+
+/** UC-008 BR-006 in O-6: nothing is planned into a Budget Account the Budget App no longer lists (G-45). */
+class UC008NotListedBudgetAccountInAnUploadPlanTest : PlanGroundFixture() {
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "Main Success Scenario", businessRules = ["BR-006"])
+    @DisplayName("C5a review: no new send, no retry of a Rejected send, no linked transfer and no clearing into a Budget Account the Budget App's latest list lacked")
+    fun nothingIntoABudgetAccountNotListed() {
+        val grocer = transaction(kestrelChecking, -42_500, TransactionStatus.New)
+        val refused = transaction(kestrelChecking, -12_000, TransactionStatus.New)
+        sent(refused, checking, SentRecordOutcome.Rejected)
+        val move = transfer(rewards, reserve, 100_000)
+        val outflow = transaction(kestrelCard, -100_000, TransactionStatus.TransferLeg, transferId = move.id)
+        transaction(kestrelSavings, 100_000, TransactionStatus.TransferLeg, transferId = move.id)
+        val earlier = transaction(kestrelCard, -7_000, null)
+        val record = sent(earlier, rewards, SentRecordOutcome.Written, sentAsTransfer = true)
+        val settledBy = transaction(kestrelSavings, 7_000, TransactionStatus.AlreadyInBudgetApp)
+        counterpart(record, reserve, TransferCounterpartState.Uncleared, settledBy = settledBy.id)
+
+        val listed = requireNotNull(plan())
+        assertNotNull(listed.itemOf(grocer))
+        assertNotNull(listed.itemOf(refused))
+        assertEquals(UploadWriteKind.LinkedTransfer, listed.itemOf(outflow)?.kind)
+        assertEquals(1, listed.items.count { it.kind == UploadWriteKind.ClearCounterpart })
+
+        val withoutChecking = requireNotNull(plan(notListed = setOf(checking)))
+        assertNull(withoutChecking.itemOf(grocer))
+        assertNull(withoutChecking.itemOf(refused))
+
+        val withoutReserve = plan(notListed = setOf(reserve))
+        assertNull(withoutReserve?.itemOf(outflow))
+        assertEquals(0, withoutReserve?.items.orEmpty().count { it.kind == UploadWriteKind.ClearCounterpart })
+    }
+}

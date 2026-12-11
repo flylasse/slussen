@@ -83,10 +83,8 @@ object UploadPlanRules {
         val context = Context(ground, terms, budget, accountIds, sent, transferLegs, withRetiredSide, cleared)
 
         val sends = mutableListOf<Send>()
-        val planned = mutableSetOf<Long>()
-        for (transaction in data.bankTransactions.sortedWith(compareBy({ it.bankAccountId }, { it.bookedDate }, { it.id }))) {
-            // UC-006 BR-006: At most one item for a Bank Transaction in a plan (ELIGIBLE_TRANSACTION is keyed by both).
-            if (transaction.id in planned) continue
+        // UC-006 BR-006: At most one item for a Bank Transaction in a plan (ELIGIBLE_TRANSACTION is keyed by both): each stored Bank Transaction is looked at once.
+        for (transaction in data.bankTransactions.distinctBy { it.id }.sortedWith(compareBy({ it.bankAccountId }, { it.bookedDate }, { it.id }))) {
             val bankAccount = bankAccounts[transaction.bankAccountId] ?: continue
             // UC-006 BR-002: A plan for one Bank Account holds the transactions written through that Bank Account's Bank Transactions.
             if (terms.bankAccountId != null && bankAccount.id != terms.bankAccountId) continue
@@ -94,7 +92,6 @@ object UploadPlanRules {
             // ADR-008 §2a, UC-008 BR-006: No Bank Transaction is ever sent under an Import Identifier of version 1, nor from a Bank Account without an identifier key.
             if (!IdentifierKeys.mayBePlanned(bankAccount, send.importIdentifier)) continue
             sends += send
-            planned += transaction.id
         }
         // UC-005 BR-010: (S-B-97) One plan never holds an ordinary item of a Bank Transaction that is the side not settled of one of its linked transfers, in the other Budget Account that item names with the amount of that side.
         val linkedSides = sends.filter { it.kind == UploadWriteKind.LinkedTransfer }.map { it.transferBudgetAccountId to -it.transaction.amount.thousandths }.toSet()
@@ -174,12 +171,24 @@ object UploadPlanRules {
             val mappedTo = bankAccount.mapping?.budgetAccountId ?: return null
             // UC-006 BR-002: A plan holds only what is written to its Budget; while a Bank Account has no Account Mapping into it (UC-009 A11), nothing of it is offered for Upload.
             if (sent.budgetOf(mappedTo)?.id != budget.id) return null
+            // UC-008 BR-006: Nothing is planned into a Budget Account the Budget App no longer lists (G-45); the Blocked Reason says why.
+            if (mappedTo in terms.notListed) return null
             val shape = shapeOf(transaction, bankAccount, mappedTo) ?: return null
             val records = sent.recordsOf(transaction.id)
             val decision = decisions[transaction.id]
             val reUpload = decision?.choice == ReviewChoice.ReUpload && sent.reUploadApplies(transaction, decision)
             val rejected = records.filter { it.outcome == SentRecordOutcome.Rejected }.maxByOrNull { it.occurrence }
+            // UC-004 BR-001: A send the Operator confirmed offers no Re-upload: it is never sent again (S-B-107).
+            if (records.any { it.outcome == SentRecordOutcome.OperatorConfirmed }) return null
             return when {
+                // UC-004 BR-009: A Re-upload of a Bank Transaction never sent takes its own shape, a linked transfer when its Transfer holds both Transfer Legs, under the next occurrence, 1 or more (S-B-107).
+                records.isEmpty() && reUpload -> {
+                    val next = sent.nextReUpload(transaction) as? ReUploadOccurrence.Next ?: return null
+                    Send(
+                        transaction, shape.kind, shape.uploadKind, mappedTo, next.importIdentifier, next.occurrence,
+                        shape.transferBudgetAccountId, shape.clearCounterpart,
+                    )
+                }
                 records.any { it.outcome in COUNTED } || reUpload -> {
                     // UC-006 BR-006: A Bank Transaction whose Sent Record shows that the Budget App created it or already held it is never sent again, unless a Re-upload decision applies.
                     if (!reUpload) return null
@@ -228,8 +237,14 @@ object UploadPlanRules {
             if (bankAccount.retired || bankAccount.currency != budget.currency) return null
             val retry = sent.retry(unsettled, terms.profile.refusesReusedImportIdentifier, terms.notListed)
             // UC-004 BR-008: With a Budget App that does not refuse a reused Import Identifier, it is sent again only on the Operator's Import Anyway.
+            val decision = decisions[transaction.id]
+            // UC-004 BR-008: Only an Import Anyway decided after that send allows the resend, so one decision allows one resend (S-B-106).
+            val sentAt = unsettled.sentAt
             val allowed = retry == UnknownRetry.Retried ||
-                (retry == UnknownRetry.WaitsForDecision && decisions[transaction.id]?.choice == ReviewChoice.ImportAnyway)
+                (
+                    retry == UnknownRetry.WaitsForDecision && decision?.choice == ReviewChoice.ImportAnyway &&
+                        sentAt != null && decision.decidedAt.isAfter(sentAt)
+                    )
             if (!allowed) return null
             val identifier = sent.identifierOf(unsettled) ?: return null
             if (!unsettled.sentAsTransfer) {
@@ -237,7 +252,7 @@ object UploadPlanRules {
             }
             // ADR-007 §4: a retry is sent as its record was: a linked transfer to the same other Budget Account.
             if (!terms.profile.supportsLinkedTransfers) return null
-            val other = ground.linkedTo[unsettled.id]?.takeIf { it in accountIds } ?: return null
+            val other = ground.linkedTo[unsettled.id]?.takeIf { it in accountIds && it !in terms.notListed } ?: return null
             return Send(
                 transaction, UploadWriteKind.LinkedTransfer, UploadKind.LinkedTransfer, unsettled.budgetAccountId, identifier, unsettled.occurrence,
                 transferBudgetAccountId = other, clearCounterpart = cleared && bothLegsPresent(transaction), reused = unsettled,
@@ -275,6 +290,8 @@ object UploadPlanRules {
             val other = (if (outflow) transfer.inflowBudgetAccountId else transfer.outflowBudgetAccountId) ?: return null
             // UC-005 BR-004: A Transfer never crosses Budgets; one whose sides are not this Budget Account and one of this Budget yields no item.
             if (own != mappedTo || other !in accountIds || other == mappedTo) return null
+            // UC-008 BR-006: No linked transfer whose other side lies in a Budget Account the Budget App no longer lists (G-45).
+            if (other in terms.notListed) return null
             // UC-006 BR-009: When both Transfer Legs are present and Upload as Cleared is on, the Transfer Counterpart is marked Cleared in the same Upload.
             return Shape(UploadWriteKind.LinkedTransfer, UploadKind.LinkedTransfer, other, cleared && bothLegsPresent(transaction))
         }
@@ -292,6 +309,8 @@ object UploadPlanRules {
             val scopeAccount = terms.bankAccountId?.let { id -> data.bankAccounts.firstOrNull { it.id == id } }
             return data.transferCounterparts
                 .filter { it.state == TransferCounterpartState.Uncleared && it.settledByBankTransaction != null && it.budgetAccountId in accountIds }
+                // UC-008 BR-006: No clearing in a Budget Account the Budget App no longer lists (G-45).
+                .filter { it.budgetAccountId !in terms.notListed }
                 .filter { counterpart ->
                     // UC-006 BR-002: a plan for one Bank Account marks Cleared those a send through that Bank Account created or that lie in its Budget Account.
                     scopeAccount == null || counterpart.budgetAccountId == scopeAccount.mapping?.budgetAccountId ||

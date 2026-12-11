@@ -1,5 +1,7 @@
 package slussen.core.upload
 
+import slussen.core.comparison.ComparisonRules
+import slussen.core.comparison.ComparisonWindows
 import slussen.core.identity.IdentifierKey
 import slussen.core.identity.IdentifierKeys
 import slussen.core.identity.ImportIdentifierInput
@@ -189,8 +191,26 @@ open class PlanGroundFixture {
         uploadAsCleared: Boolean = true,
         notListed: Set<Long> = emptySet(),
     ): UploadPlanToStore? {
+        val terms = PlanTerms(budgetId, bankAccountId, profile, uploadAsCleared, uploadPlanMinutes = 10, preparedAt = now, notListed = notListed)
+        return UploadPlanRules.plan(UploadPlanGround(dataOf(budgetId), linkedTo.toMap()), terms)
+    }
+
+    /**
+     * The Transaction Statuses the Comparison's own rules give the planted data of [budgetId] today, written over the
+     * planted ones, as O-5 stores them before O-6 reads them (UC-003 steps 2-4).
+     */
+    protected fun compared(budgetId: Long = household) {
+        val windows = ComparisonWindows(
+            uploadWindowDays = 7, fileUploadWindowDays = 60, matchingDateWindowDays = 10, transferPairingDays = 5, lonelyTransferGraceDays = 6,
+            today = LocalDate.of(2026, 10, 15),
+        )
+        val statuses = ComparisonRules.conclude(dataOf(budgetId), windows).statuses
+        transactions.replaceAll { transaction -> statuses[transaction.id]?.let { transaction.copy(status = it) } ?: transaction }
+    }
+
+    private fun dataOf(budgetId: Long): ComparisonData {
         val ofBudget = budgets.single { it.id == budgetId }
-        val data = ComparisonData(
+        return ComparisonData(
             budgets = listOf(ofBudget),
             bankAccounts = bankAccounts.toList(),
             bankTransactions = transactions.toList(),
@@ -203,8 +223,6 @@ open class PlanGroundFixture {
             elsewhereCopy = copy.filter { held -> ofBudget.budgetAccounts.none { it.id == held.budgetAccountId } },
             transferCounterparts = counterparts.toList(),
         )
-        val terms = PlanTerms(budgetId, bankAccountId, profile, uploadAsCleared, uploadPlanMinutes = 10, preparedAt = now, notListed = notListed)
-        return UploadPlanRules.plan(UploadPlanGround(data, linkedTo.toMap()), terms)
     }
 
     protected fun UploadPlanToStore.itemOf(transaction: StoredBankTransaction) = items.singleOrNull { it.storedBankTransaction == transaction.id }

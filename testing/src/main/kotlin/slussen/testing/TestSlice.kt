@@ -61,6 +61,13 @@ class TestSlice(
     filePreprocessor: slussen.pluginapi.fileformat.FilePreprocessor? = null,
     /** The declarations of the fake Budget App; a test of a capability gives its own (UC-006 A10, BR-007, BR-016). */
     budgetAppProfile: slussen.pluginapi.budgetapp.BudgetAppProfile = FakeBudgetApp.PROFILE,
+    /**
+     * Whether the slice runs the start of ADR-007 §8 ([start]) once it is wired, as the composition root does before any
+     * operation; a test of the start plants the state a stopped process left and runs [start] itself.
+     */
+    started: Boolean = true,
+    /** The process's scope; a test of the expiry timer gives one whose time it advances. */
+    givenProcessScope: kotlinx.coroutines.CoroutineScope? = null,
 ) {
     val clock = MutableClock()
     val budgetApp = FakeBudgetApp(profile = budgetAppProfile)
@@ -212,7 +219,7 @@ class TestSlice(
      * The process's scope of the slice, which outlives every screen: what it runs starts at once on the caller's thread,
      * so that a test sees the deferred Scheduled Fetch start when a pause ends (ADR-007 §2).
      */
-    val processScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Unconfined)
+    val processScope = givenProcessScope ?: kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Unconfined)
 
     /** UC-006 as far as phase C5a builds it: the preparation of an Upload Plan and its end before a confirmation. */
     val uploads = slussen.core.upload.Uploads(
@@ -222,6 +229,16 @@ class TestSlice(
         processScope = processScope,
         afterPause = { fetch.scheduledFetchAfterPause() },
     )
+
+    /**
+     * The start of ADR-007 §8, the one the composition root runs before any operation is admitted: the mode first, then a
+     * Comparison left pending; false when it could not be done, so that every operation stays refused.
+     */
+    suspend fun start(): Boolean = uploads.atStart() != null
+
+    init {
+        if (started) runBlocking { start() }
+    }
 
     val feedsKey: ServiceKey get() = plugins.dataProviders.single { it.plugin === feeds }.key
     val openBankingKey: ServiceKey get() = plugins.dataProviders.single { it.plugin === openBanking }.key
