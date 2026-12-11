@@ -10,7 +10,7 @@ For the merge of draft PR #37 (branch `build-out`). Drawn from `docs/build_out_p
 
 ## 2. Specification changes to approve (S-B-nn)
 
-All 110 rows of plan §6 (S-B-01 to S-B-110). "Status" says whether you have already given your word. Everything not marked otherwise is **to approve**. "Your answer Q-nn" means the row writes down an answer you gave on 2026-11-26. You gave the substance, but the wording is still to approve.
+All 111 rows of plan §6 (S-B-01 to S-B-111). "Status" says whether you have already given your word. Everything not marked otherwise is **to approve**. "Your answer Q-nn" means the row writes down an answer you gave on 2026-11-26. You gave the substance, but the wording is still to approve.
 
 **Already decided by you (plan §0):**
 - **2026-12-10, G-47 yes:** S-B-98, S-B-100 and S-B-101 (group D). You set one condition: the Bank Account's key never changes. The details the reviews added afterwards are still to approve.
@@ -175,6 +175,12 @@ All 110 rows of plan §6 (S-B-01 to S-B-110). "Status" says whether you have alr
 | S-B-72 | Stored data that cannot be read while Slussen runs leads to a restart from the last good copy, never to "try again". | ADR-002 §8, ADR-005 | To approve |
 | S-B-109 | The check at start covers everything the app cannot read, so it can never loop through restarts. | ADR-002 §8 | To approve |
 | S-B-110 | Damage to `device.db` or `journal.db` never ends a running Upload. | ADR-002 | To approve |
+
+### K. The mockups at the close
+
+| Row | What it changes | Where | Status |
+|---|---|---|---|
+| S-B-111 | The temporary "-this-build" mockup states are gone (issue #27). Three drawings the app still follows stay as permanent states: the Bank Account's list by date (your decision of 2026-10-28), "What the statuses mean", and the sheet of a Match For Typed Entry. Mockups no longer say "later version" for what is built. | `docs/mockups/` | To approve |
 
 ### Rows amended by later rows
 
