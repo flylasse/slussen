@@ -256,7 +256,7 @@ object BankAccountTexts {
         val subtitle = listOfNotNull(line.bookedDate?.let { formats.date(it) }, view.name, status(line)).joinToString(" · ")
         val details = when (val reason = line.reason) {
             is StatusReason.TypedEntries -> listOf(
-                DetailLine("What it means", "$budgetApp holds a Typed Entry of the same amount within the Matching Date Window (${reason.matchingDateWindowDays} days, a rule of $budgetApp)"),
+                DetailLine("What it means", "$budgetApp holds a Typed Entry of the same amount within the Matching Date Window in effect (${reason.matchingDateWindowDays} days)"),
                 DetailLine(
                     "Typed Entries with the same amount",
                     "${reason.entries.size}" + reason.entries.joinToString("") { " · ${entryIn(it, formats)}" },
@@ -332,8 +332,8 @@ object BankAccountTexts {
     fun meaning(status: TransactionStatus, boundaries: StatusBoundaries, budgetApp: String, formats: Formats, today: LocalDate): String = when (status) {
         TransactionStatus.New -> "The latest Comparison found nothing in $budgetApp that matches it. A later Upload Plan would hold it."
         TransactionStatus.MatchForTypedEntry ->
-            "$budgetApp holds a Typed Entry of the same amount within the Matching Date Window (${boundaries.matchingDateWindowDays} days, " +
-                "a rule of $budgetApp). A possible pairing, not a done one: $budgetApp pairs them when it is uploaded."
+            "$budgetApp holds a Typed Entry of the same amount within the Matching Date Window in effect " +
+                "(${boundaries.matchingDateWindowDays} days). A possible pairing, not a done one: $budgetApp pairs them when it is uploaded."
         TransactionStatus.AlreadyInBudgetApp -> "$budgetApp already holds it under Slussen's own Import Identifier; it is never sent again."
         TransactionStatus.PossibleImportByOtherPath ->
             "It resembles an Import by another importer, such as $budgetApp's own bank import. A resemblance, not proof; it is " +

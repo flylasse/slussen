@@ -30,6 +30,7 @@ import slussen.core.port.SentRecordOutcome
 import slussen.core.port.SentThrough
 import slussen.core.port.StoredSentRecord
 import slussen.core.port.FirstUploadMatchingCause
+import slussen.core.port.ReadPeriodAtStart
 import slussen.core.port.TransferDecision
 import slussen.persistence.valueOfText
 import java.time.Instant
@@ -228,6 +229,59 @@ abstract class PluginRegistryDao : StateVersionDao {
     @Query("UPDATE data_provider SET fetch_cooldown_minutes = :minutes WHERE id = :id")
     protected abstract suspend fun updateFetchCooldown(id: Long, minutes: Int): Int
 
+    @Query("SELECT * FROM operator_settings ORDER BY id LIMIT 1")
+    protected abstract suspend fun operatorSettings(): OperatorSettingsEntity?
+
+    /** Every Budget with a cursor whose stored read reached back less than [days], or is not known to (S-B-116). */
+    @Query(
+        "SELECT budget_id FROM budget_read_state WHERE (read_period_days IS NULL OR read_period_days < :days) " +
+            "AND (budget_id IN (SELECT id FROM budget WHERE served = 1) OR EXISTS (SELECT 1 FROM recovery_check WHERE confirmed_at IS NULL)) " +
+            "ORDER BY budget_id",
+    )
+    protected abstract suspend fun readsShorterThan(days: Int): List<Long>
+
+    @Query("UPDATE budget_read_state SET period_read_owed = 1 WHERE budget_id IN (:budgetIds)")
+    protected abstract suspend fun owePeriodRead(budgetIds: List<Long>)
+
+    @Query("SELECT COUNT(*) FROM recovery_check WHERE confirmed_at IS NULL")
+    protected abstract suspend fun openFirstUploadMatchings(): Int
+
+    @Query("SELECT COUNT(*) FROM recovery_check WHERE confirmed_at IS NOT NULL")
+    protected abstract suspend fun confirmedFirstUploadMatchings(): Int
+
+    @Insert
+    protected abstract suspend fun insertFirstUploadMatching(check: FirstUploadMatchingEntity): Long
+
+    @Query("DELETE FROM budget_read_state")
+    protected abstract suspend fun deleteEveryReadState()
+
+    @Query("UPDATE recovery_check SET compared_at = NULL WHERE confirmed_at IS NULL")
+    protected abstract suspend fun compareOpenFirstUploadMatchingAgain()
+
+    /**
+     * UC-003 BR-016 (S-B-116, proposed), within O-11's transaction: every Budget with a cursor whose stored read reached
+     * back less than the read period now asks for, or is not known to have reached that far, owes the read of its read
+     * period, a served one, or every one while a First Upload Matching is open, whose Comparison must then run again; after
+     * a confirmed First Upload Matching and while none is open, one of the cause Read Period Lengthened opens instead, with
+     * every `budget_read_state` row deleted, as for the Operator's raise (UC-010 step 5, S-B-104). `state_version` is raised
+     * when anything changes.
+     */
+    protected open suspend fun owePeriodReadWhereShorter(readPeriod: ReadPeriodAtStart) {
+        val days = readPeriod.readBackDays(operatorSettings()?.settings() ?: OperatorSettings.DEFAULT)
+        val short = readsShorterThan(days)
+        if (short.isEmpty()) return
+        if (openFirstUploadMatchings() == 0 && confirmedFirstUploadMatchings() > 0) {
+            insertFirstUploadMatching(
+                FirstUploadMatchingEntity(cause = FirstUploadMatchingCause.ReadPeriodLengthened.text, openedAt = readPeriod.at, comparedAt = null, confirmedAt = null),
+            )
+            deleteEveryReadState()
+        } else {
+            owePeriodRead(short)
+            compareOpenFirstUploadMatchingAgain()
+        }
+        raiseStateVersion()
+    }
+
     /**
      * The Request Limit of a Data Provider that publishes none, an Operator Setting (UC-010 BR-002, A11; O-13); a stored
      * change raises `state_version` in the same transaction (ADR-007 §6 step 2), a published limit is left as it is.
@@ -251,13 +305,15 @@ abstract class PluginRegistryDao : StateVersionDao {
      * transaction. A new Data Provider gets its declared default Fetch Cooldown, an existing one keeps the Operator's;
      * the Request Limit follows `DataProviderRegistration.requestLimitAtStart` (S-31). Nothing is deleted. It runs at a
      * start only, before any operation is admitted and with no Upload Plan open (ADR-007 §8), so it leaves
-     * `state_version` as it is.
+     * `state_version` as it is, except when [readPeriod] finds a read owed ([owePeriodReadWhereShorter]).
      */
     @Transaction
     open suspend fun reconcile(
         dataProviders: List<DataProviderRegistration>,
         fileFormats: List<FileFormatEntity>,
+        readPeriod: ReadPeriodAtStart?,
     ): Pair<List<DataProviderEntity>, List<FileFormatEntity>> {
+        readPeriod?.let { owePeriodReadWhereShorter(it) }
         val providers = dataProviders.map { declared ->
             val stored = dataProviderBySourceKey(declared.sourceKey)
             val limit = declared.requestLimitAtStart(stored?.let { StoredRequestLimit(it.requestLimit, it.requestLimitPublished) })
@@ -1188,6 +1244,9 @@ abstract class CoordinatorDao : StateVersionDao {
 abstract class BudgetAppCopyDao {
     @Query("SELECT change_cursor FROM budget_read_state WHERE budget_id = :budgetId")
     abstract suspend fun cursorOf(budgetId: Long): String?
+
+    @Query("SELECT read_period_days FROM budget_read_state WHERE budget_id = :budgetId")
+    abstract suspend fun readPeriodOf(budgetId: Long): Int?
 
     @Query("UPDATE budget_read_state SET period_read_owed = 1 WHERE budget_id = :budgetId")
     protected abstract suspend fun markPeriodReadOwed(budgetId: Long): Int

@@ -154,10 +154,12 @@ class RoomPluginRegistryStore(private val dao: PluginRegistryDao) : PluginRegist
     override suspend fun reconcile(
         dataProviders: List<DataProviderRegistration>,
         fileFormats: List<FileFormatRegistration>,
+        readPeriod: slussen.core.port.ReadPeriodAtStart?,
     ): RegisteredRows {
         val (providers, formats) = dao.reconcile(
             dataProviders,
             fileFormats.map { FileFormatEntity(name = it.name, sourceKey = it.sourceKey) },
+            readPeriod,
         )
         return RegisteredRows(
             providers.map {

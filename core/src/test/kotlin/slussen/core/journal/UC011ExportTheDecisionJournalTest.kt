@@ -1038,6 +1038,21 @@ class UC011ExportTheDecisionJournalTest {
 
     @Test
     @UseCase(id = "UC-011", scenario = "Main Success Scenario", businessRules = ["BR-008"])
+    @DisplayName("BR-008, UC-010 BR-012 (S-B-113, proposed): the read period of the export counts the Matching Date Window in effect: the Operator's raised value, not the declared one")
+    fun theExportReadsBackTheWindowInEffect() = runTest {
+        readyAndEmpty()
+        bankAccount()
+        val raised = slice.plugins.budgetApp.profile.matchingDateWindowDays + 4
+        slice.settings.settings = slice.settings.settings.copy(matchingDateWindowDays = raised)
+        answerHousehold(read("ynab-1", oct14, amount(-1)))
+
+        complete(export())
+
+        assertEquals(setOf(today.minusDays(60L + raised)), slice.budgetApp.reader.changeReads.map { it.from }.toSet())
+    }
+
+    @Test
+    @UseCase(id = "UC-011", scenario = "Main Success Scenario", businessRules = ["BR-008"])
     @DisplayName("BR-008: with no entry at step 3 (the screen's precondition passed, then the Decision Journal emptied), the Budget App is read from the day of the export back by the read period; the file holds no entry and its closing part says so")
     fun noEntryAtStep3FollowsBr008() = runTest {
         readyAndEmpty()

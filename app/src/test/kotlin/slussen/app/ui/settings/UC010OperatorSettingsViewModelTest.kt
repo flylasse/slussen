@@ -227,6 +227,24 @@ class UC010OperatorSettingsViewModelTest {
     }
 
     @Test
+    @UseCase(id = "UC-010", scenario = "Main Success Scenario", businessRules = ["BR-012"])
+    @DisplayName("BR-012 (#list, #matching-date-window; S-B-113, proposed): with a Budget App part that declares 14 days, the line shows that value as the default and floor, the field names it, and the help's worked example adds 14 days to a 30-day Upload Window; 13 is refused at the field")
+    fun anotherDeclaredValueShowsThroughout() {
+        val declaring = UiFixture(budgetAppProfile = slussen.testing.FakeBudgetApp.PROFILE.copy(matchingDateWindowDays = 14))
+        val viewModel = SettingsViewModel(declaring.services).also { it.load() }
+        val line = viewModel.ui().line(NumberSetting.MatchingDateWindow)!!
+
+        assertEquals("Set it to $app's own matching rule · $app: 14 days · 14 to 366", line.hint)
+        assertEquals("14 days", line.value)
+        viewModel.startEditing(NumberSetting.MatchingDateWindow)
+        assertEquals("New value · days · default 14", viewModel.editor().fieldName)
+        assertTrue("a 30-day Upload Window keeps 44." in viewModel.editor().explanation, viewModel.editor().explanation)
+        assertTrue("$app: 14 days, never below it" in viewModel.editor().explanation, viewModel.editor().explanation)
+        viewModel.save("13")
+        assertEquals("13 days is too few. Enter 14 to 366 days. Still 14 days, the default.", viewModel.editor().error)
+    }
+
+    @Test
     @UseCase(id = "UC-010", scenario = "A1: Value Outside the Allowed Range", businessRules = ["BR-002"])
     @DisplayName("A1 (#out-of-range): a value outside the range, or not a whole number, is refused at the field with what is wrong, what to enter and the value that stays, for days, shares and the Fetch Schedule; nothing is stored")
     fun outOfRangeIsRefusedAtTheField() {

@@ -64,6 +64,9 @@ class InMemoryBudgetAppCopyStore(
     var failsToDecide: Boolean = false
     val cursors = mutableMapOf<Long, ChangeCursor>()
     val periodOwed = mutableSetOf<Long>()
+
+    /** `budget_read_state.read_period_days`: how many days back the last read of each Budget's read period reached (S-B-116). */
+    val readPeriods = mutableMapOf<Long, Int>()
     val transfers: MutableList<StoredTransfer> get() = transactions.transfers
     val transferDescriptions: MutableList<StoredTransferDescription> = DEFAULT_TRANSFER_DESCRIPTIONS.toMutableList()
     private var nextTransferId = 9000L
@@ -82,6 +85,7 @@ class InMemoryBudgetAppCopyStore(
         firstUploadMatching?.removeCursors = {
             cursors.clear()
             periodOwed.clear()
+            readPeriods.clear()
         }
         firstUploadMatching?.forgetReadsOwedByBudgetsNotServed = {
             periodOwed.removeAll { id -> connections.budgetList.none { it.id == id && it.served } }
@@ -146,6 +150,7 @@ class InMemoryBudgetAppCopyStore(
             }
         }
         cursors[read.budgetId] = read.next
+        read.readPeriodDays?.let { readPeriods[read.budgetId] = it }
         periodOwed -= read.budgetId
         pending = true
         connections.stateVersion.raise()

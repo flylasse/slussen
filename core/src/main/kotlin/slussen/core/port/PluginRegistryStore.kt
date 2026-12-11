@@ -54,6 +54,15 @@ data class StoredDataProvider(
 /** `FILE_FORMAT` (entity model) as stored. */
 data class StoredFileFormat(val id: Long, val name: String, val sourceKey: String)
 
+/**
+ * UC-003 BR-016 (S-B-116, proposed): what O-11 checks at a start besides the plug-ins. [readBackDays] gives, for the
+ * stored Operator Settings, how many days back a read of the read period must reach under this build's part; a Budget
+ * whose stored read reached back less, or is not known to have reached back far enough, owes the read of its read
+ * period, or, after a confirmed First Upload Matching and while none is open, a First Upload Matching of the cause Read
+ * Period Lengthened opens at [at] with every cursor removed, as for the Operator's raise (UC-010 step 5).
+ */
+class ReadPeriodAtStart(val readBackDays: (OperatorSettings) -> Int, val at: java.time.Instant)
+
 /** The registered rows after O-11. */
 data class RegisteredRows(val dataProviders: List<StoredDataProvider>, val fileFormats: List<StoredFileFormat>)
 
@@ -61,12 +70,14 @@ data class RegisteredRows(val dataProviders: List<StoredDataProvider>, val fileF
  * O-11 of ADR-002 §3: at every start, before any operation is admitted, one `data_provider` row per Data Provider of
  * the build and one `file_format` row per File Pre-processor, matched by `source_key`, in one transaction. A new
  * `data_provider` row gets the declared default Fetch Cooldown, an existing row keeps the Operator's value; the Request
- * Limit follows [DataProviderRegistration.requestLimitAtStart]. Nothing is ever deleted.
+ * Limit follows [DataProviderRegistration.requestLimitAtStart]. Nothing is ever deleted. With [ReadPeriodAtStart], in the
+ * same transaction, every Budget whose stored read period is shorter than the current one owes its read (S-B-116).
  */
 interface PluginRegistryStore {
     suspend fun reconcile(
         dataProviders: List<DataProviderRegistration>,
         fileFormats: List<FileFormatRegistration>,
+        readPeriod: ReadPeriodAtStart? = null,
     ): RegisteredRows
 }
 

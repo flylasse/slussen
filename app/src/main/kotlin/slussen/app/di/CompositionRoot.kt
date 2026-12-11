@@ -88,7 +88,7 @@ class CompositionRoot(private val log: SlussenLog, private val detailedLogging: 
         val storage = SlussenStorage.open(context, clock)
         val appVersion = context.installedAppVersion()
         val random = SecureRandom()
-        val registered = PluginRegistration(storage.registry).register(
+        val registered = PluginRegistration(storage.registry, clock).register(
             plugins.budgetApp,
             plugins.dataProviders,
             plugins.filePreprocessors,

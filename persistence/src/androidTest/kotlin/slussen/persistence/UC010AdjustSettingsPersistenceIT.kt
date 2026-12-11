@@ -13,6 +13,7 @@ import slussen.core.port.BudgetReadToStore
 import slussen.core.port.BudgetToServe
 import slussen.core.port.NumberSetting
 import slussen.core.port.OperatorSettings
+import slussen.core.port.ReadPeriodAtStart
 import slussen.core.port.SettingChange
 import slussen.core.port.SettingFollowUp
 import slussen.core.port.SettingValue
@@ -131,6 +132,35 @@ class UC010AdjustSettingsPersistenceIT {
         assertTrue(restarted.comparisons.periodReadOwed(ids.getValue("Household")))
         assertFalse(restarted.comparisons.comparisonPending())
         restarted.close()
+    }
+
+    @Test
+    @UseCase(id = "UC-010", scenario = "Main Success Scenario", businessRules = ["BR-012"])
+    @DisplayName("BR-012, UC-003 BR-016 (S-B-116 amended, proposed): a read of the read period stores how far back it reached; at the next start, in O-11's transaction, a served Budget whose stored read reaches back less than the read period now asks for, or is not known to, owes the read, with state_version raised; one that reaches far enough, or is not served, owes nothing; a start under the same period changes nothing")
+    fun aStartUnderALongerReadPeriodOwesTheRead() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        val ids = budgets(storage)
+        val household = ids.getValue("Household")
+        val cursor = checkNotNull(storage.comparisons.changeCursorOf(household))
+        storage.comparisons.applyChangeSet(BudgetReadToStore(household, cursor, emptyList(), ChangeCursor("c-household-2"), emptyMap(), now, null, 70))
+        storage.comparisons.applyChangeSet(BudgetReadToStore(household, ChangeCursor("c-household-2"), emptyList(), ChangeCursor("c-household-3"), emptyMap(), now))
+        storage.comparisons.applyComparison(ids.values.toSet()) { slussen.core.port.ComparisonConclusions(statuses = emptyMap()) }
+        storage.close()
+
+        val same = SlussenStorage.open(DeviceFiles.context, clock)
+        val version = same.stateVersion()
+        same.registry.reconcile(emptyList(), emptyList(), ReadPeriodAtStart({ 70 }, now))
+        assertFalse(same.comparisons.periodReadOwed(household), "a read of the changes alone keeps the stored period")
+        assertTrue(same.comparisons.periodReadOwed(ids.getValue("Care Fund")), "a read not known to reach back the period owes it")
+        assertEquals(version + 1, same.stateVersion())
+        same.close()
+
+        val longer = SlussenStorage.open(DeviceFiles.context, clock)
+        longer.registry.reconcile(emptyList(), emptyList(), ReadPeriodAtStart({ settings -> settings.fileUploadWindowDays + 14 }, now))
+        assertTrue(longer.comparisons.periodReadOwed(household))
+        assertFalse(longer.comparisons.periodReadOwed(ids.getValue("Old Fund")), "a Budget not served owes it once served again")
+        assertNull(longer.comparisons.changeCursorOf(ids.getValue("Summer House")))
+        longer.close()
     }
 
     @Test

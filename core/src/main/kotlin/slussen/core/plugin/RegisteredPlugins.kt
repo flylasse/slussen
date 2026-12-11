@@ -2,7 +2,9 @@ package slussen.core.plugin
 
 import slussen.core.port.DataProviderRegistration
 import slussen.core.port.FileFormatRegistration
+import slussen.core.comparison.ComparisonRules
 import slussen.core.port.PluginRegistryStore
+import slussen.core.port.ReadPeriodAtStart
 import slussen.core.port.ServiceKey
 import slussen.core.port.StoredDataProvider
 import slussen.core.port.StoredFileFormat
@@ -44,7 +46,7 @@ class RegisteredPlugins(
  * Provider and File Pre-processor by its declared `source_key`, with the Request Limit (published, or a default with its
  * range) and the default Fetch Cooldown its part declares.
  */
-class PluginRegistration(private val store: PluginRegistryStore) {
+class PluginRegistration(private val store: PluginRegistryStore, private val clock: java.time.Clock = java.time.Clock.systemUTC()) {
     suspend fun register(
         budgetApp: BudgetApp,
         dataProviders: List<DataProvider>,
@@ -63,7 +65,10 @@ class PluginRegistration(private val store: PluginRegistryStore) {
             )
         }
         val formats = filePreprocessors.map { FileFormatRegistration(it.profile.name, it.profile.sourceKey) }
-        val rows = store.reconcile(declared.map { it.second }, formats)
+        val declaredWindow = budgetApp.profile.matchingDateWindowDays
+        // UC-003 BR-016: A Budget whose stored read does not reach back the read period under this build's part, a later build's larger declared Matching Date Window included, owes the read of its read period before any Upload Plan.
+        val readPeriod = ReadPeriodAtStart({ settings -> ComparisonRules.readBackDays(settings, declaredWindow) }, clock.instant())
+        val rows = store.reconcile(declared.map { it.second }, formats, readPeriod)
         val registered = declared.map { (plugin, registration) ->
             RegisteredDataProvider(rows.dataProviders.single { it.sourceKey == registration.sourceKey }, plugin)
         }

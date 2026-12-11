@@ -521,7 +521,9 @@ data class CoordinatorStateEntity(
  * The technical table `budget_read_state` of ADR-002 §2: the opaque `ChangeCursor` of ADR-001 §4.2.3 of one Budget, which
  * lets every later read take all changes since the previous read (UC-003 BR-016), and whether the next read owes the read
  * period as well, set when a served Budget gains a Budget Account (S-T-18). Written by O-4, together with the copy it read
- * (BR-020); `period_read_owed` is set by UC-013.
+ * (BR-020); `period_read_owed` is set by UC-013. `read_period_days` is how many days back the last read of the read
+ * period reached (a first read, or a read of the period owed), empty for a row from before version 8 or not yet read so;
+ * a start under a longer read period, or with none stored, owes the read (UC-003 BR-016; S-B-116, proposed).
  */
 @Entity(
     tableName = "budget_read_state",
@@ -531,4 +533,5 @@ data class BudgetReadStateEntity(
     @PrimaryKey @ColumnInfo(name = "budget_id") val budgetId: Long,
     @ColumnInfo(name = "change_cursor") val changeCursor: String,
     @ColumnInfo(name = "period_read_owed", defaultValue = "0") val periodReadOwed: Boolean = false,
+    @ColumnInfo(name = "read_period_days") val readPeriodDays: Int? = null,
 )

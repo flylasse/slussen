@@ -472,6 +472,24 @@ class UC004ReviewDecisionsWithSentRecordsTest {
         assertNull(sheet(other).sentLookalike)
     }
 
+    @Test
+    @UseCase(id = "UC-004", scenario = "A4: Transaction Needs Review or Its Transfer Counterpart Changed", businessRules = ["BR-001"])
+    @DisplayName("A4 step 1, UC-010 BR-012 (S-B-113, proposed): the hint reads the Matching Date Window in effect: raised above the declared value, a transaction 12 days from one already sent names that one; at the declared value it names none")
+    fun theHintReadsTheWindowInEffect() = runTest {
+        ready()
+        val checking = bankAccount("Kestrel Checking", "Checking")
+        val sentOne = stored(checking, "TX-1", oct14.minusDays(12), amount(-20), payee = "HARBOR PHARMACY")
+        sent(sentOne, "Checking", SentRecordOutcome.Written)
+        val moved = stored(checking, null, oct14, amount(-20), payee = "HARBOR PHARMACY")
+        answers["budget-household"] = listOf(read("ynab-1", oct14.minusDays(12), amount(-20), importIdentifier = identifier("TX-1")))
+        compare()
+        assertNull(sheet(moved).sentLookalike)
+
+        slice.settings.settings = slice.settings.settings.copy(matchingDateWindowDays = slice.plugins.budgetApp.profile.matchingDateWindowDays + 4)
+
+        assertEquals(sentOne, sheet(moved).sentLookalike?.storedBankTransaction)
+    }
+
     // ---- W2-0 item 1, with Sent Records planted ----------------------------------------------------------------------
 
     @Test

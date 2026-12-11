@@ -5,6 +5,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
@@ -23,6 +27,17 @@ import slussen.app.ui.components.Muted
 import slussen.app.ui.components.RunningText
 import slussen.app.ui.components.SlussenCard
 import slussen.app.ui.theme.SlussenColors
+
+/**
+ * The keyboard of the field of the confirming word (UC-010 A12 step 2; S-B-112, proposed): capitals, as the word is
+ * shown, and no autocorrection, which could turn what the Operator types into another word.
+ */
+val START_OVER_WORD_KEYBOARD = KeyboardOptions(
+    capitalization = KeyboardCapitalization.Characters,
+    autoCorrectEnabled = false,
+    keyboardType = KeyboardType.Ascii,
+    imeAction = ImeAction.Done,
+)
 
 /** What the row and the dialog of Start Over do (UC-010 A12 steps 1-2). */
 data class StartOverActions(
@@ -67,6 +82,7 @@ internal fun StartOverDialog(dialog: StartOverDialogUi, actions: StartOverAction
                     onValueChange = actions.onType,
                     modifier = Modifier.fillMaxWidth().testTag("start-over-word"),
                     singleLine = true,
+                    keyboardOptions = START_OVER_WORD_KEYBOARD,
                     placeholder = { Text("Type ${dialog.word}") },
                 )
             }

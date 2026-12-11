@@ -143,6 +143,9 @@ class InMemoryOperatorSettingsStore(
     /** Makes every read of the Operator Settings fail, as a storage that cannot be read would. */
     var failsToRead: Boolean = false
 
+    /** Every change stored, in order, as the caller handed it to the store; a test reads the floor a change carried. */
+    val changes = mutableListOf<SettingChange>()
+
     override suspend fun current(): OperatorSettings {
         if (failsToRead) throw IllegalStateException("The invented storage of this test cannot be read.")
         return settings
@@ -171,6 +174,7 @@ class InMemoryOperatorSettingsStore(
             }
         }
         settings = change.value.appliedTo(settings)
+        changes += change
         // As the Room store: a Fetch Schedule of 0 removes a deferred Scheduled Fetch in the same step.
         if (change.value == SettingValue.Number(NumberSetting.FetchSchedule, 0)) coordinator?.scheduledFetchDeferred = false
         stateVersion.raise()
@@ -477,10 +481,17 @@ class InMemoryPluginRegistryStore(val stateVersion: InMemoryStateVersion = InMem
     var failsToStore: Boolean = false
     private var nextId = 1L
 
+    /** The stores O-11's check of the read period reads and writes (S-B-116); without them, a start checks none. */
+    var copies: InMemoryBudgetAppCopyStore? = null
+    var settings: InMemoryOperatorSettingsStore? = null
+    var connections: InMemoryConnectionStore? = null
+
     override suspend fun reconcile(
         dataProviders: List<DataProviderRegistration>,
         fileFormats: List<FileFormatRegistration>,
+        readPeriod: slussen.core.port.ReadPeriodAtStart?,
     ): RegisteredRows {
+        readPeriod?.let { owePeriodReadWhereShorter(it) }
         dataProviders.forEach { declared ->
             val index = this.dataProviders.indexOfFirst { it.sourceKey == declared.sourceKey }
             if (index < 0) {
@@ -516,6 +527,29 @@ class InMemoryPluginRegistryStore(val stateVersion: InMemoryStateVersion = InMem
             this.dataProviders.filter { stored -> dataProviders.any { it.sourceKey == stored.sourceKey } },
             this.fileFormats.filter { stored -> fileFormats.any { it.sourceKey == stored.sourceKey } },
         )
+    }
+
+    /**
+     * As the Room store (UC-003 BR-016, S-B-116): every Budget with a cursor whose stored read reached back less than the
+     * current read period, or not known to, owes the read of its read period (served ones, or every one while a First
+     * Upload Matching is open, whose Comparison must then run again); after a confirmed one and while none is open, one of
+     * the cause Read Period Lengthened opens instead, its cursors removed as at a start.
+     */
+    private suspend fun owePeriodReadWhereShorter(readPeriod: slussen.core.port.ReadPeriodAtStart) {
+        val copy = copies ?: return
+        val days = readPeriod.readBackDays(settings?.settings ?: slussen.core.port.OperatorSettings.DEFAULT)
+        val matchings = copy.firstUploadMatching
+        val open = matchings?.checks?.any { it.confirmedAt == null } == true
+        val served = connections?.budgetList?.filter { it.served }?.map { it.id }?.toSet()
+        val short = copy.cursors.keys.filter { (copy.readPeriods[it] ?: -1) < days }.filter { open || served == null || it in served }
+        if (short.isEmpty()) return
+        if (matchings != null && !open && matchings.checks.any { it.confirmedAt != null }) {
+            matchings.openCheck(slussen.core.port.FirstUploadMatchingCause.ReadPeriodLengthened, readPeriod.at)
+        } else {
+            copy.periodOwed += short
+            if (open) matchings?.clearCompared()
+        }
+        stateVersion.raise()
     }
 
     override suspend fun storeRequestLimit(dataProviderId: Long, requests: Int) {

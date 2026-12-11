@@ -270,14 +270,23 @@ object SlussenMigrations {
      */
     const val ADD_MATCHING_DATE_WINDOW: String = "ALTER TABLE `operator_settings` ADD COLUMN `matching_date_window_days` INTEGER"
 
+    /**
+     * The second statement of [MIGRATION_7_8]: `budget_read_state.read_period_days`, nullable with no default, so that no
+     * stored read is known to have reached back the read period and the start under version 8 owes the read of each
+     * Budget with a cursor (UC-003 BR-016; S-B-116, proposed).
+     */
+    const val ADD_READ_PERIOD: String = "ALTER TABLE `budget_read_state` ADD COLUMN `read_period_days` INTEGER"
+
     // UC-010 BR-012: By default the Matching Date Window is the value the Budget App's part declares.
     /**
      * Version 7 (committed with build-out G-47) to version 8 (S-B-116): adds `operator_settings.matching_date_window_days`
-     * ([ADD_MATCHING_DATE_WINDOW]) in the transaction Room runs every Migration in, all or nothing; the one record holds
-     * none, so that the value the Budget App's part declares applies, the window the build before used. Every other table,
-     * row and value is kept, and no read of the Budget App is owed by it (ADR-002 §7).
+     * ([ADD_MATCHING_DATE_WINDOW]) and `budget_read_state.read_period_days` ([ADD_READ_PERIOD]) in the transaction Room
+     * runs every Migration in, all or nothing; the one record holds no window, so that the value the Budget App's part
+     * declares applies, and no stored read has a read period, so that the start that follows owes the read of each Budget
+     * read before, since its copy cannot be shown to reach back the current read period. Every other table, row and value
+     * is kept (ADR-002 §7).
      */
-    val MIGRATION_7_8: Migration = Statements(7, 8, ADD_MATCHING_DATE_WINDOW)
+    val MIGRATION_7_8: Migration = Statements(7, 8, ADD_MATCHING_DATE_WINDOW, ADD_READ_PERIOD)
 
     /** Every Migration of `slussen.db`, given to Room when the database is opened (ADR-002 §7). */
     val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)

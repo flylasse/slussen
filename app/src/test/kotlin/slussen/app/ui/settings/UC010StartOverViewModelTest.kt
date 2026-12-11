@@ -104,6 +104,9 @@ class UC010StartOverViewModelTest {
         vm.type("DELETE")
 
         assertTrue(checkNotNull(vm.state.value.dialog).confirmable)
+        // The field takes capitals, as the word is shown, and corrects nothing the Operator types.
+        assertEquals(androidx.compose.ui.text.input.KeyboardCapitalization.Characters, START_OVER_WORD_KEYBOARD.capitalization)
+        assertFalse(checkNotNull(START_OVER_WORD_KEYBOARD.autoCorrectEnabled))
         vm.cancel()
         vm.open()
         assertEquals("", checkNotNull(vm.state.value.dialog).typed, "a dialog opened again starts with an empty field")

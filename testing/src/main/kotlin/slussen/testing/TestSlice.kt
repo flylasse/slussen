@@ -95,12 +95,13 @@ class TestSlice(
     val firstUploadMatchingStore = InMemoryFirstUploadMatchingStore()
     val copyStore = InMemoryBudgetAppCopyStore(connectionStore, importStatusStore, firstUploadMatchingStore)
     val settings = InMemoryOperatorSettingsStore(stateVersion = stateVersion, connections = connectionStore, copies = copyStore, coordinator = coordinatorStore)
+        .also { registry.copies = copyStore; registry.settings = it; registry.connections = connectionStore }
     val startState = FixedStartState(startKind, unreadableParts)
     val backupSize = FixedBackupSizeMonitor()
     val random = Random(20261015L).let { seeded -> RandomSource { bytes -> seeded.nextBytes(bytes) } }
 
     val plugins: RegisteredPlugins = runBlocking {
-        PluginRegistration(registry).register(budgetApp, listOf(feeds, openBanking, wren), listOf(registeredFilePreprocessor))
+        PluginRegistration(registry, clock).register(budgetApp, listOf(feeds, openBanking, wren), listOf(registeredFilePreprocessor))
     }
     val coordinator = OperationCoordinator(coordinatorStore)
     val journal = DecisionJournal(recorder ?: journalRecorder, settings, clock)

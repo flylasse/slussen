@@ -75,6 +75,12 @@ data class BudgetReadToStore(
      * Null for a read from a cursor, which reports its deletions itself.
      */
     val firstReadFrom: java.time.LocalDate? = null,
+    /**
+     * UC-003 BR-016 (S-B-116, proposed): how many days back from its day a read that covered the read period reached (a
+     * first read, or a read of the period owed), which O-4 stores with the cursor; null for a read of the changes since
+     * the cursor alone, which keeps the stored one.
+     */
+    val readPeriodDays: Int? = null,
 )
 
 /** What O-4 did with a read. */

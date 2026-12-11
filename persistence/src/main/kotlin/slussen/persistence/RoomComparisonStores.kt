@@ -216,7 +216,9 @@ class RoomComparisonStore(
             read.balances[account.budgetAppReference]?.let { dao.storeBalance(account.id, it.thousandths, read.readAt) }
         }
         dao.storeLastReadAt(read.budgetId, read.readAt)
-        dao.storeCursor(BudgetReadStateEntity(read.budgetId, read.next.value, periodReadOwed = false))
+        // UC-003 BR-016: A read of the read period stores how far back it reached; a read of the changes alone keeps the one stored.
+        val readPeriodDays = read.readPeriodDays ?: dao.readPeriodOf(read.budgetId)
+        dao.storeCursor(BudgetReadStateEntity(read.budgetId, read.next.value, periodReadOwed = false, readPeriodDays = readPeriodDays))
         dao.storeComparisonPending(true)
         ChangeSetApplied.Stored(records.size)
     }

@@ -7,6 +7,8 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
+import slussen.core.comparison.ComparisonRules
+import slussen.core.comparison.ComparisonWindows
 import slussen.core.port.NumberSetting
 import slussen.core.port.OperatorSettings
 import slussen.core.port.SettingChange
@@ -72,6 +74,68 @@ class UC010MatchingDateWindowTest {
         assertEquals(20, higher.matchingDateWindowOf(14))
         assertEquals(14, OperatorSettings.DEFAULT.matchingDateWindowOf(14))
     }
+
+    @Test
+    @UseCase(id = "UC-010", scenario = "Main Success Scenario", businessRules = ["BR-012"])
+    @DisplayName("BR-012, UC-003 BR-016: a damaged stored value above the range is held at the range's top, 366 days, in the window and in the read period")
+    fun aStoredValueAboveTheRangeIsHeldAtItsTop() {
+        val damaged = OperatorSettings.DEFAULT.copy(matchingDateWindowDays = 900)
+
+        assertEquals(366, damaged.matchingDateWindowOf(14))
+        assertEquals(60 + 366, ComparisonRules.readBackDays(damaged, 14))
+        assertEquals(366, ComparisonWindows.of(damaged, 14, today).matchingDateWindowDays)
+    }
+
+    @Test
+    @UseCase(id = "UC-010", scenario = "Main Success Scenario", businessRules = ["BR-012"])
+    @DisplayName("BR-012, UC-003 BR-006, BR-016: a stored value below the declared one, as a later build may meet it, is used as the declared one by the Comparison: the first read reaches back the read period and the declared window, and a Typed Entry 5 days from a Bank Transaction, outside 3 days, is a Match For Typed Entry")
+    fun theComparisonNeverUsesAStoredValueBelowTheDeclaredOne() = runTest {
+        val fixture = StoredStatusesFixture()
+        val declared = fixture.slice.plugins.budgetApp.profile.matchingDateWindowDays
+        fixture.slice.settings.settings = OperatorSettings.DEFAULT.copy(matchingDateWindowDays = 3)
+        fixture.householdAnswer = { ReadResult.Answered(ChangeSet(listOf(typedEntry(fixture.oct13.minusDays(5))), ChangeCursor("h-${it.since?.value}"))) }
+
+        val (recent, _, _) = fixture.readOnce(TransactionStatus.MatchForTypedEntry)
+
+        assertEquals(today.minusDays(60L + declared), firstReadFrom(fixture))
+        assertEquals(TransactionStatus.MatchForTypedEntry, fixture.status(recent))
+    }
+
+    @Test
+    @UseCase(id = "UC-010", scenario = "Main Success Scenario", businessRules = ["BR-012"])
+    @DisplayName("BR-012: a Bank Account's transactions show the Matching Date Window in effect, the Operator's raised value, among their boundaries and in a Typed Entry's reason")
+    fun theBankAccountShowsTheWindowInEffect() = runTest {
+        val fixture = StoredStatusesFixture()
+        val slice = fixture.slice
+        val raised = slice.plugins.budgetApp.profile.matchingDateWindowDays + 4
+        slice.settings.settings = OperatorSettings.DEFAULT.copy(matchingDateWindowDays = raised)
+        val typed = typedEntry(fixture.oct13.minusDays(12))
+        fixture.householdAnswer = { ReadResult.Answered(ChangeSet(listOf(typed), ChangeCursor("h-${it.since?.value}"))) }
+        val (recent, _, _) = fixture.readOnce(TransactionStatus.MatchForTypedEntry)
+        val checking = slice.importStatusStore.bankTransactions.single { it.id == recent }.bankAccountId
+
+        val view = slice.bankAccountTransactions.of(checking)
+
+        assertEquals(raised, view.boundaries.matchingDateWindowDays)
+        assertEquals(TransactionStatus.MatchForTypedEntry, fixture.status(recent))
+    }
+
+    @Test
+    @UseCase(id = "UC-010", scenario = "Main Success Scenario", businessRules = ["BR-012"])
+    @DisplayName("BR-012, O-13: a change of the Matching Date Window reaches the store with the declared value as its floor")
+    fun theChangeCarriesTheDeclaredFloor() = runTest {
+        val fixture = StoredStatusesFixture(declaresFourteen)
+
+        fixture.slice.generalSettings.change(NumberSetting.MatchingDateWindow, 20)
+
+        assertEquals(listOf(14), fixture.slice.settings.changes.map { it.matchingDateWindowFloor })
+    }
+
+    /** A Typed Entry of 12.00 out of Checking on [date], read from Household. */
+    private fun typedEntry(date: LocalDate) = BudgetAppTransactionRead(
+        "ynab-typed", "ba-checking", date, amount(-12), "PLANTED-PAYEE", null, null, EntryKind.Typed, null,
+        ReadState.Present, true, true,
+    )
 
     @Test
     @UseCase(id = "UC-010", scenario = "Main Success Scenario", businessRules = ["BR-012"])

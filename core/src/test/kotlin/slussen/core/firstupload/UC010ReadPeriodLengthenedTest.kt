@@ -70,6 +70,25 @@ class UC010ReadPeriodLengthenedTest : FirstUploadMatchingFixture() {
     }
 
     @Test
+    @UseCase(id = "UC-010", scenario = "Main Success Scenario", businessRules = ["BR-006", "BR-012"])
+    @DisplayName("BR-012, UC-003 BR-016 (S-B-116 amended, proposed): after the confirmation, a start under a later build whose part declares a larger Matching Date Window opens a First Upload Matching of the cause Read Period Lengthened with every cursor removed, as the Operator's raise does")
+    fun aLargerDeclaredWindowAtAStartOpensAFirstUploadMatching() = runTest {
+        confirmed()
+        val declared = slice.plugins.budgetApp.profile.matchingDateWindowDays
+
+        slussen.core.plugin.PluginRegistration(slice.registry, slice.clock).register(
+            slussen.testing.FakeBudgetApp(profile = slussen.testing.FakeBudgetApp.PROFILE.copy(matchingDateWindowDays = declared + 4)),
+            listOf(slice.feeds, slice.openBanking, slice.wren),
+            listOf(slice.fileFormat),
+        )
+
+        assertEquals(FirstUploadMatchingCause.ReadPeriodLengthened, slice.firstUploadMatchingStore.openChecks().single().cause)
+        assertEquals(slice.clock.instant(), slice.firstUploadMatchingStore.openChecks().single().openedAt)
+        assertTrue(slice.copyStore.cursors.isEmpty())
+        assertTrue(slice.firstUploadMatching.uploadsWait())
+    }
+
+    @Test
     @UseCase(id = "UC-010", scenario = "Main Success Scenario", businessRules = ["BR-006"])
     @DisplayName("Step 5, S-B-104: a shorter read period opens no First Upload Matching and removes no cursor")
     fun aShorterReadPeriodOpensNone() = runTest {

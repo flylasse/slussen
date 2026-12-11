@@ -70,13 +70,13 @@ class SlussenDatabaseMigrationIT {
     /**
      * What every Migration keeps (ADR-002 §7): every value of [tables], read column by column, except the identifier key
      * version 7 adds to `bank_account` and the Import Identifiers of `bank_transaction` it rewrites (S-B-101), and the
-     * Matching Date Window version 8 adds to `operator_settings` (S-B-116, proposed), which the tests check apart.
+     * Matching Date Window and the read period version 8 adds (S-B-116, proposed), which the tests check apart.
      */
     private fun SupportSQLiteDatabase.kept(tables: List<String>): Map<String, List<List<String?>>> = tables.associateWith { table ->
         val columns = select("PRAGMA table_info(`$table`)").map { it[1]!! }
             .filterNot {
                 (table == "bank_account" && it == "import_identifier_key") || (table == "bank_transaction" && it == "import_identifier") ||
-                    (table == "operator_settings" && it == "matching_date_window_days")
+                    (table == "operator_settings" && it == "matching_date_window_days") || (table == "budget_read_state" && it == "read_period_days")
             }
         select("SELECT ${columns.joinToString(", ") { "`$it`" }} FROM `$table` ORDER BY rowid")
     }
@@ -554,6 +554,7 @@ class SlussenDatabaseMigrationIT {
         helper.runMigrationsAndValidate(name, CURRENT_VERSION, true, *SlussenMigrations.ALL).use { db ->
             assertEquals(before, db.kept(tables))
             assertEquals(listOf(listOf<String?>(null)), db.select("SELECT matching_date_window_days FROM operator_settings"))
+            assertTrue(db.select("SELECT read_period_days FROM budget_read_state").all { it.single() == null })
             assertTrue(db.select("PRAGMA foreign_key_check").isEmpty())
             assertEquals(listOf(listOf("ok")), db.select("PRAGMA integrity_check"))
         }

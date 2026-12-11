@@ -150,9 +150,10 @@ class StoredStatusesFixture(budgetAppProfile: BudgetAppProfile = FakeBudgetApp.P
 
     /**
      * Kestrel Checking with a Bank Transaction of 2026-10-13 (New) and one of 2026-10-06 (Too Old), Care Saver with one of
-     * 2026-10-06 (Too Old), both Budgets read once (each now has a cursor). Returns (recent, old, careOld).
+     * 2026-10-06 (Too Old), both Budgets read once (each now has a cursor). Returns (recent, old, careOld); [recentStatus]
+     * is the status the recent one then has, other than New when [householdAnswer] holds a Typed Entry near it.
      */
-    suspend fun readOnce(): Triple<Long, Long, Long> {
+    suspend fun readOnce(recentStatus: TransactionStatus = TransactionStatus.New): Triple<Long, Long, Long> {
         ready()
         val checking = bankAccount("Kestrel Checking", "Checking")
         val care = bankAccount("Care Saver", "Health Savings")
@@ -160,7 +161,7 @@ class StoredStatusesFixture(budgetAppProfile: BudgetAppProfile = FakeBudgetApp.P
         val old = stored(checking, "TX-OLD", oct06, amount(-30))
         val careOld = stored(care, "TX-CARE-OLD", oct06, amount(-40))
         compare()
-        check(status(recent) == TransactionStatus.New && status(old) == TransactionStatus.TooOld && status(careOld) == TransactionStatus.TooOld)
+        check(status(recent) == recentStatus && status(old) == TransactionStatus.TooOld && status(careOld) == TransactionStatus.TooOld)
         return Triple(recent, old, careOld)
     }
 

@@ -345,7 +345,8 @@ class Comparison(
     private suspend fun readOne(budget: StoredBudget, listed: List<BudgetRead>, context: RequestContext): BudgetReadOutcome? {
         val since = copies.changeCursorOf(budget.id)
         // UC-003 BR-016: The first read of a Budget covers the read period; every later read takes all changes since the previous one.
-        val from = ComparisonRules.readFrom(settings.current(), plugins.budgetApp.profile.matchingDateWindowDays, today())
+        val current = settings.current()
+        val from = ComparisonRules.readFrom(current, plugins.budgetApp.profile.matchingDateWindowDays, today())
         val periodOwed = since != null && copies.periodReadOwed(budget.id)
         return when (val read = readChanges(budget, since, from, periodOwed, context)) {
             is ReadResult.Answered -> {
@@ -355,8 +356,10 @@ class Comparison(
                 val readAt = clock.instant()
                 // UC-003 BR-004: A complete first read (no cursor) takes a transaction of the copy within the read period that it no longer returns as deleted (O-4).
                 val firstReadFrom = from.takeIf { since == null }
+                // UC-003 BR-016: A read that covered the read period stores how far back it reached, so that a start under a longer read period owes the read again.
+                val readPeriodDays = ComparisonRules.readBackDays(current, plugins.budgetApp.profile.matchingDateWindowDays).takeIf { since == null || periodOwed }
                 // UC-003 BR-020: The copy and the point up to which the Budget App was read are stored together.
-                when (copies.applyChangeSet(BudgetReadToStore(budget.id, since, read.value.transactions, read.value.next, balances, readAt, firstReadFrom))) {
+                when (copies.applyChangeSet(BudgetReadToStore(budget.id, since, read.value.transactions, read.value.next, balances, readAt, firstReadFrom, readPeriodDays))) {
                     is ChangeSetApplied.Stored -> BudgetReadOutcome.Read(budget.id, budget.name, readAt)
                     ChangeSetApplied.CursorMoved -> notRead(budget, null)
                 }

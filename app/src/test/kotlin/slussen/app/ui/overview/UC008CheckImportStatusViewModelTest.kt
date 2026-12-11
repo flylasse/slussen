@@ -698,7 +698,7 @@ class UC008CheckImportStatusViewModelTest {
         assertEquals("2026-10-12 · Kestrel Checking · Match For Typed Entry", match.subtitle)
         assertEquals(
             listOf(
-                slussen.app.ui.bankaccount.DetailLine("What it means", "$budgetApp holds a Typed Entry of the same amount within the Matching Date Window (10 days, a rule of $budgetApp)"),
+                slussen.app.ui.bankaccount.DetailLine("What it means", "$budgetApp holds a Typed Entry of the same amount within the Matching Date Window in effect (10 days)"),
                 slussen.app.ui.bankaccount.DetailLine("Typed Entries with the same amount", "1 · Northwind 2026-10-11 −88.40 in Budget Account Checking"),
                 slussen.app.ui.bankaccount.DetailLine("Paired?", "Not yet. $budgetApp pairs them when this Bank Transaction is uploaded with an Upload Plan you confirm."),
             ),
@@ -755,6 +755,30 @@ class UC008CheckImportStatusViewModelTest {
         assertEquals("open it and take your Review Decision.", sheet.statuses.single { it.status == "Needs Review" }.now)
         assertEquals("Dated before the Start Date of its Bank Account, 2026-10-01. Never offered for Upload.", sheet.statuses.single { it.status == "Before Start Date" }.meaning)
         assertEquals("Nothing is written to $budgetApp until you confirm an Upload Plan.", sheet.closing)
+        assertEquals(
+            "$budgetApp holds a Typed Entry of the same amount within the Matching Date Window in effect (10 days). A possible pairing, " +
+                "not a done one: $budgetApp pairs them when it is uploaded.",
+            sheet.statuses.single { it.status == "Match For Typed Entry" }.meaning,
+        )
+    }
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "Main Success Scenario")
+    @DisplayName("Step 5 (bank-account.html#statuses, #tx-match; UC-010 BR-012, S-B-113 amended, proposed): with a Matching Date Window the Operator set, the statuses and a Match For Typed Entry's details give the window in effect and do not call it a rule of the Budget App")
+    fun theWindowTheOperatorSetIsNotCalledTheBudgetAppsRule() {
+        runBlocking { scenario.compareEveryStatus() }
+        slice.settings.settings = slice.settings.settings.copy(matchingDateWindowDays = 14)
+        val screen = bankAccountScreen("Kestrel Checking")
+
+        screen.openStatuses()
+        val meaning = screen.ui().statusesSheet!!.statuses.single { it.status == "Match For Typed Entry" }.meaning
+        screen.close()
+        screen.open(screen.ui().line("typed").key)
+        val details = screen.ui().sheet!!.details.single { it.name == "What it means" }.text
+
+        assertTrue(meaning.startsWith("$budgetApp holds a Typed Entry of the same amount within the Matching Date Window in effect (14 days)."), meaning)
+        assertEquals("$budgetApp holds a Typed Entry of the same amount within the Matching Date Window in effect (14 days)", details)
+        assertFalse("rule" in meaning + details, meaning + details)
     }
 
     @Test

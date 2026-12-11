@@ -78,7 +78,7 @@ class EntityModelSchemaTest {
      * line of `upload_plan_item` carries the plan's captured `state_version` and `change_cursor`.
      */
     private val technicalTables = mapOf(
-        "budget_read_state" to listOf("budget_id", "change_cursor", "period_read_owed"),
+        "budget_read_state" to listOf("budget_id", "change_cursor", "period_read_owed", "read_period_days"),
         "coordinator_state" to listOf("id", "mode", "upload_plan_id", "state_version", "scheduled_fetch_deferred", "comparison_pending"),
         "upload_plan_item" to listOf(
             "upload_plan_id", "position", "write_kind", "bank_transaction_id", "budget_account_id", "import_identifier", "occurrence", "booked_date",

@@ -36,9 +36,11 @@ data class OperatorSettings(
     // UC-010 BR-012: The Matching Date Window is the value the Budget App's part declares by default and never below it; a lower one risks a double upload.
     /**
      * The Matching Date Window that applies: the Operator's value, or [declared] (`BudgetAppProfile.matchingDateWindowDays`)
-     * while none is set, and never below [declared], also when a lower value is read back from storage.
+     * while none is set, held between [declared] and the top of the setting's range, also when a value outside them is
+     * read back from storage.
      */
-    fun matchingDateWindowOf(declared: Int): Int = maxOf(matchingDateWindowDays ?: declared, declared)
+    fun matchingDateWindowOf(declared: Int): Int =
+        (matchingDateWindowDays ?: declared).coerceIn(declared, maxOf(declared, slussen.core.upload.BudgetAppCompositionCheck.MATCHING_DATE_WINDOW_MAX_DAYS))
 
     /** These settings with the Matching Date Window that applies under [declared] filled in, as Settings shows them. */
     fun withMatchingDateWindowOf(declared: Int): OperatorSettings = copy(matchingDateWindowDays = matchingDateWindowOf(declared))

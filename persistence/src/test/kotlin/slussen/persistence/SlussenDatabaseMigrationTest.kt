@@ -54,8 +54,9 @@ class SlussenDatabaseMigrationTest {
 
     /**
      * What every Migration keeps (ADR-002 §7): [rows] without the identifier key version 7 adds to `bank_account` and the
-     * Import Identifiers of `bank_transaction` it rewrites to version 2 (S-B-101), and without the Matching Date Window
-     * version 8 adds to `operator_settings` (S-B-116, proposed), which the tests check apart.
+     * Import Identifiers of `bank_transaction` it rewrites to version 2 (S-B-101), and without the two columns version 8
+     * adds, the Matching Date Window of `operator_settings` and the read period of `budget_read_state` (S-B-116, proposed),
+     * which the tests check apart.
      */
     private fun kept(rows: Map<String, List<List<String?>>>): Map<String, List<List<String?>>> = rows.mapValues { (table, lines) ->
         lines.map { line ->
@@ -67,9 +68,10 @@ class SlussenDatabaseMigrationTest {
         }
     }
 
-    /** The Matching Date Window column version 8 adds to `operator_settings` (S-B-116, proposed). */
+    /** The two columns version 8 adds, to `operator_settings` and `budget_read_state` (S-B-116, proposed). */
     private fun withoutTheMatchingDateWindow(table: String, value: String?): Boolean =
-        table == "operator_settings" && value?.startsWith("matching_date_window_days=") == true
+        (table == "operator_settings" && value?.startsWith("matching_date_window_days=") == true) ||
+            (table == "budget_read_state" && value?.startsWith("read_period_days=") == true)
 
     /** The fingerprint of the number of ADR-008 §3's vector, in lower-case hexadecimal (§8). */
     private val VECTOR_FINGERPRINT = "29d5a3b7f6d00fc97d723b5f01a88085c179c9a3ef2d27e37486253ccbc081fb"
@@ -991,25 +993,31 @@ class SlussenDatabaseMigrationTest {
 
     @Test
     @UseCase(id = "UC-010", scenario = "Main Success Scenario", businessRules = ["BR-012"])
-    @DisplayName("NFR-017: S-B-116, the Migration 7 to 8 adds matching_date_window_days with the one statement that gives operator_settings exactly the table the committed version 8 states, text for text, nullable and with no default, so no number is written by the Migration; no other table or index changes, and a slussen.db migrated from version 7 and one created new at version 8 are the same (ADR-002 §7)")
+    @DisplayName("NFR-017: S-B-116, the Migration 7 to 8 adds matching_date_window_days and read_period_days with the two statements that give operator_settings and budget_read_state exactly the tables the committed version 8 states, text for text, each column nullable and with no default, so no number is written by the Migration; no other table or index changes, and a slussen.db migrated from version 7 and one created new at version 8 are the same (ADR-002 §7)")
     fun migrationSqlIsTheCommittedVersion8() {
-        val version8 = RoomSchemas.createSqlOf(SlussenDatabase::class, 8, "operator_settings")
+        val changed = setOf("operator_settings", "budget_read_state")
         create(SlussenDatabase::class.java, 7)
         val sqlOfEveryEntry = "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name != 'room_master_table' ORDER BY type, name"
-        val untouched = RoomSchemas.rows(connection, sqlOfEveryEntry).filter { it[2] != "operator_settings" }
+        val untouched = RoomSchemas.rows(connection, sqlOfEveryEntry).filter { it[2] !in changed || it[0] == "index" }
 
         migrationFrom(7).migrate(connection)
 
-        assertEquals(
-            listOf(version8.first().replace("CREATE TABLE IF NOT EXISTS", "CREATE TABLE")),
-            query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'operator_settings'").map { it.single() },
-        )
-        // UC-010 BR-012: with no value the declared value applies, so the column has no default and may be empty.
+        changed.forEach { table ->
+            assertEquals(
+                listOf(RoomSchemas.createSqlOf(SlussenDatabase::class, 8, table).first().replace("CREATE TABLE IF NOT EXISTS", "CREATE TABLE")),
+                query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = '$table'").map { it.single() },
+            )
+        }
+        // UC-010 BR-012, UC-003 BR-016: with no value the declared value applies and no read is known to cover the read period, so neither column has a default.
         assertEquals(
             listOf(listOf("INTEGER", "0", null)),
             query("SELECT type, \"notnull\", dflt_value FROM pragma_table_info('operator_settings') WHERE name = 'matching_date_window_days'"),
         )
-        assertEquals(untouched, RoomSchemas.rows(connection, sqlOfEveryEntry).filter { it[2] != "operator_settings" })
+        assertEquals(
+            listOf(listOf("INTEGER", "0", null)),
+            query("SELECT type, \"notnull\", dflt_value FROM pragma_table_info('budget_read_state') WHERE name = 'read_period_days'"),
+        )
+        assertEquals(untouched, RoomSchemas.rows(connection, sqlOfEveryEntry).filter { it[2] !in changed || it[0] == "index" })
         val new = BundledSQLiteDriver().open(":memory:")
         try {
             create(SlussenDatabase::class.java, 8, into = new)
@@ -1022,7 +1030,7 @@ class SlussenDatabaseMigrationTest {
 
     @Test
     @UseCase(id = "UC-010", scenario = "Main Success Scenario", businessRules = ["BR-012"])
-    @DisplayName("NFR-017: S-B-116, slussen.db at version 7 with rows in every table, migrated as Room migrates it, keeps every row and value as it was and gives the one Operator Settings record no Matching Date Window, so the value the Budget App's part declares applies and no read is owed; Room accepts it")
+    @DisplayName("NFR-017: S-B-116, slussen.db at version 7 with rows in every table, migrated as Room migrates it, keeps every row and value as it was, gives the one Operator Settings record no Matching Date Window, so the value the Budget App's part declares applies, and no stored read a read period, so that the start that follows owes the read (the Migration itself sets no read owed); Room accepts it")
     fun version7MigratesToVersion8KeepingEveryValue() {
         version6WithInventedData()
         migrationFrom(6).migrate(connection)
@@ -1035,6 +1043,8 @@ class SlussenDatabaseMigrationTest {
         val after = everything()
         assertEquals(before, after.mapValues { (table, lines) -> lines.map { line -> line.filterNot { withoutTheMatchingDateWindow(table, it) } } })
         assertEquals(listOf(listOf<String?>(null)), query("SELECT matching_date_window_days FROM operator_settings"))
+        assertTrue(query("SELECT read_period_days FROM budget_read_state").isNotEmpty())
+        assertTrue(query("SELECT read_period_days FROM budget_read_state").all { it.single() == null })
         assertEquals(owedBefore, query("SELECT budget_id, period_read_owed FROM budget_read_state ORDER BY budget_id"))
         roomAcceptsIt()
     }

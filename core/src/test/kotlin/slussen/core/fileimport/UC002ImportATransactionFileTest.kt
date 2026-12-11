@@ -1019,6 +1019,21 @@ class UC002ImportATransactionFileTest {
             assertEquals(TransactionStatus.NeedsReview, slice.importStatusStore.bankTransactions.single { it.id == 4L }.status)
         }
 
+        @Test
+        @UseCase(id = "UC-002", scenario = "A4: Transactions That Cannot Be Told Apart", businessRules = ["BR-003"])
+        @DisplayName("BR-003, UC-010 BR-012 (S-B-113, proposed): a stored Matching Date Window below the declared value, as a later build may meet it, is used as the declared value: a line 5 days from the vanished one, outside 3 days and inside the declared window, is stored without a Stable Reference and is Needs Review")
+        fun aStoredWindowBelowTheDeclaredOneIsUsedAsTheDeclaredOne() = runTest {
+            ready()
+            val harbor = fileBankAccount()
+            imported(import(harbor, pharmacy, contribution))
+            slice.settings.settings = slice.settings.settings.copy(matchingDateWindowDays = 3)
+            val moved = line(oct14.minusDays(5), -12_340)
+            imported(import(harbor, line(LocalDate.of(2026, 10, 15), 800, payee = "INTEREST EARNED"), contribution, moved))
+
+            assertTrue(Identity(4, harbor, f(moved, 1), null, StableReferenceKind.None, 1) in identities(), "${identities()}")
+            assertEquals(TransactionStatus.NeedsReview, slice.importStatusStore.bankTransactions.single { it.id == 4L }.status)
+        }
+
         // ---- UC-002 BR-003 (S-B-96): a stored transaction vanished just before the file's oldest date ----------------
 
         private val oct11: LocalDate = LocalDate.of(2026, 10, 11)

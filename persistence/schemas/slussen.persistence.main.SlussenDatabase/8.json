@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 8,
-    "identityHash": "b854dc5934b230921579f695a1b15c60",
+    "identityHash": "7ef9b837a698d946a70138293480d26a",
     "entities": [
       {
         "tableName": "operator_settings",
@@ -1843,7 +1843,7 @@
       },
       {
         "tableName": "budget_read_state",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`budget_id` INTEGER NOT NULL, `change_cursor` TEXT NOT NULL, `period_read_owed` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`budget_id`), FOREIGN KEY(`budget_id`) REFERENCES `budget`(`id`) ON UPDATE NO ACTION ON DELETE NO ACTION )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`budget_id` INTEGER NOT NULL, `change_cursor` TEXT NOT NULL, `period_read_owed` INTEGER NOT NULL DEFAULT 0, `read_period_days` INTEGER, PRIMARY KEY(`budget_id`), FOREIGN KEY(`budget_id`) REFERENCES `budget`(`id`) ON UPDATE NO ACTION ON DELETE NO ACTION )",
         "fields": [
           {
             "fieldPath": "budgetId",
@@ -1863,6 +1863,11 @@
             "affinity": "INTEGER",
             "notNull": true,
             "defaultValue": "0"
+          },
+          {
+            "fieldPath": "readPeriodDays",
+            "columnName": "read_period_days",
+            "affinity": "INTEGER"
           }
         ],
         "primaryKey": {
@@ -2777,7 +2782,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'b854dc5934b230921579f695a1b15c60')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '7ef9b837a698d946a70138293480d26a')"
     ]
   }
 }

@@ -33,7 +33,9 @@ import slussen.core.port.TransferDecision
 import slussen.core.port.TransferDropReason
 import slussen.core.port.TransferType
 import slussen.core.review.ReviewOutcome
+import slussen.core.status.BudgetAppEntry
 import slussen.core.status.NotYetUploaded
+import slussen.core.status.StatusReason
 import slussen.core.status.TransferEligibility
 import slussen.pluginapi.budgetapp.BudgetAppTransactionRead
 import slussen.pluginapi.budgetapp.ChangeCursor
@@ -1080,6 +1082,56 @@ class UC005TransferDecisionsTest {
         assertEquals(0, compare())
         assertEquals(TransactionStatus.New, status(toCard))
         assertEquals(split, transferOf(toCard))
+    }
+
+    // ---- UC-010 BR-012 (S-B-113, proposed): the Matching Date Window in effect --------------------------------------------
+
+    /** The Operator raised the Matching Date Window 4 days above the declared value; Household holds [entries] of Checking. */
+    private fun raisedWindowWith(vararg entries: BudgetAppTransactionRead): Int {
+        val raised = slice.plugins.budgetApp.profile.matchingDateWindowDays + 4
+        slice.settings.settings = slice.settings.settings.copy(matchingDateWindowDays = raised)
+        slice.budgetApp.reader.changesAnswer = { asked ->
+            ReadResult.Answered(ChangeSet(if (asked.budgetReference == "budget-household") entries.toList() else emptyList(), ChangeCursor("k-${slice.budgetApp.reader.changeReads.size}")))
+        }
+        return raised
+    }
+
+    /** An entry of 250.00 out of Checking, 12 days before the outflow of [guessedPair]: outside the declared window, inside the raised one. */
+    private fun twelveDaysEarlier(kind: EntryKind) = BudgetAppTransactionRead(
+        "ynab-early", "ba-checking", oct12.minusDays(12), amount(-250), "Card payment", null, if (kind == EntryKind.Imported) "YNAB:ynab-early" else null, kind, null,
+        ReadState.Present, cleared = true, approved = true,
+    )
+
+    @Test
+    @UseCase(id = "UC-005", scenario = "A1: Split Into Ordinary Transactions", businessRules = ["BR-010"])
+    @DisplayName("A1, BR-010, BR-011, UC-010 BR-012 (S-B-113, proposed): the Split itself reads the Matching Date Window in effect: a Typed Entry 12 days from the outflow, inside the raised window, makes it a Match For Typed Entry in the one step that stores the decision, with one change of its status in the Decision Journal")
+    fun splittingReadsTheWindowInEffect() = runTest {
+        raisedWindowWith(twelveDaysEarlier(EntryKind.Typed))
+        val (paid, _) = guessedPair()
+        val journaled = slice.journalRecorder.entries.size
+
+        assertEquals(stored(TransferDecision.Split), decide(paid, TransferChoice.Split))
+
+        assertEquals(TransactionStatus.MatchForTypedEntry, status(paid))
+        val changes = slice.journalRecorder.entries.drop(journaled).filter { it.eventKind == JournalEventKind.StatusChanged && it.importIdentifier == transaction(paid).importIdentifier }
+        assertEquals(listOf("Transaction Status changed from Guessed Transfer to Match For Typed Entry"), changes.map { it.details })
+    }
+
+    @Test
+    @UseCase(id = "UC-005", scenario = "A9: Transfer With a Doubtful Transfer Leg", businessRules = ["BR-013"])
+    @DisplayName("A9 step 1, BR-013, UC-010 BR-012 (S-B-113, proposed): the reason a Transfer Leg is doubtful reads the Matching Date Window in effect: an Import by an Other Import Path 12 days from it, inside the raised window, is named with that window")
+    fun theDoubtfulTransferLegsReasonReadsTheWindowInEffect() = runTest {
+        val raised = raisedWindowWith(twelveDaysEarlier(EntryKind.Imported))
+        ready()
+        val paid = stored(checking(), "TX-1", oct12, amount(-250))
+        stored(rewardsCard(), "TX-2", oct13, amount(250))
+        compare()
+        assertEquals(TransactionStatus.PossibleImportByOtherPath, status(paid))
+
+        val eligibility = slice.budgetTransfers.of(household()).transfers.single().eligibility
+
+        val why = (eligibility as TransferEligibility.WaitsForReviewDecision).why
+        assertEquals(StatusReason.ResemblesOtherImport(listOf(BudgetAppEntry(oct12.minusDays(12), amount(-250), "Card payment", "Checking")), raised), why)
     }
 
     // ---- A9, BR-013: a Transfer with a doubtful Transfer Leg ---------------------------------------------------------------
