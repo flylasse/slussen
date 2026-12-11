@@ -2,6 +2,8 @@
 
 For the merge of draft PR #37 (branch `build-out`). Drawn from `docs/build_out_plan.md` §0, §6 and §7 and from the reviews in `docs/reviews/build_out_reviews/`, as of 2026-12-11 (commit 73cf3da, before Wave 7's closing).
 
+**Answered on 2026-12-11:** every S-B row approved as amended (S-B-63 and S-B-85 subject to §7 A1's audit); the answers to the questions are in the plan's §0 (2026-12-11). New rows from those answers follow as proposed (S-B-112 onward).
+
 ## 1. How to use this list
 
 - **Approve or refuse** each specification change in section 2. A refusal means rework before the merge (plan §2, point 3).
@@ -23,12 +25,12 @@ All 111 rows of plan §6 (S-B-01 to S-B-111). "Status" says whether you have alr
 | S-B-02 | A decided Transfer keeps its decision when things around it change. It is dissolved, journaled and detected again only when its own sides are no longer valid. Retiring a Bank Account keeps the decision until Restore. | UC-005, UC-003, entity model, ADR-002 O-5 | Your answer Q-11 |
 | S-B-03 | The grace period ends only a Lonely Transfer you have not decided. A decided one waits, and its missing side joins it when it arrives. | UC-005, FR-051, entity model, ADR-002 O-5, `transfers.html` | Your answer Q-12 |
 | S-B-04 | Choosing another Budget Account for a Transfer takes the other side in a fixed order. It is refused, with the reason, when every candidate is already decided or uploaded, so the same money is never written twice. | UC-005 (A3, new A10, BR-016), entity model, ADR-002 O-13, ADR-007, mockups | Your answer Q-13 |
-| S-B-05 | A Transfer's paying Budget Account may stay empty while Slussen proposes none. Confirm then needs both sides chosen. | entity model, UC-005, ADR-002, `transfers.html` | To approve |
-| S-B-08 | Split stays until you change it: its Transfer Legs are compared as ordinary transactions and join no other Transfer. | UC-005, entity model, `transfers.html` | To approve |
-| S-B-09 | A Transfer Leg whose decision no longer holds keeps its whole Transfer back until you decide again. | UC-005, UC-004, entity model | To approve |
-| S-B-13 | Slussen proposes whether to keep your answer as a Funded By or Transfer Partner, but only your answer sets one. | UC-005 | To approve |
-| S-B-15 | A Funded By that no longer applies is named and said not to apply, never called missing. | UC-005, `transfers.html`, `index.html` | To approve |
-| S-B-17 | A Transfer you split or hold back is never dissolved by a change around it. Holding back wins over a Re-upload. | UC-005, UC-004, entity model | To approve |
+| S-B-05 | A Transfer's paying Budget Account may stay empty while Slussen proposes none. Confirm then needs both sides chosen. | entity model, UC-005, ADR-002, `transfers.html` | Approved 2026-12-11 |
+| S-B-08 | Split stays until you change it: its Transfer Legs are compared as ordinary transactions and join no other Transfer. | UC-005, entity model, `transfers.html` | Approved 2026-12-11 |
+| S-B-09 | A Transfer Leg whose decision no longer holds keeps its whole Transfer back until you decide again. | UC-005, UC-004, entity model | Approved 2026-12-11 |
+| S-B-13 | Slussen proposes whether to keep your answer as a Funded By or Transfer Partner, but only your answer sets one. | UC-005 | Approved 2026-12-11 |
+| S-B-15 | A Funded By that no longer applies is named and said not to apply, never called missing. | UC-005, `transfers.html`, `index.html` | Approved 2026-12-11 |
+| S-B-17 | A Transfer you split or hold back is never dissolved by a change around it. Holding back wins over a Re-upload. | UC-005, UC-004, entity model | Approved 2026-12-11 |
 | S-B-64 | The late other side of an uploaded Lonely Transfer is Needs Review, never New, so it is not written a second time beside its Transfer Counterpart. | UC-003, UC-004, UC-005, entity model | Your answer Q-10 |
 | S-B-65 | A transaction already uploaded as ordinary never becomes a Transfer Leg. A deleted linked send's other side takes its status from the Transfer Counterpart instead of staying stuck. | UC-005, entity model | Your answer Q-07 |
 
@@ -36,15 +38,15 @@ All 111 rows of plan §6 (S-B-01 to S-B-111). "Status" says whether you have alr
 
 | Id | What changes, and why | Files | Status |
 |---|---|---|---|
-| S-B-06 | States which decisions are locked once something was sent, and which you can still change. | UC-004, UC-005, entity model, `review-decision.html` | To approve |
-| S-B-07 | A Review Decision gives way to an earlier rule (Before Start Date, Too Old, In The Future). It is kept, and applies again later. | UC-004, UC-003, entity model, `review-decision.html` | To approve |
-| S-B-14 | A Re-upload of a Bank Transaction that was never sent takes the first Re-upload number. | ADR-008 §5, entity model | To approve |
+| S-B-06 | States which decisions are locked once something was sent, and which you can still change. | UC-004, UC-005, entity model, `review-decision.html` | Approved 2026-12-11 |
+| S-B-07 | A Review Decision gives way to an earlier rule (Before Start Date, Too Old, In The Future). It is kept, and applies again later. | UC-004, UC-003, entity model, `review-decision.html` | Approved 2026-12-11 |
+| S-B-14 | A Re-upload of a Bank Transaction that was never sent takes the first Re-upload number. | ADR-008 §5, entity model | Approved 2026-12-11 |
 | S-B-16 | A Re-upload is used up by its send. If the Budget App deletes that copy again, only a new choice of yours sends it again. | UC-004, UC-003, entity model, `review-decision.html` | Your answer Q-09 |
-| S-B-26 | While a Budget owes a read of its read period, no decision is taken on its transactions, and the read is offered. | UC-004 (new A12), UC-005 (new A11), UC-003, ADR-002, ADR-007 | To approve |
-| S-B-66 | A sent transaction is always compared with where it was sent. A send the Budget App no longer holds is Deleted In Budget App (Re-upload only), never New, and only after a read made after the send. | UC-003, entity model | To approve |
-| S-B-67 | A transaction that looks like an earlier Upload of Slussen's that nothing here holds (an earlier installation's, or a file cut differently) is Needs Review, never New. | UC-003 | To approve |
-| S-B-73 | At review, a transaction that differs from one already sent only in its text, or in a date close by, is shown with that hint. | UC-004 A4 | To approve |
-| S-B-82 | A Re-upload's identifier found in the Budget App counts as present. The Re-upload is used up and never sent again under a later number. | UC-004, UC-003, ADR-008, entity model | To approve |
+| S-B-26 | While a Budget owes a read of its read period, no decision is taken on its transactions, and the read is offered. | UC-004 (new A12), UC-005 (new A11), UC-003, ADR-002, ADR-007 | Approved 2026-12-11 |
+| S-B-66 | A sent transaction is always compared with where it was sent. A send the Budget App no longer holds is Deleted In Budget App (Re-upload only), never New, and only after a read made after the send. | UC-003, entity model | Approved 2026-12-11 |
+| S-B-67 | A transaction that looks like an earlier Upload of Slussen's that nothing here holds (an earlier installation's, or a file cut differently) is Needs Review, never New. | UC-003 | Approved 2026-12-11 |
+| S-B-73 | At review, a transaction that differs from one already sent only in its text, or in a date close by, is shown with that hint. | UC-004 A4 | Approved 2026-12-11 |
+| S-B-82 | A Re-upload's identifier found in the Budget App counts as present. The Re-upload is used up and never sent again under a later number. | UC-004, UC-003, ADR-008, entity model | Approved 2026-12-11 |
 | S-B-88 | Your two answers to an unknown outcome become stored outcomes of their own: Operator Confirmed here, Operator Set Aside in S-B-91. A Budget the Budget App no longer lists is blocked. | entity model, UC-003, UC-004, UC-005, UC-008, UC-009, ADR-002, ADR-007 | You allowed it to be written (2026-12-10); to approve |
 | S-B-89 | Reasons that mean "never New" come first. An Import Anyway holds only against the one Budget App Transaction it was decided on. | UC-003, UC-004, UC-009, entity model, ADR-002 | Allowed 2026-12-10; to approve |
 | S-B-90 | A send found under its Import Identifier in any Budget Account is settled as written there and never sent again. | UC-003 | Allowed 2026-12-10; to approve |
@@ -52,16 +54,16 @@ All 111 rows of plan §6 (S-B-01 to S-B-111). "Status" says whether you have alr
 | S-B-92 | The other side of a deleted linked send, with no counterpart ever known, is Transfer Counterpart Changed. It is never treated as arrived. | UC-005 | Allowed 2026-12-10; to approve |
 | S-B-93 | While a linked send is not settled, a transaction that could be its late other side offers Defer only. | UC-004 | Allowed 2026-12-10; to approve |
 | S-B-95 | You can withdraw either answer to an unknown outcome, within limits that keep a send from being doubled. | UC-004, entity model | Allowed 2026-12-10; to approve |
-| S-B-108 | The choice "It is in the Budget App" or "It is not" is offered for every unknown outcome that Slussen will not send again as it was. | UC-004 A13 | To approve |
+| S-B-108 | The choice "It is in the Budget App" or "It is not" is offered for every unknown outcome that Slussen will not send again as it was. | UC-004 A13 | Approved 2026-12-11 |
 
 ### C. Account Mappings
 
 | Id | What changes, and why | Files | Status |
 |---|---|---|---|
-| S-B-10 | A move or a new Account Mapping never targets a Manually Kept Account. The mockup is corrected. | UC-009, ADR-002, `account-mappings.html` | To approve |
-| S-B-11 | A Funded By or Transfer Partner is kept through a move of the Account Mapping, and applies again once it fits. | UC-005, entity model | To approve |
-| S-B-12 | After a change of an Account Mapping, the statuses are given again from stored data only. Uploads wait until that is done. | UC-009 (new BR-015), UC-005, ADR-002, ADR-007 | To approve |
-| S-B-71 | A Transfer Counterpart that a send created counts in the guard that stops a move or removal of an Account Mapping. | UC-009, ADR-002 | To approve |
+| S-B-10 | A move or a new Account Mapping never targets a Manually Kept Account. The mockup is corrected. | UC-009, ADR-002, `account-mappings.html` | Approved 2026-12-11 |
+| S-B-11 | A Funded By or Transfer Partner is kept through a move of the Account Mapping, and applies again once it fits. | UC-005, entity model | Approved 2026-12-11 |
+| S-B-12 | After a change of an Account Mapping, the statuses are given again from stored data only. Uploads wait until that is done. | UC-009 (new BR-015), UC-005, ADR-002, ADR-007 | Approved 2026-12-11 |
+| S-B-71 | A Transfer Counterpart that a send created counts in the guard that stops a move or removal of an Account Mapping. | UC-009, ADR-002 | Approved 2026-12-11 |
 
 ### D. The Import Identifier and `slussen.db` version 7 (its own change, as you asked)
 
@@ -77,110 +79,110 @@ All 111 rows of plan §6 (S-B-01 to S-B-111). "Status" says whether you have alr
 |---|---|---|---|
 | S-B-61 | "Review Upload Plan" reads and compares that Budget first, then prepares the plan. | UC-006 (new A15), ADR-007, UC-003, `upload-plan.html` | Your answer Q-06 |
 | S-B-62 | How the YNAB part writes and reads each answer. A refused list is sent again one by one, so only the refused item is Rejected. | ADR-001 §4.2.4, new §4.2.5, UC-006 | Your answer Q-08 |
-| S-B-63 | If the credentials are refused or the request gate stops a call during an Upload, everything left is Unknown and nothing more is sent. | ADR-007 §6 | To approve |
-| S-B-68 | One Upload Plan covers one Budget. Its header row holds that Budget's change cursor. | ADR-002, ADR-007 | To approve |
-| S-B-69 | A decision taken while a plan is open replaces the plan. A Scheduled Fetch that waited starts however the pause ends. | ADR-007 | To approve |
-| S-B-74 | Says what "leaving" a plan means, and how the outcome is shown again later. | UC-006, entity model, `upload-outcome.html` | To approve |
-| S-B-75 | A payee or memo that is too long is shortened cleanly. The Import Identifier is made from the full text. | ADR-001 §4.2.4 | To approve |
+| S-B-63 | If the credentials are refused or the request gate stops a call during an Upload, everything left is Unknown and nothing more is sent. | ADR-007 §6 | Approved 2026-12-11 |
+| S-B-68 | One Upload Plan covers one Budget. Its header row holds that Budget's change cursor. | ADR-002, ADR-007 | Approved 2026-12-11 |
+| S-B-69 | A decision taken while a plan is open replaces the plan. A Scheduled Fetch that waited starts however the pause ends. | ADR-007 | Approved 2026-12-11 |
+| S-B-74 | Says what "leaving" a plan means, and how the outcome is shown again later. | UC-006, entity model, `upload-outcome.html` | Approved 2026-12-11 |
+| S-B-75 | A payee or memo that is too long is shortened cleanly. The Import Identifier is made from the full text. | ADR-001 §4.2.4 | Approved 2026-12-11 |
 | S-B-76 | The evidence before the first real Upload is your own checklist with the live tests. The app has no switch for it. | ADR-005 §7, plan §7, `requirements.md` C-009, ADR-002, UC-003, UC-006, UC-008, mockups | Your answer Q-04 |
-| S-B-78 | A send whose outcome is unknown is tried again only to its own Budget Account and Budget, never elsewhere. | UC-006, UC-003, UC-009, ADR-007, ADR-001, entity model | To approve |
-| S-B-79 | The writer checks the Budget's Budget Accounts before it sends, and sends nothing to one that is gone. A refusal that is not about the token keeps its own reason. | ADR-001 §4.2.5, ADR-005 E-10 | To approve |
-| S-B-81 | A retry records whether it went as a linked transfer. | ADR-002, ADR-007 | To approve |
-| S-B-85 | A new outcome, NotSent, for an item that never left. A Bank Account mapped to a Budget Account the Budget App no longer lists is blocked. | ADR-001, ADR-002 O-8, ADR-007, UC-008, UC-004 (new A13), UC-003 | To approve |
-| S-B-86 | A refused retry of an unknown send stays Unknown. Rejected is only for a send that no earlier request could have stored. | UC-006, ADR-007 | To approve |
-| S-B-87 | Says in which Budget an unknown outcome is counted, and adds the one extra read needed to clear a new counterpart. | UC-008, ADR-007, ADR-001 | To approve |
+| S-B-78 | A send whose outcome is unknown is tried again only to its own Budget Account and Budget, never elsewhere. | UC-006, UC-003, UC-009, ADR-007, ADR-001, entity model | Approved 2026-12-11 |
+| S-B-79 | The writer checks the Budget's Budget Accounts before it sends, and sends nothing to one that is gone. A refusal that is not about the token keeps its own reason. | ADR-001 §4.2.5, ADR-005 E-10 | Approved 2026-12-11 |
+| S-B-81 | A retry records whether it went as a linked transfer. | ADR-002, ADR-007 | Approved 2026-12-11 |
+| S-B-85 | A new outcome, NotSent, for an item that never left. A Bank Account mapped to a Budget Account the Budget App no longer lists is blocked. | ADR-001, ADR-002 O-8, ADR-007, UC-008, UC-004 (new A13), UC-003 | Approved 2026-12-11 |
+| S-B-86 | A refused retry of an unknown send stays Unknown. Rejected is only for a send that no earlier request could have stored. | UC-006, ADR-007 | Approved 2026-12-11 |
+| S-B-87 | Says in which Budget an unknown outcome is counted, and adds the one extra read needed to clear a new counterpart. | UC-008, ADR-007, ADR-001 | Approved 2026-12-11 |
 | S-B-94 | A send that is not settled is tried again whatever the Upload Window and the Start Date say. | UC-003, ADR-007 | Allowed 2026-12-10; to approve |
 | S-B-97 | One plan never holds an ordinary item for the unsettled side of its own linked transfer. | ADR-007 §4 | Allowed 2026-12-10; to approve |
 | S-B-99 | Adds the E-10 live cases 25 to 30. | ADR-005 §7 | Allowed 2026-12-10; to approve |
-| S-B-106 | With a Budget App that accepts a reused Import Identifier, one Import Anyway allows only one resend. | ADR-007 §4, UC-004 | To approve |
-| S-B-107 | A Re-upload of a Transfer Leg that was never sent goes in its own shape. Operator Confirmed offers no Re-upload. | ADR-007 §4 | To approve |
+| S-B-106 | With a Budget App that accepts a reused Import Identifier, one Import Anyway allows only one resend. | ADR-007 §4, UC-004 | Approved 2026-12-11 |
+| S-B-107 | A Re-upload of a Transfer Leg that was never sent goes in its own shape. Operator Confirmed offers no Re-upload. | ADR-007 §4 | Approved 2026-12-11 |
 
 ### F. First Upload Matching
 
 | Id | What changes, and why | Files | Status |
 |---|---|---|---|
-| S-B-70 | Its Comparison counts as done only after a read of every Budget with a mapped Bank Account. | UC-003 | To approve |
-| S-B-77 | Its page no longer says that the Comparison is not built. | `first-upload-matching.html` | To approve |
-| S-B-83 | Its Comparison reads every Budget the Budget App lists, served or not, so an earlier Upload is found wherever it is. | UC-003, UC-008, entity model, ADR-002 | To approve |
-| S-B-84 | While it is open, a match to a Typed Entry waits as Needs Review. The explanation no longer promises that nothing ends up twice. | UC-003, UC-008, mockups | To approve |
-| S-B-102 | It can be confirmed only once every Bank Transaction is compared. The counts not compared are shown for each Budget. | UC-008, UC-013, ADR-002 | To approve |
-| S-B-103 | A Budget you do not serve owes a read only while it is open, or when you serve that Budget again. | UC-003, UC-013, ADR-002 | To approve |
-| S-B-104 | Making the read period longer opens a new First Upload Matching, because the added days may hold earlier Uploads. | UC-010, UC-008, ADR-002, entity model | To approve |
-| S-B-105 | When a complete first read no longer returns a stored copy, that copy is marked deleted, so a Re-upload becomes your decision. | UC-003, ADR-002 O-4 | To approve |
+| S-B-70 | Its Comparison counts as done only after a read of every Budget with a mapped Bank Account. | UC-003 | Approved 2026-12-11 |
+| S-B-77 | Its page no longer says that the Comparison is not built. | `first-upload-matching.html` | Approved 2026-12-11 |
+| S-B-83 | Its Comparison reads every Budget the Budget App lists, served or not, so an earlier Upload is found wherever it is. | UC-003, UC-008, entity model, ADR-002 | Approved 2026-12-11 |
+| S-B-84 | While it is open, a match to a Typed Entry waits as Needs Review. The explanation no longer promises that nothing ends up twice. | UC-003, UC-008, mockups | Approved 2026-12-11 |
+| S-B-102 | It can be confirmed only once every Bank Transaction is compared. The counts not compared are shown for each Budget. | UC-008, UC-013, ADR-002 | Approved 2026-12-11 |
+| S-B-103 | A Budget you do not serve owes a read only while it is open, or when you serve that Budget again. | UC-003, UC-013, ADR-002 | Approved 2026-12-11 |
+| S-B-104 | Making the read period longer opens a new First Upload Matching, because the added days may hold earlier Uploads. | UC-010, UC-008, ADR-002, entity model | Approved 2026-12-11 |
+| S-B-105 | When a complete first read no longer returns a stored copy, that copy is marked deleted, so a Re-upload becomes your decision. | UC-003, ADR-002 O-4 | Approved 2026-12-11 |
 
 ### G. Settings and the Decision Journal
 
 | Id | What changes, and why | Files | Status |
 |---|---|---|---|
-| S-B-18 | The mockup follows the use case: the Fetch Schedule's range, and the default Bank Transfer Descriptions as UC-010 lists them. | `settings.html` | To approve |
-| S-B-19 | How the Decision Journal's size is measured, and when its oldest entries are removed. | UC-010, entity model, ADR-002 §9 | To approve |
-| S-B-20 | "Added by you" on a description is worked out, not stored. Entries are trimmed, and a list may be empty. | UC-010, entity model | To approve |
-| S-B-21 | A change of settings gives the statuses again. If the change makes the read period longer, each Budget owes a full read before any Upload Plan; this closes a way to a duplicate. | UC-010, UC-003, UC-006 (new A14), UC-013, ADR-002, ADR-007, mockups | To approve |
-| S-B-22 | Stored times stay as they were stored. Keeping fewer recent Fetches removes the older ones. | UC-010, entity model, ADR-002 | To approve |
-| S-B-23 | The Journal Export is one JSON file. The row says what that file holds and how. | UC-011, `journal-export.html` | To approve |
-| S-B-24 | An export that fails removes its partial file, or names it as incomplete. | UC-011, ADR-002, `journal-export.html` | To approve |
-| S-B-25 | A Decision Journal entry never holds a payee or memo. | entity model, UC-011, `journal-export.html` | To approve |
-| S-B-27 | A description made only of stars is refused. | UC-010, entity model | To approve |
-| S-B-28 | The export reads the Decision Journal in short reads, so that it never holds the Decision Journal up. | ADR-002 §9, UC-011 | To approve |
+| S-B-18 | The mockup follows the use case: the Fetch Schedule's range, and the default Bank Transfer Descriptions as UC-010 lists them. | `settings.html` | Approved 2026-12-11 |
+| S-B-19 | How the Decision Journal's size is measured, and when its oldest entries are removed. | UC-010, entity model, ADR-002 §9 | Approved 2026-12-11 |
+| S-B-20 | "Added by you" on a description is worked out, not stored. Entries are trimmed, and a list may be empty. | UC-010, entity model | Approved 2026-12-11 |
+| S-B-21 | A change of settings gives the statuses again. If the change makes the read period longer, each Budget owes a full read before any Upload Plan; this closes a way to a duplicate. | UC-010, UC-003, UC-006 (new A14), UC-013, ADR-002, ADR-007, mockups | Approved 2026-12-11 |
+| S-B-22 | Stored times stay as they were stored. Keeping fewer recent Fetches removes the older ones. | UC-010, entity model, ADR-002 | Approved 2026-12-11 |
+| S-B-23 | The Journal Export is one JSON file. The row says what that file holds and how. | UC-011, `journal-export.html` | Approved 2026-12-11 |
+| S-B-24 | An export that fails removes its partial file, or names it as incomplete. | UC-011, ADR-002, `journal-export.html` | Approved 2026-12-11 |
+| S-B-25 | A Decision Journal entry never holds a payee or memo. | entity model, UC-011, `journal-export.html` | Approved 2026-12-11 |
+| S-B-27 | A description made only of stars is refused. | UC-010, entity model | Approved 2026-12-11 |
+| S-B-28 | The export reads the Decision Journal in short reads, so that it never holds the Decision Journal up. | ADR-002 §9, UC-011 | Approved 2026-12-11 |
 
 ### H. Transaction Files and the Scheduled Fetch
 
 | Id | What changes, and why | Files | Status |
 |---|---|---|---|
 | S-B-29 | The exact format of the HSA CSV export and the recipe for its reference, with test vectors. Anything the description leaves open rejects the file. | ADR-001 new §4.3.1 | Your answer Q-01 (the sample) |
-| S-B-30 | How a file's lines are counted against stored ones, so that no transaction gets a second Import Identifier. | UC-002, ADR-002 O-3, ADR-008, glossary | To approve |
-| S-B-31 | Says what a file's transaction count means. | UC-002, entity model, `budget.html` | To approve |
-| S-B-32 | A transaction with no currency is in the Bank Account's currency. Another currency rejects the whole file. | UC-002, ADR-001 | To approve |
-| S-B-33 | A later file's copy of a stored transaction leaves the stored one as it is. | UC-002 | To approve |
-| S-B-34 | Says where later files are imported from. A file has no size limit. | UC-002, `connections.html`, `index.html` | To approve |
-| S-B-35 | If the Comparison after an import cannot read the Budget App, the import stays and its transactions wait as not compared yet. | UC-002 | To approve |
-| S-B-36 | A rejection names the line and the column, never a value from the file. | ADR-001, entity model | To approve |
+| S-B-30 | How a file's lines are counted against stored ones, so that no transaction gets a second Import Identifier. | UC-002, ADR-002 O-3, ADR-008, glossary | Approved 2026-12-11 |
+| S-B-31 | Says what a file's transaction count means. | UC-002, entity model, `budget.html` | Approved 2026-12-11 |
+| S-B-32 | A transaction with no currency is in the Bank Account's currency. Another currency rejects the whole file. | UC-002, ADR-001 | Approved 2026-12-11 |
+| S-B-33 | A later file's copy of a stored transaction leaves the stored one as it is. | UC-002 | Approved 2026-12-11 |
+| S-B-34 | Says where later files are imported from. A file has no size limit. | UC-002, `connections.html`, `index.html` | Approved 2026-12-11 |
+| S-B-35 | If the Comparison after an import cannot read the Budget App, the import stays and its transactions wait as not compared yet. | UC-002 | Approved 2026-12-11 |
+| S-B-36 | A rejection names the line and the column, never a value from the file. | ADR-001, entity model | Approved 2026-12-11 |
 | S-B-37 | The list of device permissions, and nothing beyond it. | NFR-022, ADR-001 §5 | Your answer Q-14 |
 | S-B-38 | How the Scheduled Fetch runs. It waits while an Upload Plan is open or being written. It never uploads and is never retried. | UC-001, UC-010, ADR-007, `budget.html` | Your answer Q-14 |
 | S-B-39 | The New Transaction Notification's number, and the one time the device asks for permission. | UC-001, `overview.html`, `settings.html` | Your answer Q-14 |
-| S-B-40 | A Fetch of one Budget fetches only what that Budget needs. | UC-001 A11 | To approve |
-| S-B-41 | The mockups call the File Format "HSA CSV export". | `budget.html` | To approve |
-| S-B-80 | A line the Bank rewords or moves within the dates of a later file is Needs Review, never New. | UC-002 | To approve |
+| S-B-40 | A Fetch of one Budget fetches only what that Budget needs. | UC-001 A11 | Approved 2026-12-11 |
+| S-B-41 | The mockups call the File Format "HSA CSV export". | `budget.html` | Approved 2026-12-11 |
+| S-B-80 | A line the Bank rewords or moves within the dates of a later file is Needs Review, never New. | UC-002 | Approved 2026-12-11 |
 | S-B-96 | The same rule, for a line moved to just before the file's oldest date, kept narrow as you asked. A moved line outside both cases still comes in New. | UC-002 | Narrow form your choice 2026-12-10; to approve |
 
 ### I. Enable Banking and Bank Consents
 
 | Id | What changes, and why | Files | Status |
 |---|---|---|---|
-| S-B-42 | The Bank Consent contract and the Enable Banking part, each rule taken from its documentation. | ADR-001 (new §4.1.1), UC-009 | To approve |
+| S-B-42 | The Bank Consent contract and the Enable Banking part, each rule taken from its documentation. | ADR-001 (new §4.1.1), UC-009 | Approved 2026-12-11 |
 | S-B-43 | You choose the Bank by country. The row sets the return address, with pasting the address as the way back. | UC-007, ADR-001 §5 | Your answers Q-02, Q-03 |
-| S-B-44 | Adds the flows UC-007 lacked: unreachable, held back, abandoned, no browser. | UC-007, UC-001, ADR-002, ADR-007 | To approve |
-| S-B-45 | `device.db` version 2, for Bank Consents. | ADR-002, entity model | To approve |
-| S-B-46 | Which requests count as made with you present, and how Unattended Access is counted. Slussen looks up no IP address. | UC-001, ADR-001, glossary, entity model | To approve |
-| S-B-47 | The Enable Banking Fetch, and how each field is mapped. | ADR-001 | To approve |
-| S-B-48 | Removing credentials keeps the Bank Consents. Start Over ends them first. | UC-014, UC-010 | To approve |
-| S-B-49 | The mockup states for choosing the Bank and for waiting. | `consent.html`, `index.html` | To approve |
-| S-B-50 | For a Data Provider that needs a Bank Consent, the Fetch Cooldown starts only when the Fetch read something. | UC-001 | To approve |
-| S-B-51 | The return address you registered is an optional field of the credentials. | UC-014, ADR-001, UC-007, `connections.html` | To approve |
-| S-B-52 | The one allowed one-way digest of a secret. A consent answer that arrives while credentials are missing is kept. | ADR-001, ADR-006, UC-007 | To approve |
-| S-B-53 | An unclear answer sends nothing. A completion Slussen cannot use is ended at the Data Provider. | ADR-001 | To approve |
-| S-B-54 | The consent mockup follows UC-007. | `consent.html`, `connections.html`, `index.html` | To approve |
-| S-B-55 | One Bank's failure stops only that Bank, and what was read is kept. | ADR-001, UC-001 | To approve |
-| S-B-56 | The Unattended Access limit as built: each kind of read is counted apart, and only a Scheduled Fetch is refused. | ADR-001, UC-001, entity model | To approve |
+| S-B-44 | Adds the flows UC-007 lacked: unreachable, held back, abandoned, no browser. | UC-007, UC-001, ADR-002, ADR-007 | Approved 2026-12-11 |
+| S-B-45 | `device.db` version 2, for Bank Consents. | ADR-002, entity model | Approved 2026-12-11 |
+| S-B-46 | Which requests count as made with you present, and how Unattended Access is counted. Slussen looks up no IP address. | UC-001, ADR-001, glossary, entity model | Approved 2026-12-11 |
+| S-B-47 | The Enable Banking Fetch, and how each field is mapped. | ADR-001 | Approved 2026-12-11 |
+| S-B-48 | Removing credentials keeps the Bank Consents. Start Over ends them first. | UC-014, UC-010 | Approved 2026-12-11 |
+| S-B-49 | The mockup states for choosing the Bank and for waiting. | `consent.html`, `index.html` | Approved 2026-12-11 |
+| S-B-50 | For a Data Provider that needs a Bank Consent, the Fetch Cooldown starts only when the Fetch read something. | UC-001 | Approved 2026-12-11 |
+| S-B-51 | The return address you registered is an optional field of the credentials. | UC-014, ADR-001, UC-007, `connections.html` | Approved 2026-12-11 |
+| S-B-52 | The one allowed one-way digest of a secret. A consent answer that arrives while credentials are missing is kept. | ADR-001, ADR-006, UC-007 | Approved 2026-12-11 |
+| S-B-53 | An unclear answer sends nothing. A completion Slussen cannot use is ended at the Data Provider. | ADR-001 | Approved 2026-12-11 |
+| S-B-54 | The consent mockup follows UC-007. | `consent.html`, `connections.html`, `index.html` | Approved 2026-12-11 |
+| S-B-55 | One Bank's failure stops only that Bank, and what was read is kept. | ADR-001, UC-001 | Approved 2026-12-11 |
+| S-B-56 | The Unattended Access limit as built: each kind of read is counted apart, and only a Scheduled Fetch is refused. | ADR-001, UC-001, entity model | Approved 2026-12-11 |
 
 ### J. Storage, restart and Start Over
 
 | Id | What changes, and why | Files | Status |
 |---|---|---|---|
-| S-B-01 | The notices shown after stored data could not be read, and the warning about the backup's size. | UC-008, `overview.html` | To approve |
-| S-B-57 | Start Over runs in a safe order: the Bank Consents are ended first, and the deletion happens at the next start. | ADR-002 | To approve |
-| S-B-58 | When Start Over is allowed, and what it waits for. | ADR-007 | To approve |
-| S-B-59 | What Start Over tells you and what it sets back. | UC-010 A12 | To approve |
-| S-B-60 | The Start Over mockup. | `settings.html`, `index.html` | To approve |
-| S-B-72 | Stored data that cannot be read while Slussen runs leads to a restart from the last good copy, never to "try again". | ADR-002 §8, ADR-005 | To approve |
-| S-B-109 | The check at start covers everything the app cannot read, so it can never loop through restarts. | ADR-002 §8 | To approve |
-| S-B-110 | Damage to `device.db` or `journal.db` never ends a running Upload. | ADR-002 | To approve |
+| S-B-01 | The notices shown after stored data could not be read, and the warning about the backup's size. | UC-008, `overview.html` | Approved 2026-12-11 |
+| S-B-57 | Start Over runs in a safe order: the Bank Consents are ended first, and the deletion happens at the next start. | ADR-002 | Approved 2026-12-11 |
+| S-B-58 | When Start Over is allowed, and what it waits for. | ADR-007 | Approved 2026-12-11 |
+| S-B-59 | What Start Over tells you and what it sets back. | UC-010 A12 | Approved 2026-12-11 |
+| S-B-60 | The Start Over mockup. | `settings.html`, `index.html` | Approved 2026-12-11 |
+| S-B-72 | Stored data that cannot be read while Slussen runs leads to a restart from the last good copy, never to "try again". | ADR-002 §8, ADR-005 | Approved 2026-12-11 |
+| S-B-109 | The check at start covers everything the app cannot read, so it can never loop through restarts. | ADR-002 §8 | Approved 2026-12-11 |
+| S-B-110 | Damage to `device.db` or `journal.db` never ends a running Upload. | ADR-002 | Approved 2026-12-11 |
 
 ### K. The mockups at the close
 
 | Id | What changes, and why | Files | Status |
 |---|---|---|---|
-| S-B-111 | The temporary "-this-build" mockup states are gone (issue #27). Three drawings the app still follows stay as permanent states: the Bank Account's list by date (your decision of 2026-10-28), "What the statuses mean", and the sheet of a Match For Typed Entry. Mockups no longer say "later version" for what is built. | `docs/mockups/` | To approve |
+| S-B-111 | The temporary "-this-build" mockup states are gone (issue #27). Three drawings the app still follows stay as permanent states: the Bank Account's list by date (your decision of 2026-10-28), "What the statuses mean", and the sheet of a Match For Typed Entry. Mockups no longer say "later version" for what is built. | `docs/mockups/` | Approved 2026-12-11 |
 
 ### Rows amended by later rows
 
