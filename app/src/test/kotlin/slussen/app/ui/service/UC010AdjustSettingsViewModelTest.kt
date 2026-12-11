@@ -24,7 +24,7 @@ import slussen.core.port.ServiceKey
 import slussen.pluginapi.testfixtures.UseCase
 
 /**
- * The fetch period on Settings (`settings.html#list-this-build`, `#fetch-period-edit` to `#fetch-period-failed`), the
+ * The fetch period on Settings (`settings.html#list`, `#fetch-period-edit` to `#fetch-period-failed`), the
  * Fetch Cooldown and the Request Limit of a Data Provider that publishes none, on its page (`connections.html#fetch-cooldown`,
  * `#fetch-cooldown-saved`, `#request-limit`, `#local-action-states`), each answering at its own line (NFR-023, UX-22), and
  * the app's version on Settings (`settings.html#list-2`).

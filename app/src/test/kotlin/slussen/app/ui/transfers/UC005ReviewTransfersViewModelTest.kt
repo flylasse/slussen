@@ -167,7 +167,7 @@ class UC005ReviewTransfersViewModelTest {
 
     @Test
     @UseCase(id = "UC-005", scenario = "A5: Other Side Not Arrived Within the Grace Period")
-    @DisplayName("A5 (transfers.html#list-this-build): a Bank Transaction whose other side did not arrive within the grace period is shown apart as an ordinary Bank Transaction, with the reason")
+    @DisplayName("A5 (transfers.html#list): a Bank Transaction whose other side did not arrive within the grace period is shown apart as an ordinary Bank Transaction, with the reason")
     fun otherSideNotArrivedInTimeIsShownApart() {
         runBlocking { scenario.compareEveryStatus() }
 

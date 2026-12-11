@@ -33,7 +33,7 @@ object BankAccountTexts {
     /** The closing line of every sheet while Review Decisions, Transfer Decisions and Uploads are not built. */
     const val NO_ACTION_NOW = "No action is needed now."
 
-    /** `bank-account.html#statuses-this-build`: what the list reaches from every Bank Account. */
+    /** `bank-account.html#legend`: what the list reaches from every Bank Account. */
     const val WHAT_THE_STATUSES_MEAN = "What the statuses mean"
 
     // ---- The header (steps 5-8) ---------------------------------------------------------------------------------------
@@ -108,7 +108,7 @@ object BankAccountTexts {
 
     fun date(line: TransactionLine, formats: Formats, today: LocalDate): String = line.bookedDate?.let { formats.day(it, today) } ?: "—"
 
-    /** The reason of one line, short, as the list shows it (`bank-account.html#checking-this-build`). */
+    /** The reason of one line, short, as the list shows it (`bank-account.html#checking`). */
     fun reason(line: TransactionLine, view: BankAccountTransactionsView, formats: Formats, today: LocalDate): String {
         val budgetApp = view.budgetAppName
         fun day(date: LocalDate) = formats.day(date, today)
@@ -249,7 +249,7 @@ object BankAccountTexts {
         listOfNotNull(entry.payee, formats.date(entry.date), formats.difference(entry.amount)).joinToString(" ") +
             " in Budget Account ${entry.budgetAccountName}"
 
-    // ---- The sheet of one line (`#tx-match-this-build`, `#tx-possible-import-this-build`, `#tx-unreadable-this-build`) --
+    // ---- The sheet of one line (`review-decision.html#possible-import`, `#unreadable`) -----------------------------------
 
     /** The read-only details of one line: what it was compared with, and that no action is needed now. */
     fun sheet(line: TransactionLine, view: BankAccountTransactionsView, formats: Formats, today: LocalDate): TransactionSheetUi {
@@ -326,7 +326,7 @@ object BankAccountTexts {
         "It was stored after the last successful read of $budgetApp, so it has no Transaction Status yet and is counted neither as " +
             "Eligible nor as waiting for a decision. Read $budgetApp again to compare it."
 
-    // ---- What the statuses mean (`#statuses-this-build`) -------------------------------------------------------------
+    // ---- What the statuses mean (`bank-account.html#legend`) -------------------------------------------------------------
 
     /**
      * What [status] means for this Bank Account, with the boundaries the rules use (UC-003 BR-003, BR-006, BR-011, BR-018,
@@ -380,7 +380,7 @@ object BankAccountTexts {
     private val SHOWN_STATUSES: List<TransactionStatus> = slussen.core.status.BankAccountTransactions.GIVEN_BY_THIS_BUILD +
         listOf(TransactionStatus.Deferred, TransactionStatus.DecisionNoLongerHolds, TransactionStatus.HeldTransfer)
 
-    /** `#statuses-this-build`: every Transaction Status this build can give, with what it means for this Bank Account. */
+    /** `bank-account.html#legend`: every Transaction Status this build can give, with what it means for this Bank Account. */
     fun statusesSheet(view: BankAccountTransactionsView, statusesAsOf: String?, formats: Formats, today: LocalDate): StatusesSheetUi =
         StatusesSheetUi(
             title = "Transaction Statuses",

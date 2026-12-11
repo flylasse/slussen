@@ -258,7 +258,7 @@ class UC008CheckImportStatusScreenIT {
 
     @Test
     @UseCase(id = "UC-008", scenario = "Main Success Scenario")
-    @DisplayName("Steps 4-5 (budget.html → bank-account.html#checking-this-build, review 4a): the Bank Account card of the Budget tab opens its screen, whose list shows each Bank Transaction newest first under week headings with its status and reason; a tap opens its read-only details in place of the list, which system back and Close each close again")
+    @DisplayName("Steps 4-5 (budget.html → bank-account.html#checking, review 4a): the Bank Account card of the Budget tab opens its screen, whose list shows each Bank Transaction newest first under week headings with its status and reason; a tap opens its read-only details in place of the list, which system back and Close each close again")
     fun bankAccountListAndOneSheet() = compose.use {
         val fixture = ScreenFixture()
         val scenario = slussen.testing.EveryStatusScenario(fixture.slice)
