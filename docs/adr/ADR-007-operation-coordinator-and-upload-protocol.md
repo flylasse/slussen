@@ -217,7 +217,9 @@ transaction with a Sent Record whose outcome is Written or Already Present never
 (UC-003 BR-021); only a Re-upload decision sends it again, to the current Budget Account under a new Import
 Identifier.
 
-One plan never holds an ordinary item of a Bank Transaction that is, for this plan, the side not settled of one of its
+A Bank Transaction of a Bank Account without an identifier key (`BANK_ACCOUNT.import_identifier_key` empty) yields no
+item of any kind: no Bank Transaction is ever sent under an Import Identifier of version 1 (ADR-008 §2a, UC-008
+BR-006). One plan never holds an ordinary item of a Bank Transaction that is, for this plan, the side not settled of one of its
 `LinkedTransfer` items (in the other Budget Account that item names, with the amount of that side): it yields no item,
 and after the Upload it is Needs Review by UC-005 BR-010, so that the linked transfer and an ordinary create never
 write the same money into one Budget Account.
@@ -300,10 +302,7 @@ Confirmation runs as one operation in this order; any failure before step 6 writ
    Budget Account (UC-006 BR-012), through the write permit of §7. Each reported result is stored per Budget Account
    (O-8): Created and Already Present become Written and Already Present with the Budget App reference; Rejected keeps
    the transaction available for a retry, which goes to its current Account Mapping (A9, BR-020); a timeout, a lost connection or a cancelled request becomes Unknown (A8,
-   NFR-016). An item answered `NotSent` was certainly not sent: its Sent Record is restored to what it was before this
-   plan's O-7 (a new send's is deleted, so that it is eligible again as a first send; a retry of a Rejected send is
-   Rejected again, with the Budget Account O-7 gave it, the current mapping's, which a Rejected send follows anyway; a
-   retry of an unsettled send is Unknown again), and the reason is shown with the outcome (O-8).
+   NFR-016). An item answered `NotSent` was certainly not sent: its Sent Record gets back the outcome its item kept from the plan's preparation (`reused_outcome`) and the item's Budget Account, and nothing more (a new send's Sent Record, which had none before, is deleted, so that it is eligible again as a first send), and the reason is shown with the outcome (O-8).
 
    A retry of a send that was not settled that the Budget App refuses is recorded Unknown with the reason shown, never
    Rejected, since its earlier request may have been stored (UC-006 BR-020). When a call answers `CredentialsRefused`

@@ -122,7 +122,7 @@ occurrence count can never disagree.
 ### 2a. Version 2: the Bank Account's identifier key (S-B-100)
 
 The first version of the recipe holds no Bank Account: two Bank Accounts of one Source give one Import Identifier to identical transactions
-without a Stable Reference (two health savings accounts with the same contribution), and Upload rules look Import
+without a Stable Reference (two Bank Accounts at one health savings provider with the same contribution), and Upload rules look Import
 Identifiers up in every Budget Account. Version 2 adds the Bank Account's identifier key and is otherwise version 1:
 the same 31 characters with `SLS2-` in place of `SLS1-`, the same digest and alphabet, and the canonical input
 
@@ -138,26 +138,35 @@ Account (ADR-002 §3 O-15), and never changed afterwards: not when the Bank Acco
 A7, BR-007), not when its Bank Consent or Bank Session is renewed or its Data Provider gives it another reference, not
 when it is retired, restored or mapped again. It is, at that moment, the first of these that applies:
 
-1. `N:` and the `bank_account_fingerprint` of the Offered Bank Account it is added from (§8), when its Data Provider
-   delivers a number;
-2. otherwise `P:` and the `provider_reference` it is identified with, when its Data Provider identifies it with
-   certainty;
-3. otherwise, and for a Bank Account of a File Format, `G:` and its `generated_identifier` (§7).
+1. `N:` and the `bank_account_fingerprint` (§8) of the Offered Bank Account it is added from, when its Data Provider
+   delivers a number, or, for a Bank Account of a File Format added with its balance from a Data Provider (UC-013 A4),
+   of the Offered Bank Account chosen for its balance, as a Bank Account fetched from it would get;
+2. otherwise `P:` followed by `field(Source Key)` and `field(provider_reference)` in the encoding of §2, for the
+   `provider_reference` it is identified with, when its Data Provider identifies it with certainty;
+3. otherwise, and for a Bank Account of a File Format without such a balance, `G:` and its `generated_identifier` (§7).
 
-A key that another Bank Account already holds is replaced by the third form, so that no two Bank Accounts share one.
+A key that another Bank Account already holds is replaced by the third form, so that no two Bank Accounts share one;
+since the first two forms are scoped by the Source, this happens only within one Source. The Migration of ADR-002 §7
+gives the keys in the order of the Bank Accounts' `id`, so that of two that would share one, the older keeps it. The
+fingerprint is written in lower-case hexadecimal.
 The first two forms are derived from what the Source delivers, scoped by the Source and the Bank (§8), so that the same
 Bank Account added again on a new installation, after Start Over, or on another device from the same Source gets the
 same key and therefore the same Import Identifiers, and First Upload Matching finds Slussen's earlier Uploads by them
-(UC-003 BR-003). A restore and a start from the last good copy keep the stored key. Where the key cannot be derived
-again (a Bank Account of a File Format, one whose Data Provider delivers neither, or one added again from another
-Source or with another number), the Import Identifiers differ: the earlier Uploads are then Imports of Slussen's own
-that no Bank Transaction and no Sent Record holds, and a Bank Transaction that resembles one is Needs Review, never New
-(UC-003 BR-008), or Needs Review because its Import Identifier is held in another Budget Account (UC-003 BR-003).
+(UC-003 BR-003). A restore and a start from the last good copy keep the stored key. A restore of a backup made before `slussen.db` version 7 is migrated at that start, and its keys come from the
+backup's data. Where the key cannot be derived again (a Bank Account of a File Format without a balance from a Data
+Provider, one whose Data Provider delivers neither, or one added again from another Source or with another number),
+the Import Identifiers differ: the earlier Uploads are then Imports of Slussen's own that no Bank Transaction and no
+Sent Record holds, and a Bank Transaction that resembles one is Needs Review, never New (UC-003 BR-008), during a
+First Upload Matching in whichever Budget Account the Budget App lists holds it.
 Because the key never changes once stored, a reconnect, a new Bank Consent or a new identification never makes a Bank
 Transaction upload a second time.
 
 **Which version a Bank Account produces.** A Bank Account with an `import_identifier_key` produces version 2; one
-without produces version 1 for every Bank Transaction, its Re-uploads included, for ever. The Migration to
+without produces version 1 for every Bank Transaction, its Re-uploads included, for ever, and **no Bank Transaction is
+ever sent under a version-1 Import Identifier**: such a Bank Account is not uploaded from (ADR-007 §4), with the Blocked
+Reason of UC-008 BR-006, because after Start Over or on a new device it would get a key and version 2 and its earlier
+Uploads would no longer be found by their Import Identifiers. Start Over gives it a key. In this run no Sent Record can
+exist before a build of version 7, so this is a guard, not a path. The Migration to
 `slussen.db` version 7 (ADR-002 §7) gives every Bank Account its key and rewrites every stored Import Identifier from
 version 1 to version 2, all or nothing, only while no `sent_record` exists; once one exists, Import Identifiers have
 been sent and are permanent, so the Migration gives no key and rewrites nothing, and those Bank Accounts stay on
@@ -193,7 +202,8 @@ without a key:
 | Kind | Inputs | Import Identifier |
 |---|---|---|
 | `R` | key `N:3f2a9c0e5b7d4168a2c4e6f8091b3d5f7a9c1e3b5d7f9a2c4e6081b3d5f7a9c1`; Source Key `example-provider`; Stable Reference `TX-0001` | `SLS2-j6h24pewyfrvqhiyuqhgfa4vjk` |
-| `R` | the same with key `P:ACC-EXAMPLE-7` | `SLS2-5ir7qmjk7pfxsy4csqgprc4zhl` |
+| `R` | the same with key `P:16:example-provider13:ACC-EXAMPLE-7` | `SLS2-p6ur4xa5bfugumpw6rykx7fmeg` |
+| `R` | key `N:` and the fingerprint of §8 for Source Key `example-provider`, Bank `Example Bank (FI)`, number `FI21 1234 5600 0007 85` (canonical `FI2112345600000785`, fingerprint `29d5a3b7f6d00fc97d723b5f01a88085c179c9a3ef2d27e37486253ccbc081fb`); `example-provider`; `TX-0001` | `SLS2-ecnm63m6fh7jthxhta4ytlchxb` |
 | `F` | key `G:0f8c2b6e-9a41-4d3c-8e57-2b9d6a1c4f80`; `example-format`; 2026-03-05; -12.500; payee `Example Bakery`; memo absent; occurrence 1 | `SLS2-w4wkjeoiekrjxjt3rkzdgwfaie` |
 | `F` | the same with occurrence 2 | `SLS2-i4pq5s7g6ihd4xd4w7t7rbb32n` |
 | `F` | the same as the first `F` with key `G:7d1e4a90-3b62-4c58-9f0d-5e8a2b7c1d36`: another Bank Account, another identifier | `SLS2-m3gsnfc56yxetwyfukcxqvvjaj` |
@@ -249,8 +259,8 @@ collision that still occurs is detected, as NFR-020 and UC-003 BR-002 require:
   checks at composition that it is at least the length of every protocol version this build produces (31 for versions 1 and 2). When it is not, the Budget App's contract test fails before release, and at run time the app refuses
   every Upload and shows why. An Import Identifier is never shortened to fit, because a shortened identifier is a
   different identifier.
-- Versions 1 and 2 are frozen (version 2 by S-B-100, which says in §2a how Bank Transactions already under version 1
-  are kept). A further version is made only by amending this ADR, together with a specification change that
+- Every version, once made, is frozen with every earlier version (version 2 by S-B-100, which says in §2a how Bank
+  Transactions already under version 1 are kept). A further version is made only by amending this ADR, together with a specification change that
   says how Bank Transactions already sent under version 1 are recognised. A build always recognises every version it
   ever produced (§1), and never recomputes a stored identifier under a newer version.
 - A Budget App that accepts fewer characters than version 1 produces therefore needs such an amendment before it can
@@ -354,7 +364,8 @@ field(the Bank's reference as the Data Provider delivers it, empty when it names
 - AIUP's skills say what an identifier must achieve (the business rule) and leave how to the stack; no skill covers a
   hash protocol, test vectors or versioning of a derived identifier. This ADR is project-made.
 - The entity model skill allows no attribute for "protocol version"; the version is part of the identifier's text
-  instead of an attribute, so `docs/entity_model.md` needs no change.
+  instead of an attribute. The only change version 2 makes to `docs/entity_model.md` is the identifier key, an
+  attribute of `BANK_ACCOUNT` (S-B-100).
 
 ## Review findings addressed
 
