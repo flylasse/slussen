@@ -3,6 +3,7 @@ package slussen.persistence
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import slussen.core.port.StoredPart
 import java.io.File
 
 /**
@@ -12,22 +13,35 @@ import java.io.File
  * unchanged (§8 steps 3, 5).
  */
 class KeepUnreadableFiles(private val delegate: SupportSQLiteOpenHelper.Factory = FrameworkSQLiteOpenHelperFactory()) : SupportSQLiteOpenHelper.Factory {
-    override fun create(configuration: SupportSQLiteOpenHelper.Configuration): SupportSQLiteOpenHelper =
-        delegate.create(
+    override fun create(configuration: SupportSQLiteOpenHelper.Configuration): SupportSQLiteOpenHelper {
+        val part = partOf(configuration.name)
+        val helper = delegate.create(
             SupportSQLiteOpenHelper.Configuration.builder(configuration.context)
                 .name(configuration.name)
-                .callback(callbackOf(configuration.callback))
+                .callback(callbackOf(configuration.callback, part))
                 .noBackupDirectory(configuration.useNoBackupDirectory)
                 .allowDataLossOnRecovery(configuration.allowDataLossOnRecovery)
                 .build(),
         )
-
-    companion object {
-        /** Room's own [inner] callback, with every call passed on but `onCorruption`, which keeps the file. */
-        fun callbackOf(inner: SupportSQLiteOpenHelper.Callback): SupportSQLiteOpenHelper.Callback = KeepOnCorruption(inner)
+        // S-B-110: a part found unreadable while running stops its writes on the database open now.
+        StoppedParts.opened(part) { helper.writableDatabase }
+        return helper
     }
 
-    private class KeepOnCorruption(private val inner: SupportSQLiteOpenHelper.Callback) : SupportSQLiteOpenHelper.Callback(inner.version) {
+    companion object {
+        /** Room's own [inner] callback, with every call passed on but `onCorruption`, which keeps the file of [part]. */
+        fun callbackOf(inner: SupportSQLiteOpenHelper.Callback, part: StoredPart): SupportSQLiteOpenHelper.Callback = KeepOnCorruption(inner, part)
+
+        /** The part a database file holds; a name it does not know is `slussen.db`, the reading that holds every Upload back. */
+        fun partOf(name: String?): StoredPart = when (name?.let { File(it).name }) {
+            SlussenDatabases.DEVICE_FILE -> StoredPart.CredentialsConsentsAndOfferedBankAccounts
+            SlussenDatabases.JOURNAL_FILE -> StoredPart.DecisionJournal
+            else -> StoredPart.TransactionsDecisionsAndSettings
+        }
+    }
+
+    private class KeepOnCorruption(private val inner: SupportSQLiteOpenHelper.Callback, private val part: StoredPart) :
+        SupportSQLiteOpenHelper.Callback(inner.version) {
         override fun onConfigure(db: SupportSQLiteDatabase) = inner.onConfigure(db)
 
         override fun onCreate(db: SupportSQLiteDatabase) = inner.onCreate(db)
@@ -36,11 +50,14 @@ class KeepUnreadableFiles(private val delegate: SupportSQLiteOpenHelper.Factory 
 
         override fun onDowngrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = inner.onDowngrade(db, oldVersion, newVersion)
 
-        override fun onOpen(db: SupportSQLiteDatabase) = inner.onOpen(db)
+        override fun onOpen(db: SupportSQLiteDatabase) {
+            inner.onOpen(db)
+            StoppedParts.onOpen(part, db)
+        }
 
         // UC-008 BR-012: a database SQLite reports corrupt is kept unchanged, never deleted, and named at the next start.
         override fun onCorruption(db: SupportSQLiteDatabase) {
-            throw UnreadableStoredData(File(db.path ?: SlussenDatabases.MAIN_FILE).name)
+            throw UnreadableStoredData(part)
         }
     }
 }

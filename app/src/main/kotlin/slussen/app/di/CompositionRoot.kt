@@ -252,6 +252,7 @@ class CompositionRoot(private val log: SlussenLog, private val detailedLogging: 
             startOverRecord = storage.startState.startOver,
             // For UC-008 A9: Start First Upload Matching compares through the Comparison on the coordinator's lane and confirms with O-12.
             firstUploadMatching = StartFirstUploadMatching(storage.firstUploadMatching, comparison, coordinator, journal, clock) { status.comparedBudgets() },
+            whenNoUploadIsWritten = coordinator::whenNoUploadIsWritten,
             uploads = uploads,
             // UC-008 BR-006: the Bank Accounts mapped into a Budget Account the Budget App's latest list lacked, for their Blocked Reason (G-45).
             bankAccountsNotListed = {

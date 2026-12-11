@@ -374,7 +374,7 @@ class UC008RecentFetchesViewModelTest {
         accounts()
         fetch(ago(30), FetchOutcome.Failed)
         val screen = screen()
-        slice.importStatusStore.readFailure = { slussen.persistence.UnreadableStoredData("slussen.db") }
+        slice.importStatusStore.readFailure = { slussen.persistence.UnreadableStoredData(slussen.core.port.StoredPart.TransactionsDecisionsAndSettings) }
         slice.importStatusStore.failsToRead = true
 
         // Uncaught in the screen's coroutine: on the device it reaches the thread's handler that SlussenApplication sets.

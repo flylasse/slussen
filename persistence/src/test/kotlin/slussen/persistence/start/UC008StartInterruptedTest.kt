@@ -159,6 +159,8 @@ class UC008StartInterruptedTest {
         assertEquals(StartKind.Normal, outcome.kind)
         assertEquals("first transactions", files.lastGood.readText())
         assertEquals("second transactions", files.main.readText())
+        assertFalse(files.lastGoodTemporary.exists(), "the partial copy is deleted at once")
+        files.lastGoodTemporary.writeText("sec")
         var leftoverAtTheCopy: Boolean? = null
         sequence(copyFile = { from, to ->
             if (to == files.lastGoodTemporary) leftoverAtTheCopy = to.exists()

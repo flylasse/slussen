@@ -85,4 +85,17 @@ class UC008UploadBlockedReasonViewModelTest : UploadScreensFixture() {
         assertTrue("Blocked: Kestrel Checking, Budget Account no longer in $app" in budgets.single { it.name == "Household" }.blocked, budgets.toString())
         budgets.filter { it.name != "Household" }.forEach { assertTrue(it.blocked.none { line -> "no longer in" in line }, it.toString()) }
     }
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "A1: Stored Data Cannot Be Read", requirements = ["NFR-005", "NFR-023"])
+    @DisplayName("A1 (ADR-002 §8 step 4): stored data found unreadable while the Overview reads which Budget Accounts are no longer listed is never answered as none; it reaches the process's handler")
+    fun unreadableDataOnTheOverviewIsNotSwallowed() {
+        grocer()
+        fixture.notListed += budgetAccountId("Checking")
+        fixture.notListedFailure = slussen.persistence.UnreadableStoredData(slussen.core.port.StoredPart.TransactionsDecisionsAndSettings)
+
+        val escaped = runCatching { kotlinx.coroutines.test.runTest { slussen.app.ui.overview.OverviewViewModel(fixture.services).load() } }.exceptionOrNull()
+
+        assertTrue(escaped is slussen.persistence.UnreadableStoredData, "$escaped")
+    }
 }

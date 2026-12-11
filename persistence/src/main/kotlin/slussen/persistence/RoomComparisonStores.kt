@@ -1,5 +1,6 @@
 package slussen.persistence
 
+import slussen.core.port.StoredPart
 import androidx.room.withTransaction
 import slussen.core.comparison.BudgetAppCopy
 import slussen.core.port.BudgetAppCopyStore
@@ -51,7 +52,7 @@ import slussen.persistence.main.stored
 import slussen.pluginapi.budgetapp.ChangeCursor
 import slussen.pluginapi.value.Amount
 
-private const val MAIN_PART = "slussen.db"
+private val MAIN_PART = StoredPart.TransactionsDecisionsAndSettings
 
 /** `budget_app_transaction` read back as the core's [StoredBudgetAppTransaction]; an unknown `Values:` text is unreadable data. */
 internal fun BudgetAppTransactionEntity.stored() = StoredBudgetAppTransaction(

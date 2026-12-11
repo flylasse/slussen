@@ -33,13 +33,29 @@ class StartFiles(databaseDirectory: File, noBackupDirectory: File) {
     val installationId = File(noBackupDirectory, "installation.id")
     val intent = File(noBackupDirectory, "slussen.start-intent")
     val intentTemporary = File(noBackupDirectory, "slussen.start-intent.tmp")
+
+    /** The temporary files of the two writers of the start intent while Slussen runs, each its own (ADR-002 §8 step 4). */
+    val startOverIntentTemporary = File(noBackupDirectory, "slussen.start-intent.start-over.tmp")
+    val runningIntentTemporary = File(noBackupDirectory, "slussen.start-intent.running.tmp")
     val lastGood = File(noBackupDirectory, "slussen.lastgood.db")
     val lastGoodTemporary = File(noBackupDirectory, "slussen.lastgood.db.tmp")
 
     /** The names of `device.db` and `journal.db` when the running process found one unreadable (ADR-002 §8 step 4). */
     val unreadableFound = File(noBackupDirectory, "slussen.unreadable-found")
     val unreadableFoundTemporary = File(noBackupDirectory, "slussen.unreadable-found.tmp")
+
+    /**
+     * The running app recorded `slussen.db` unreadable since the last normal start (S-B-109): a second record then opens
+     * the app no more and writes no start intent. A normal start deletes it.
+     */
+    val unreadableWhileRunning = File(noBackupDirectory, "slussen.unreadable-running")
 }
+
+/**
+ * The one lock under which the running process writes the start intent: Start Over's record (O-17 step 2) and the record
+ * of unreadable data (ADR-002 §8 step 4), so that neither overwrites the other between its check and its write.
+ */
+internal object StartIntentLock
 
 /**
  * The points between the steps of ADR-002 §6 and §8 at which a process can end, in the order a start passes them; a test
@@ -153,10 +169,13 @@ internal fun writeDurably(file: File, text: String) {
     }
 }
 
-/** ADR-002 §6 step 3: the start intent written to a temporary file, flushed, renamed over the intent, the directory flushed. */
-internal fun writeIntentDurably(files: StartFiles, text: String, flushDirectory: (File) -> Unit) {
-    writeDurably(files.intentTemporary, text)
-    check(files.intentTemporary.renameTo(files.intent)) { "Could not record the start intent." }
+/**
+ * ADR-002 §6 step 3: the start intent written to a temporary file ([temporary], each writer its own), flushed, renamed
+ * over the intent, the directory flushed.
+ */
+internal fun writeIntentDurably(files: StartFiles, text: String, flushDirectory: (File) -> Unit, temporary: File = files.intentTemporary) {
+    writeDurably(temporary, text)
+    check(temporary.renameTo(files.intent)) { "Could not record the start intent." }
     files.intent.parentFile?.let(flushDirectory)
 }
 
@@ -169,7 +188,9 @@ class FileStartOverStore(private val files: StartFiles, private val flushDirecto
     override suspend fun recordStartOver(notEnded: List<ConsentNotEnded>) = withContext(Dispatchers.IO) {
         // A12 step 4 of UC-010: the Banks to name are written with the record, in the same write; one whose names do not fit is left out and counted.
         val lines = listOf(FirstUploadMatchingCause.NewInstallation.text, START_OVER_LINE, notEnded.size.toString()) + notEnded.mapNotNull(::entryOf)
-        writeIntentDurably(files, lines.joinToString("\n") + "\n", flushDirectory)
+        synchronized(StartIntentLock) {
+            writeIntentDurably(files, lines.joinToString("\n") + "\n", flushDirectory, files.startOverIntentTemporary)
+        }
     }
 }
 
@@ -202,6 +223,8 @@ class StartSequence(
     fun run(): StartOutcome {
         files.lastGoodTemporary.delete()
         files.intentTemporary.delete()
+        files.startOverIntentTemporary.delete()
+        files.runningIntentTemporary.delete()
         files.unreadableFoundTemporary.delete()
         // Step 1: resume an interrupted start from its intent.
         val intent = readIntent()
@@ -232,15 +255,17 @@ class StartSequence(
         // ADR-002 §8 step 4: device.db or journal.db that the running process found unreadable is set aside and named as step 5 says.
         val foundWhileRunning = foundWhileRunning()
         // Damage to a part that holds no Decision-Critical Data is set aside and only named; it opens no First Upload Matching (UC-008 A1).
-        if (files.device.name in foundWhileRunning || present(files.device) && !deviceCheck.isReadable(files.device)) {
+        if (StoredPart.CredentialsConsentsAndOfferedBankAccounts in foundWhileRunning || present(files.device) && !deviceCheck.isReadable(files.device)) {
             if (files.device.exists()) setAside(files.device, files.deviceJournal)
             unreadable += UnreadablePart(StoredPart.CredentialsConsentsAndOfferedBankAccounts, startedFromLastGoodCopy = false)
         }
-        if (files.journal.name in foundWhileRunning || present(files.journal) && !journalCheck.isReadable(files.journal)) {
+        if (StoredPart.DecisionJournal in foundWhileRunning || present(files.journal) && !journalCheck.isReadable(files.journal)) {
             if (files.journal.exists()) setAside(files.journal, files.journalJournal)
             unreadable += UnreadablePart(StoredPart.DecisionJournal, startedFromLastGoodCopy = false)
         }
         if (foundWhileRunning.isNotEmpty()) files.unreadableFound.delete()
+        // ADR-002 §8 step 4 (S-B-109): only a normal start ends the run of records of slussen.db by the running app.
+        if (cause == null) files.unreadableWhileRunning.delete()
         val kind = when (cause) {
             null -> StartKind.Normal
             FirstUploadMatchingCause.NewInstallation -> StartKind.NewInstallation
@@ -271,6 +296,7 @@ class StartSequence(
         }
         deleteDatabase(files.journal)
         delete(files.unreadableFound)
+        delete(files.unreadableWhileRunning)
         delete(files.installationId)
     }
 
@@ -328,6 +354,8 @@ class StartSequence(
         if (!setAsideAnyway && present(files.main) && mainCheck.isReadable(files.main)) return files.lastGood.exists()
         if (files.main.exists()) {
             setAside(files.main, files.mainJournal)
+            // ADR-002 §8 step 4 (S-B-109): the mark of the running app is spent; a start ended later keeps the replacement.
+            if (setAsideAnyway) writeIntent(FirstUploadMatchingCause.LastGoodCopy)
             boundary(StartBoundary.UnreadableSetAside)
         }
         if (!files.lastGood.exists()) return false
@@ -338,13 +366,14 @@ class StartSequence(
 
     /**
      * ADR-002 §8 step 2: copy, flush, rename over the previous last good copy; true when it was made. A copy that fails
-     * leaves the previous last good copy in place, and the start goes on; the temporary file left is deleted at the
-     * next start.
+     * leaves the previous last good copy in place, and the start goes on; the partial temporary file is deleted at
+     * once, and one left by a process that ended is deleted at the next start.
      */
     private fun makeLastGoodCopy(): Boolean {
         try {
             copyFile(files.main, files.lastGoodTemporary)
         } catch (failure: java.io.IOException) {
+            files.lastGoodTemporary.delete()
             return false
         }
         if (!files.lastGoodTemporary.renameTo(files.lastGood)) {
@@ -354,9 +383,8 @@ class StartSequence(
         return true
     }
 
-    /** The files the running process found unreadable (ADR-002 §8 step 4), by name; empty when it found none. */
-    private fun foundWhileRunning(): Set<String> =
-        if (files.unreadableFound.exists()) files.unreadableFound.readText(Charsets.UTF_8).lines().map { it.trim() }.filter { it.isNotEmpty() }.toSet() else emptySet()
+    /** The parts the running process found unreadable (ADR-002 §8 step 4); empty when it found none. */
+    private fun foundWhileRunning(): Set<StoredPart> = readFoundWhileRunning(files)
 
     /**
      * Renames [database] and every file SQLite keeps beside it, unchanged, to an unused `.unreadable-<millis>-<random>`

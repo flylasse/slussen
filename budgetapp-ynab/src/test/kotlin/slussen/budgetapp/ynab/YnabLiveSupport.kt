@@ -142,6 +142,32 @@ internal class YnabLive {
         return call(Request.Builder().url(BASE + "budgets/$budget/transactions").post(body.toRequestBody(JSON)))
     }
 
+    /** A create of [items] as one list, as YNAB's documentation describes it, for its status and the body of its answer. */
+    fun listCreate(vararg items: CreateItem): Pair<Int, String> {
+        val transactions = items.joinToString(",") { item ->
+            """{"account_id":"${item.budgetAccountReference}","date":"${item.date}","amount":${item.amount.thousandths},""" +
+                """"payee_name":"E10 live payee","memo":"${item.memo}","cleared":"uncleared","approved":false,"import_id":"${item.importIdentifier}"}"""
+        }
+        return call(Request.Builder().url(BASE + "budgets/$budget/transactions").post("""{"transactions":[$transactions]}""".toRequestBody(JSON)))
+    }
+
+    /** A single create of [item] into the Budget [budgetId], which need not be the throwaway Budget of the properties. */
+    fun singleCreateIn(budgetId: String, item: CreateItem): Pair<Int, String> {
+        val body = """{"transaction":{"account_id":"${item.budgetAccountReference}","date":"${item.date}","amount":${item.amount.thousandths},""" +
+            """"payee_name":"E10 live payee","memo":null,"cleared":"uncleared","approved":false,"import_id":"${item.importIdentifier}"}}"""
+        return call(Request.Builder().url(BASE + "budgets/$budgetId/transactions").post(body.toRequestBody(JSON)))
+    }
+
+    /** One transaction of the throwaway Budget as YNAB answers it (OpenAPI `TransactionDetail`), with `cleared` as YNAB names it. */
+    fun rawTransaction(reference: String): JsonObject = data(get("budgets/$budget/transactions/$reference")).getValue("transaction").jsonObject
+
+    /** The status of a read of the Budget Accounts and its body, whatever YNAB answers. */
+    fun accountsAnswer(): Pair<Int, String> = call(Request.Builder().url(BASE + "budgets/$budget/accounts"))
+
+    /** The Budget Account of the throwaway Budget named [name], open and not deleted, or null. */
+    fun openAccountNamed(name: String): String? =
+        accounts().firstOrNull { it.text("name") == name && it.flag("closed") == false && it.flag("deleted") == false }?.text("id")
+
     fun delete(reference: String) {
         val (status, _) = call(Request.Builder().url(BASE + "budgets/$budget/transactions/$reference").delete())
         if (status != 200) fail<Unit>("YNAB answered $status to deleting a transaction")
@@ -157,7 +183,7 @@ internal class YnabLive {
 
     fun data(body: String): JsonObject = Json.parseToJsonElement(body).jsonObject.getValue("data").jsonObject
 
-    private fun JsonObject.flag(key: String): Boolean? = this[key]?.jsonPrimitive?.booleanOrNull
+    fun JsonObject.flag(key: String): Boolean? = this[key]?.jsonPrimitive?.booleanOrNull
 
     /** Polls [check] every [every] until it is not null or [limit] has passed, for a step the Operator takes in YNAB's screens. */
     fun <T> waitFor(what: String, limit: Duration = Duration.ofMinutes(20), every: Duration = Duration.ofSeconds(45), check: () -> T?): T {

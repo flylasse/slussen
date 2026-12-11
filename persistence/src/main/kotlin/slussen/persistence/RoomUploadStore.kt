@@ -1,5 +1,6 @@
 package slussen.persistence
 
+import slussen.core.port.StoredPart
 import androidx.room.withTransaction
 import slussen.core.port.ClearingToStore
 import slussen.core.port.CoordinatorMode
@@ -33,7 +34,7 @@ import slussen.pluginapi.budgetapp.ChangeCursor
 import slussen.pluginapi.value.Amount
 import java.time.Instant
 
-private const val MAIN_PART = "slussen.db"
+private val MAIN_PART = StoredPart.TransactionsDecisionsAndSettings
 
 /** `upload_plan` read back as the core's [StoredUploadPlan]; an unknown `Values:` text is unreadable data. */
 internal fun UploadPlanEntity.stored() = StoredUploadPlan(

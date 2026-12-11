@@ -19,6 +19,7 @@ import slussen.core.port.StoredPart
 import slussen.persistence.start.SqliteDatabaseCheck
 import slussen.persistence.start.StartFiles
 import slussen.persistence.start.StartSequence
+import slussen.persistence.start.AfterRecord
 import slussen.persistence.start.UnreadableWhileRunning
 import slussen.pluginapi.testfixtures.UseCase
 import slussen.pluginapi.value.Amount
@@ -179,7 +180,7 @@ class UC008LastGoodCopyPersistenceIT {
 
     @Test
     @UseCase(id = "UC-008", scenario = "A1: Stored Data Cannot Be Read", businessRules = ["BR-009"], requirements = ["NFR-005"])
-    @DisplayName("E-03 (ADR-002 §8 step 4, W4-05): stored data a read finds unreadable while running, which the start's check does not see, is recorded; the next start sets slussen.db aside unchanged, starts from the last good copy and opens a First Upload Matching")
+    @DisplayName("E-03 (ADR-002 §8 step 4, W4-05): stored data a read finds unreadable while running is recorded; the next start sets slussen.db aside unchanged, starts from the last good copy and opens a First Upload Matching")
     fun unreadableWhileRunningIsHandledByTheNextStart() = runBlocking {
         started().close()
         started().also { storage ->
@@ -196,7 +197,7 @@ class UC008LastGoodCopyPersistenceIT {
         val found = runCatching { storage.connections.budgets() }.exceptionOrNull()
 
         assertTrue(found is UnreadableStoredData, "$found")
-        assertEquals("slussen.db", (found as UnreadableStoredData).part)
+        assertEquals(StoredPart.TransactionsDecisionsAndSettings, (found as UnreadableStoredData).part)
         UnreadableWhileRunning.of(context).record(found)
         storage.close()
         val planted = mainFile.readBytes()
@@ -218,7 +219,7 @@ class UC008LastGoodCopyPersistenceIT {
         started().close()
         val openBefore = started().let { storage -> storage.firstUploadMatching.openChecks().size.also { storage.close() } }
 
-        UnreadableWhileRunning.of(context).record(UnreadableStoredData("journal.db"))
+        UnreadableWhileRunning.of(context).record(UnreadableStoredData(StoredPart.DecisionJournal))
         val next = started()
 
         assertEquals(StartKind.Normal, next.startState.startKind)
@@ -248,10 +249,75 @@ class UC008LastGoodCopyPersistenceIT {
 
         val unreadable = generateSequence(found) { it.cause }.filterIsInstance<UnreadableStoredData>().firstOrNull()
         assertNotNull(unreadable, "$found")
-        assertEquals("slussen.db", unreadable!!.part)
+        assertEquals(StoredPart.TransactionsDecisionsAndSettings, unreadable!!.part)
         assertTrue(mainFile.exists())
         assertTrue(mainFile.readBytes().contentEquals(damaged))
         runCatching { database.close() }
         Unit
+    }
+
+    private suspend fun servedHousehold() {
+        started().also { storage ->
+            storage.connections.serveBudgets(
+                listOf(BudgetToServe("budget-household", "Household", CurrencyCode("USD"), listOf(BudgetAccountToStore("ba-checking", "Checking", Amount(0))))),
+                setOf("budget-household"),
+                clock.instant(),
+            )
+        }.close()
+        started().close()
+    }
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "A1: Stored Data Cannot Be Read", businessRules = ["BR-009"], requirements = ["NFR-005"])
+    @DisplayName("S-B-109: a currency the mapper cannot read is found by the start's own check too, so it never enters the last good copy; the start sets the file aside and starts from the copy")
+    fun aCurrencyTheMapperCannotReadIsFoundAtTheStart() = runBlocking {
+        servedHousehold()
+        SQLiteDatabase.openDatabase(mainFile.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.execSQL("UPDATE budget SET currency = 'us dollars'") }
+        assertFalse(SqliteDatabaseCheck(SlussenStorage.MAIN_VALUES, SlussenStorage.MAIN_ROWS).isReadable(mainFile))
+
+        val next = started()
+
+        assertEquals(StartKind.LastGoodCopy, next.startState.startKind)
+        assertEquals(listOf("USD"), next.connections.budgets().map { it.currency.code })
+        next.close()
+        assertTrue(SqliteDatabaseCheck(SlussenStorage.MAIN_VALUES, SlussenStorage.MAIN_ROWS).isReadable(lastGood))
+    }
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "A1: Stored Data Cannot Be Read", businessRules = ["BR-009"], requirements = ["NFR-005"])
+    @DisplayName("S-B-109: a second record of slussen.db by the running app with no normal start between asks for no reopening and writes no start intent; the next start goes as far as its own check")
+    fun aSecondRecordDoesNotLoop() = runBlocking {
+        servedHousehold()
+        val recorder = UnreadableWhileRunning.of(context)
+        assertEquals(AfterRecord.EndAndReopen, recorder.record(UnreadableStoredData(StoredPart.TransactionsDecisionsAndSettings)))
+        assertEquals(StartKind.LastGoodCopy, started().also { it.close() }.startState.startKind)
+
+        assertEquals(AfterRecord.EndOnly, recorder.record(UnreadableStoredData(StoredPart.TransactionsDecisionsAndSettings)))
+        val next = started()
+
+        assertEquals(StartKind.Normal, next.startState.startKind)
+        assertEquals(1, setAside(mainFile.parentFile!!, "slussen.db").size)
+        next.close()
+    }
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "A1: Stored Data Cannot Be Read", businessRules = ["BR-012"], requirements = ["NFR-005"])
+    @DisplayName("S-B-110: device.db or journal.db found unreadable while running stops its writes at once, each refused as an ordinary failure to store, while its reads and slussen.db go on")
+    fun aStoppedPartRefusesWritesAndKeepsReading() = runBlocking {
+        started().close()
+        val storage = started()
+        val recorder = UnreadableWhileRunning.of(context)
+
+        assertEquals(AfterRecord.EndWhenNoUploadIsWritten, recorder.record(UnreadableStoredData(StoredPart.CredentialsConsentsAndOfferedBankAccounts)))
+        assertEquals(AfterRecord.EndWhenNoUploadIsWritten, recorder.record(UnreadableStoredData(StoredPart.DecisionJournal)))
+
+        val deviceWrite = runCatching { storage.device.openHelper.writableDatabase.execSQL("DELETE FROM service_credential") }.exceptionOrNull()
+        val journalWrite = runCatching { storage.journal.openHelper.writableDatabase.execSQL("DELETE FROM decision_journal_entry") }.exceptionOrNull()
+        assertTrue(deviceWrite is Exception, "$deviceWrite")
+        assertTrue(journalWrite is Exception, "$journalWrite")
+        assertEquals(0, storage.device.openHelper.readableDatabase.query("SELECT COUNT(*) FROM service_credential").use { it.moveToFirst(); it.getInt(0) })
+        storage.settings.current()
+        storage.main.openHelper.writableDatabase.execSQL("UPDATE coordinator_state SET scheduled_fetch_deferred = scheduled_fetch_deferred")
+        storage.close()
     }
 }

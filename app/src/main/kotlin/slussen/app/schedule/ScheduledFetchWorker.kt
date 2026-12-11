@@ -19,12 +19,7 @@ class ScheduledFetchWorker(context: Context, parameters: WorkerParameters) : Cor
             fetch = { application.services.filterNotNull().first().fetch },
             notification = { application.services.filterNotNull().first().updateNotification() },
         )
-        return try {
-            ScheduledFetchAnswer.after { run.run() }
-        } catch (failure: Throwable) {
-            // ADR-002 §8 step 4: the library catches what the work throws, so unreadable stored data is handed to the process's handler here.
-            application.unreadableData.foundIn(failure)?.let { application.unreadableData.restart(it) }
-            throw failure
-        }
+        // ADR-002 §8 step 4: the library catches what the work throws, so unreadable stored data is handed to the process's handler here.
+        return application.unreadableData.watching { ScheduledFetchAnswer.after { run.run() } }
     }
 }

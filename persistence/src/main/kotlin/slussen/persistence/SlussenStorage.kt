@@ -43,8 +43,10 @@ import slussen.persistence.journal.RoomJournalFile
 import slussen.persistence.journal.JournalEventType
 import slussen.persistence.main.CoordinatorStateEntity
 import slussen.persistence.main.SlussenDatabase
+import slussen.persistence.main.UploadPlanItemEntity
 import slussen.persistence.main.UploadPlanItemKind
 import slussen.persistence.start.SqliteDatabaseCheck
+import slussen.persistence.start.SqliteDatabaseCheck.UnreadableRows
 import slussen.persistence.start.SqliteDatabaseCheck.ValueColumn
 import slussen.persistence.start.StartFiles
 import slussen.persistence.start.StartOutcome
@@ -159,6 +161,30 @@ class SlussenStorage private constructor(
          */
         val DEVICE_VALUES: List<ValueColumn> = emptyList()
 
+        /** A currency read back that is not three capital letters A to Z (`CurrencyCode`), or an empty one where it may be. */
+        private fun notACurrency(column: String) = "$column IS NOT NULL AND (length($column) <> 3 OR $column GLOB '*[^A-Z]*')"
+
+        /** The columns holding a currency, by table, that a mapper reads back as a `CurrencyCode` (S-B-109). */
+        val MAIN_CURRENCY_TABLES: List<String> = listOf("budget", "bank_account", "account_balance", "bank_transaction", "unreadable_transaction")
+        val DEVICE_CURRENCY_TABLES: List<String> = listOf("offered_bank_account")
+
+        /**
+         * The rows of `slussen.db` that a mapper of the running app cannot read besides an unknown `Values:` text, for the
+         * check of ADR-002 §8 step 1 (S-B-109): a currency that is not three capital letters, and an Upload Plan whose
+         * header line (position ${UploadPlanItemEntity.HEADER_POSITION}) is not a header with its `state_version`, or
+         * whose write line is a header or names no Budget Account (`RoomUploadStore`).
+         */
+        val MAIN_ROWS: List<UnreadableRows> = MAIN_CURRENCY_TABLES.map { UnreadableRows(it, notACurrency("currency")) } + listOf(
+            UnreadableRows(
+                "upload_plan_item",
+                "(position = ${UploadPlanItemEntity.HEADER_POSITION} AND (write_kind <> '${UploadPlanItemKind.Header.text}' OR state_version IS NULL)) " +
+                    "OR (position <> ${UploadPlanItemEntity.HEADER_POSITION} AND (write_kind = '${UploadPlanItemKind.Header.text}' OR budget_account_id IS NULL))",
+            ),
+        )
+
+        /** The rows of `device.db` that a mapper cannot read: an Offered Bank Account's currency (S-B-109). */
+        val DEVICE_ROWS: List<UnreadableRows> = DEVICE_CURRENCY_TABLES.map { UnreadableRows(it, notACurrency("currency")) }
+
         val JOURNAL_VALUES: List<ValueColumn> = listOf(
             ValueColumn("decision_journal_entry", "event_type", JournalEventType.entries.map { it.text }),
         )
@@ -173,8 +199,8 @@ class SlussenStorage private constructor(
             val files = StartFiles(mainFile.parentFile!!, context.noBackupFilesDir)
             val sequence = StartSequence(
                 files,
-                SqliteDatabaseCheck(MAIN_VALUES),
-                SqliteDatabaseCheck(DEVICE_VALUES),
+                SqliteDatabaseCheck(MAIN_VALUES, MAIN_ROWS),
+                SqliteDatabaseCheck(DEVICE_VALUES, DEVICE_ROWS),
                 SqliteDatabaseCheck(JOURNAL_VALUES),
                 clock,
                 deleteCredentialKey = KeystoreKey::delete,

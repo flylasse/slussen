@@ -134,4 +134,26 @@ class UC008StartInterruptedPersistenceIT {
         next.close()
         assertTrue(File(context.noBackupFilesDir, "installation.id").exists())
     }
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "A1: Stored Data Cannot Be Read", businessRules = ["BR-009"], requirements = ["NFR-005"])
+    @DisplayName("E-12 (ADR-002 §8 step 4, S-B-109): a start from the running app's record ended at each boundary after the set-aside is finished by the next start, which keeps the replacement and sets nothing more aside")
+    fun aRunningPathStartEndedLaterKeepsTheReplacement() = runBlocking {
+        val later = listOf(StartBoundary.UnreadableSetAside, StartBoundary.LastGoodCopyInPlace, StartBoundary.LastGoodCopyMade, StartBoundary.FirstUploadMatchingOpened)
+        later.forEach { at ->
+            DeviceFiles.wipe()
+            SlussenStorage.open(context, clock).close()
+            SlussenStorage.open(context, clock).close()
+            slussen.persistence.start.UnreadableWhileRunning.of(context)
+                .record(UnreadableStoredData(slussen.core.port.StoredPart.TransactionsDecisionsAndSettings))
+            runCatching { SlussenStorage.open(context, clock) { if (it == at) throw Ended() } }
+
+            val next = SlussenStorage.open(context, clock)
+
+            assertEquals(StartKind.LastGoodCopy, next.startState.startKind, "$at")
+            next.close()
+            val setAside = mainFile.parentFile!!.listFiles()!!.filter { it.name.startsWith("slussen.db.unreadable-") }
+            assertEquals(1, setAside.size, "$at: only the file found unreadable is set aside")
+        }
+    }
 }

@@ -214,13 +214,13 @@ class StartOverStartSequenceTest {
     fun anIntentThatCannotBeWrittenRecordsNothing() {
         storedData()
         val before = slussenFilesLeft()
-        files.intentTemporary.mkdirs()
-        File(files.intentTemporary, "blocker").writeText("x")
+        files.startOverIntentTemporary.mkdirs()
+        File(files.startOverIntentTemporary, "blocker").writeText("x")
 
         assertThrows(Exception::class.java) { recordStartOver() }
 
         assertFalse(files.intent.exists())
-        assertEquals(before, slussenFilesLeft().filter { it != files.intentTemporary.name })
+        assertEquals(before, slussenFilesLeft().filter { it != files.startOverIntentTemporary.name })
     }
 
     // ---- Review A-11 items 1, 3, 6 -----------------------------------------------------------------------------------

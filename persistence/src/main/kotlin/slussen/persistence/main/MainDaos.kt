@@ -1,5 +1,6 @@
 package slussen.persistence.main
 
+import slussen.core.port.StoredPart
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
@@ -299,7 +300,7 @@ data class SentRecordOfBankAccount(
         storedBankTransaction = bankTransaction,
         budgetAccountId = budgetAccountId,
         sentAsTransfer = sentAsTransfer,
-        outcome = valueOfText<SentRecordOutcome>(outcome, "slussen.db") { it.text },
+        outcome = valueOfText<SentRecordOutcome>(outcome, StoredPart.TransactionsDecisionsAndSettings) { it.text },
     )
 }
 

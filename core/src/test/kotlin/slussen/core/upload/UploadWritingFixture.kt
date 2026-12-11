@@ -22,6 +22,7 @@ import slussen.pluginapi.budgetapp.ReadState
 import slussen.pluginapi.budgetapp.TransactionLookup
 import slussen.pluginapi.budgetapp.TransferLink
 import slussen.pluginapi.request.FailureKind
+import kotlinx.coroutines.CoroutineExceptionHandler
 import slussen.pluginapi.value.Amount
 import slussen.testing.ExampleData
 import slussen.testing.FakeBudgetApp
@@ -33,13 +34,20 @@ import java.time.LocalDate
 class ProcessEnded(point: String) : Error("The invented process ended at $point.")
 
 /**
+ * The process's scope of these tests: a confirmation runs in it and throws what ended it from there too (ADR-002 §8
+ * step 4), as it would reach a real process's handler. A [ProcessEnded] planted by a test is that end, taken here as
+ * the real process would end; any other failure is thrown on, so that a test still sees it reported as uncaught.
+ */
+private val processEndsHere = CoroutineExceptionHandler { _, failure -> if (failure !is ProcessEnded) throw failure }
+
+/**
  * The set-up of the confirmation and Upload tests (UC-006 steps 4 to 13, ADR-007 §6 to §9): the Uploads fixture with an
  * invented Budget App that keeps what the scripted writer wrote, answers a read of changes with what changed after the
  * cursor it gave, answers a read of one transaction, links the counterpart of a linked transfer, answers Already Present
  * for an Import Identifier its Budget Account holds (as YNAB does), and a restart of the process on the same stored data.
  * Invented data only (C-005).
  */
-abstract class UploadWritingFixture(profile: BudgetAppProfile = FakeBudgetApp.PROFILE) : UploadsFixture(profile) {
+abstract class UploadWritingFixture(profile: BudgetAppProfile = FakeBudgetApp.PROFILE) : UploadsFixture(profile, uncaught = processEndsHere) {
     protected val writer: ScriptedBudgetAppWriter get() = slice.budgetApp.writer
 
     /** One transaction the invented Budget App holds, with the version of its last change. */

@@ -41,6 +41,9 @@ class UiFixture(
     /** UC-008 BR-006 (G-45): the Budget Accounts the Budget App's latest list lacked, as a test plants them. */
     val notListed = mutableSetOf<Long>()
 
+    /** What reading the Budget Accounts not listed throws, when a test plants it (ADR-002 §8 step 4). */
+    var notListedFailure: Throwable? = null
+
     /** Whether the device allows Slussen's notifications (UC-001 BR-014); a test switches it. */
     var notificationsAllowed: Boolean = true
 
@@ -79,6 +82,7 @@ class UiFixture(
         firstUploadMatching = slice.startFirstUploadMatching,
         uploads = slice.uploads,
         bankAccountsNotListed = {
+            notListedFailure?.let { throw it }
             val lacked = slice.comparisonNotices.budgetAccountsNotListed() + notListed
             slice.connectionStore.bankAccounts().filter { it.mapping?.budgetAccountId in lacked }.map { it.id }.toSet()
         },

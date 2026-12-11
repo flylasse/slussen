@@ -70,7 +70,12 @@ class SlussenApplication : Application() {
     val unreadableData: UnreadableDataRestart by lazy {
         val restart = ProcessRestart(this)
         val recorder = UnreadableWhileRunning.of(this)
-        UnreadableDataRestart(recorder::record, { startedActivities.get() > 0 }, restart::reopen, restart::exit)
+        UnreadableDataRestart(
+            recorder::record, { startedActivities.get() > 0 }, restart::reopen, restart::exit,
+            // S-B-110: before the services have started no Upload can be written; afterwards the coordinator's lane says when none is.
+            whenNoUploadIsWritten = { end -> started.value?.whenNoUploadIsWritten?.invoke(end) ?: end() },
+            waiting = scope,
+        )
     }
 
     override fun onCreate() {
@@ -79,7 +84,7 @@ class SlussenApplication : Application() {
         if (ProcessRestart.isRestartProcess(processNameOrNull())) return
         registerActivityLifecycleCallbacks(ForegroundCount(startedActivities))
         // ADR-002 §8 step 4: what no code caught reaches this handler first, on every thread of the process, the start's too.
-        Thread.setDefaultUncaughtExceptionHandler(unreadableData.handler(Thread.getDefaultUncaughtExceptionHandler()))
+        unreadableData.install()
         scope.launch {
             val services = try {
                 compositionRoot.start(this@SlussenApplication, clock, scope, appState) { startedActivities.get() > 0 }

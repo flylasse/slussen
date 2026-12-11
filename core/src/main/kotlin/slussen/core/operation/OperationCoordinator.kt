@@ -263,6 +263,15 @@ class OperationCoordinator(private val store: CoordinatorStore) {
      * An operation on the Upload Plan [planId] (ADR-007 §2: confirm, cancel or leave): admitted only while the mode is Plan
      * Open for that plan; refused while an Upload is written (no second confirmation); not applicable in Normal.
      */
+    /**
+     * ADR-002 §8 step 4 (S-B-110): runs [block] once no Upload is being written, holding the lane, so that none starts
+     * while it runs. An Upload holds the lane from the commit of O-7 to O-9 (ADR-007 §6), so waiting for the lane is
+     * waiting for its end; [block] is what ends the process after damage to a part that holds no Decision-Critical Data.
+     */
+    suspend fun whenNoUploadIsWritten(block: suspend () -> Unit) {
+        lane.withLock { block() }
+    }
+
     suspend fun <T> runOnPlan(planId: Long, block: suspend (OperationPermit) -> T): PlanAdmission<T> = lane.withLock {
         if (!started) return PlanAdmission.Refused(OperationRefusal.StartNotFinished)
         // UC-006 BR-005: While the plan awaits confirmation, only confirming, cancelling and changing Review Decisions or Transfer Decisions are allowed.

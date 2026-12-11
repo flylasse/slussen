@@ -1,5 +1,6 @@
 package slussen.persistence
 
+import slussen.core.port.StoredPart
 import slussen.core.comparison.EligibleTransactions
 import slussen.core.identity.IdentifierKey
 import slussen.core.identity.ImportIdentifierInput
@@ -109,11 +110,11 @@ import slussen.pluginapi.value.CurrencyCode
 import java.time.Instant
 import java.time.LocalDate
 
-private const val MAIN_PART = "slussen.db"
-private const val DEVICE_PART = "device.db"
+private val MAIN_PART = StoredPart.TransactionsDecisionsAndSettings
+private val DEVICE_PART = StoredPart.CredentialsConsentsAndOfferedBankAccounts
 
 /** A currency read back that is not three capital letters is unreadable data (ADR-002 §8). */
-private fun currencyOf(text: String, part: String): CurrencyCode =
+private fun currencyOf(text: String, part: StoredPart): CurrencyCode =
     try {
         CurrencyCode(text)
     } catch (e: IllegalArgumentException) {

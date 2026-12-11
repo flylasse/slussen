@@ -1,9 +1,9 @@
 package slussen.core.upload
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -533,11 +533,24 @@ class Uploads(
     // UC-006 BR-019: Once the Operator has confirmed the Upload Plan, leaving its screen is not cancelling: Slussen finishes the Upload.
     /**
      * Step 4: the Operator confirms plan [planId]. The confirmation runs in the process's scope, which outlives the
-     * screen, so that a caller that goes away cancels nothing of it; the answer is what it came to.
+     * screen, so that a caller that goes away cancels nothing of it; the answer is what it came to. What it throws is
+     * thrown from that scope too, whether or not a caller still waits, so that an `Error` such as unreadable stored data
+     * reaches the process's handler (ADR-002 §8 step 4) and is never kept unseen for a caller that left.
      */
     suspend fun confirm(planId: Long): Confirmation {
-        val work = processScope.async { confirmOnLane(planId) }
-        return work.await()
+        val answer = CompletableDeferred<Confirmation>()
+        processScope.launch {
+            try {
+                answer.complete(confirmOnLane(planId))
+            } catch (cancelled: CancellationException) {
+                answer.cancel(cancelled)
+                throw cancelled
+            } catch (failure: Throwable) {
+                answer.completeExceptionally(failure)
+                throw failure
+            }
+        }
+        return answer.await()
     }
 
     private suspend fun confirmOnLane(planId: Long): Confirmation {

@@ -1,5 +1,9 @@
 package slussen.core.upload
 
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.test.TestScope
 import slussen.core.identity.IdentifierKeys
 import slussen.core.identity.ImportIdentifierInput
@@ -40,8 +44,14 @@ abstract class UploadsFixture(
     started: Boolean = true,
     /** The process's scope whose time a test of the expiry timer advances; null for the slice's own, which runs at once. */
     protected val timers: TestScope? = null,
+    /** What the process's scope does with a failure no caller caught; null for the slice's own scope, which reports it. */
+    uncaught: CoroutineExceptionHandler? = null,
 ) {
-    protected val slice = TestSlice(budgetAppProfile = profile, started = started, givenProcessScope = timers)
+    protected val slice = TestSlice(
+        budgetAppProfile = profile,
+        started = started,
+        givenProcessScope = timers ?: uncaught?.let { CoroutineScope(SupervisorJob() + Dispatchers.Unconfined + it) },
+    )
     protected val now: Instant = slice.clock.instant()
     protected var nextId = 6000L
     protected val oct14: LocalDate = LocalDate.of(2026, 10, 14)

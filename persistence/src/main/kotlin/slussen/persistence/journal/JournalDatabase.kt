@@ -1,5 +1,6 @@
 package slussen.persistence.journal
 
+import slussen.core.port.StoredPart
 import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Insert
@@ -102,5 +103,5 @@ class JournalConverters {
 
     @TypeConverter
     fun textToEventType(text: String): JournalEventType =
-        JournalEventType.entries.firstOrNull { it.text == text } ?: throw UnreadableStoredData("journal.db")
+        JournalEventType.entries.firstOrNull { it.text == text } ?: throw UnreadableStoredData(StoredPart.DecisionJournal)
 }

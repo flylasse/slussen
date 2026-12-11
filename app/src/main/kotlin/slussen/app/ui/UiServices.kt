@@ -88,6 +88,8 @@ class UiServices(
     val startOverRecord: slussen.core.port.StartOverRecord? = null,
     /** Start First Upload Matching (UC-008 A9): compare every Budget the Budget App lists, then the Operator's confirmation. */
     val firstUploadMatching: slussen.core.firstupload.StartFirstUploadMatching? = null,
+    /** ADR-002 §8 step 4 (S-B-110): runs its block once no Upload is being written, on the coordinator's lane. */
+    val whenNoUploadIsWritten: suspend (suspend () -> Unit) -> Unit = { it() },
     /** Upload to the Budget App (UC-006): the Upload Plan, its confirmation, its Upload and its outcome read back; null in a screen test without it. */
     val uploads: slussen.core.upload.Uploads? = null,
     /**
