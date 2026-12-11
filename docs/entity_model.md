@@ -685,7 +685,7 @@ The check Slussen requires before any Upload after it started from data that may
 | Attribute    | Description                                                                                          | Data Type | Length/Precision | Validation Rules      |
 |--------------|------------------------------------------------------------------------------------------------------|-----------|------------------|-----------------------|
 | id           | Unique identifier                                                                                    | Long      | 19               | Primary Key, Sequence |
-| cause        | What Slussen started from, which decides the reason Slussen shows for First Upload Matching (UC-008 BR-009) | String    | 30               | Not Null, Values: Last Good Copy, Restored Backup, New Installation |
+| cause        | What Slussen started from, which decides the reason Slussen shows for First Upload Matching (UC-008 BR-009) | String    | 30               | Not Null, Values: Last Good Copy, Restored Backup, New Installation, Read Period Lengthened |
 | opened_at    | Time Slussen started from that data and opened First Upload Matching                                 | DateTime  | -                | Not Null              |
 | compared_at  | Time a Comparison that read every Budget the Budget App lists (UC-003 BR-019) first completed after First Upload Matching opened, empty until then | DateTime  | -                | Optional              |
 | confirmed_at | Time the Operator confirmed First Upload Matching, empty until then                                   | DateTime  | -                | Optional              |
