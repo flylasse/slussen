@@ -290,8 +290,8 @@ class UC006WritingOutcomesTest : UploadWritingFixture() {
 
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = ["written", "nothing written"])
-    @UseCase(id = "UC-001", scenario = "A12: Scheduled Fetch", businessRules = ["BR-013"])
-    @DisplayName("ADR-007 §2: a Scheduled Fetch deferred while the plan was open starts once its confirmation has left the lane, written or not")
+    @UseCase(id = "UC-006", scenario = "Main Success Scenario", businessRules = ["BR-005"])
+    @DisplayName("BR-005, ADR-007 §2: a Scheduled Fetch deferred while the plan was open starts once its confirmation has left the lane, written or not")
     fun deferredScheduledFetchAfterTheConfirmation(ending: String) = runTest {
         serve()
         grocer()
