@@ -13,3 +13,6 @@ First, from the review of phase C3 (`docs/reviews/build_out_reviews/C3.md`, "Owe
 - Budget Accounts the Budget App no longer lists are known only in the process (G-45).
 
 First, from the strongest model's audit (`docs/reviews/build_out_reviews/W4-audit.md`, "Owed to C5a and C5b"): at most one item for a Bank Transaction in a plan, a retry only while its status is Outcome Unknown; a retry sent as its record was (`sent_as_transfer`, the same other Budget Account); the Upload Window does not bar a retry; NotSent restores the record to what it was before this plan's O-7; the outcome read back after a restart tells a new send answered NotSent from the plan's item; items that never left are never told as "may have arrived"; A13's answers while a plan is open replace it, and the replacing plan keeps the one-item rule.
+
+First, from the review of phase C4 (`docs/reviews/build_out_reviews/C4.md`): read `FirstUploadMatching.uploadsWait()` on the lane while preparing, and treat an exception as "wait"; check it, and UC-006 A14 (a read owed, also by serving a Budget again), before the one-Budget read of UC-006 step 2, which never fills `compared_at`; O-12 empties `upload_plan_id`, so a plan in restored data is handled as ADR-007 §8 says; call `IdentifierKeys.mayBePlanned` for every item.
+
