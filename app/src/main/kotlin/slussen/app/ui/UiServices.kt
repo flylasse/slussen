@@ -88,4 +88,6 @@ class UiServices(
     val startOverRecord: slussen.core.port.StartOverRecord? = null,
     /** Start First Upload Matching (UC-008 A9): compare every Budget the Budget App lists, then the Operator's confirmation. */
     val firstUploadMatching: slussen.core.firstupload.StartFirstUploadMatching? = null,
+    /** For UC-006: the Upload Plan up to the Operator's confirmation (its screen comes with build-out phase C6). */
+    val uploads: slussen.core.upload.Uploads? = null,
 )

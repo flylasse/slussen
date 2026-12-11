@@ -117,6 +117,12 @@ interface CoordinatorStore {
     suspend fun mode(): CoordinatorMode
 
     /**
+     * `coordinator_state.upload_plan_id`: the Upload Plan the mode Plan Open or Uploading is for, null in Normal (ADR-007
+     * §2: a confirmation, cancel or leave is admitted for that plan only).
+     */
+    suspend fun openPlanId(): Long?
+
+    /**
      * `scheduled_fetch_deferred`: a Scheduled Fetch fell due while an Upload Plan awaited confirmation or its Upload was
      * written, and no Scheduled Fetch has started since (UC-001 BR-013).
      */

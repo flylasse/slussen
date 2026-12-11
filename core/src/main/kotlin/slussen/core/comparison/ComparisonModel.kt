@@ -119,3 +119,18 @@ class ComparisonNotices {
  * next start, or with the next Comparison.
  */
 data class StatusesAgain<out T>(val change: T, val statusesGiven: Boolean)
+
+/** How the read of one Budget before an Upload Plan went (UC-006 step 2, A15). */
+sealed interface OneBudgetRead {
+    /** The Budget was read and compared; its statuses are those of this read. */
+    data class Read(val outcome: BudgetReadOutcome.Read) : OneBudgetRead
+
+    /** A15: the Budget App did not answer, was unavailable, did not list the Budget or the read was not sent. */
+    data class NotRead(val outcome: BudgetReadOutcome.NotRead) : OneBudgetRead
+
+    /** A15: the Budget App refused Slussen's credentials (UC-014 BR-005). */
+    data object CredentialsRefused : OneBudgetRead
+
+    /** UC-014 BR-005: no credentials of the Budget App are entered. */
+    data object CredentialsMissing : OneBudgetRead
+}

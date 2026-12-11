@@ -487,6 +487,8 @@ class RoomCoordinatorStore(private val dao: CoordinatorDao) : CoordinatorStore {
     override suspend fun mode(): CoordinatorMode =
         dao.state()?.let { state -> modeOf(state.mode) } ?: CoordinatorMode.Normal
 
+    override suspend fun openPlanId(): Long? = dao.state()?.uploadPlanId
+
     override suspend fun scheduledFetchDeferred(): Boolean = dao.scheduledFetchDeferred() ?: false
 
     override suspend fun deferScheduledFetch() = dao.deferScheduledFetch()

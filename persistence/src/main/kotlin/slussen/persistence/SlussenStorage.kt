@@ -114,6 +114,9 @@ class SlussenStorage private constructor(
     val reviews = RoomReviewStore(main, comparisons)
     val transfers = RoomTransferStore(main, comparisons)
 
+    /** O-6 of Upload to the Budget App (UC-006): the Upload Plan before its confirmation, and the restart of ADR-007 §8. */
+    val uploads = RoomUploadStore(main, comparisons)
+
     companion object {
         /** The `Values:` columns of `slussen.db` in this schema, for the logical check of ADR-002 §8 step 1. */
         val MAIN_VALUES: List<ValueColumn> = listOf(

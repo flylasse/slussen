@@ -377,7 +377,8 @@ class InMemoryBudgetAppCopyStore(
         return dataOf(budgetIds)
     }
 
-    private fun dataOf(budgetIds: Set<Long>): ComparisonData {
+    /** The [ComparisonData] of [budgetIds] as O-5 reads it; O-6 of [InMemoryUploadStore] reads the same. */
+    internal fun dataOf(budgetIds: Set<Long>): ComparisonData {
         val budgets = connections.budgetList.filter { it.id in budgetIds }
         val accountIds = budgets.flatMap { it.budgetAccounts }.map { it.id }.toSet()
         val mapped = connections.bankAccountList.filter { it.mapping?.budgetAccountId in accountIds }

@@ -60,6 +60,18 @@ enum class OperationKind {
      * records that the next start deletes everything (ADR-002 §3 O-17) and holds the lane until its process ends.
      */
     StartOver,
+
+    /**
+     * Preparing an Upload Plan (UC-006 steps 1-2): admitted only in Normal and only when ADR-007 §3 allows it, with the
+     * read of the plan's one Budget and its Comparison on the same lane operation, then O-6.
+     */
+    UploadPreparation,
+
+    /**
+     * Cancelling or leaving an Upload Plan, or its expiry (UC-006 A2, A4, BR-019; ADR-007 §5), and the restart of §8:
+     * admitted only in Plan Open and for that plan only ([OperationCoordinator.runOnPlan]).
+     */
+    UploadPlanCommand,
 }
 
 /** Why the coordinator refused an operation (ADR-007 §2): a typed reason the screen shows. */
@@ -103,6 +115,20 @@ sealed interface AloneAdmission<out T> {
 
     /** Another operation held the lane, or waited for it: [running] is the one on the lane when asked, if any. */
     data class Busy(val running: RunningOperation?) : AloneAdmission<Nothing>
+}
+
+/**
+ * The result of asking the coordinator for an operation on one Upload Plan (ADR-007 §2, "Confirm, cancel or leave"):
+ * admitted only in Plan Open for that plan; refused while an Upload is written; [NotOpen] in Normal, where it does not
+ * apply, and for any plan other than the open one.
+ */
+sealed interface PlanAdmission<out T> {
+    data class Ran<T>(val value: T) : PlanAdmission<T>
+
+    data class Refused(val reason: OperationRefusal) : PlanAdmission<Nothing>
+
+    /** No Upload Plan awaits confirmation, or the one that does is another one. */
+    data object NotOpen : PlanAdmission<Nothing>
 }
 
 /**
@@ -157,21 +183,66 @@ class OperationCoordinator(private val store: CoordinatorStore) {
         val ADMITTED_WHILE_A_PLAN_IS_OPEN = setOf(OperationKind.ReviewDecision, OperationKind.TransferDecision)
     }
 
+    /** ADR-007 §5: what replaces the open Upload Plan after a decision admitted in Plan Open, on the same lane operation. */
+    @Volatile
+    private var planReplacement: (suspend () -> Unit)? = null
+
+    /**
+     * Set once by `slussen.core.upload` (UC-006 A3, UC-004 A8): after a Review Decision or Transfer Decision admitted while
+     * an Upload Plan awaits confirmation has stored its change and its conclusions, [replace] runs before the lane is
+     * left, so that the decision and the new plan are one exclusive step.
+     */
+    internal fun replacesOpenPlanWith(replace: suspend () -> Unit) {
+        planReplacement = replace
+    }
+
     suspend fun <T> run(
         kind: OperationKind,
         startedBy: StartedBy,
         block: suspend (OperationPermit) -> T,
     ): OperationResult<T> = lane.withLock {
         // UC-006 BR-005: While an Upload Plan awaits confirmation or an Upload is written, credential changes, choosing Budgets, adding or changing Bank Accounts, changing Operator Settings, a Fetch the Operator starts and confirming First Upload Matching are unavailable.
-        when (store.mode()) {
-            // ADR-007 §2: a Review Decision and a Transfer Decision are admitted while an Upload Plan awaits confirmation; every other operation of this build is refused.
-            CoordinatorMode.PlanOpen -> if (kind !in ADMITTED_WHILE_A_PLAN_IS_OPEN) return OperationResult.Refused(OperationRefusal.UploadPlanAwaitingConfirmation)
+        val planOpen = when (store.mode()) {
+            // ADR-007 §2: a Review Decision and a Transfer Decision are admitted while an Upload Plan awaits confirmation; every other operation is refused, a second preparation and a plan command among them (runOnPlan).
+            CoordinatorMode.PlanOpen -> if (kind !in ADMITTED_WHILE_A_PLAN_IS_OPEN) return OperationResult.Refused(OperationRefusal.UploadPlanAwaitingConfirmation) else true
             CoordinatorMode.Uploading -> return OperationResult.Refused(OperationRefusal.UploadBeingWritten)
-            CoordinatorMode.Normal -> Unit
+            CoordinatorMode.Normal -> false
         }
         // ADR-007 §3: origin Schedule is admitted only as a Scheduled Fetch (runScheduledFetch); it never prepares an Upload Plan.
         check(startedBy == StartedBy.Operator) { "Only the Operator starts the operations of $kind (ADR-007 §2)." }
-        OperationResult.Ran(onLane(kind, StartedBy.Operator, block))
+        // ADR-007 §2: a command on one plan is not applicable in Normal; it runs only through runOnPlan.
+        check(kind != OperationKind.UploadPlanCommand) { "A command on an Upload Plan runs through runOnPlan (ADR-007 §2)." }
+        OperationResult.Ran(
+            onLane(kind, StartedBy.Operator) { permit ->
+                block(permit).also {
+                    // UC-006 BR-005: While the plan awaits confirmation, a changed Review Decision or Transfer Decision replaces the plan with a new one, in one exclusive step (A3, ADR-007 §5).
+                    if (planOpen) planReplacement?.invoke()
+                }
+            },
+        )
+    }
+
+    /**
+     * An operation on the Upload Plan [planId] (ADR-007 §2: confirm, cancel or leave): admitted only while the mode is Plan
+     * Open for that plan; refused while an Upload is written (no second confirmation); not applicable in Normal.
+     */
+    suspend fun <T> runOnPlan(planId: Long, block: suspend (OperationPermit) -> T): PlanAdmission<T> = lane.withLock {
+        // UC-006 BR-005: While the plan awaits confirmation, only confirming, cancelling and changing Review Decisions or Transfer Decisions are allowed.
+        when (store.mode()) {
+            CoordinatorMode.Normal -> return PlanAdmission.NotOpen
+            CoordinatorMode.Uploading -> return PlanAdmission.Refused(OperationRefusal.UploadBeingWritten)
+            CoordinatorMode.PlanOpen -> if (store.openPlanId() != planId) return PlanAdmission.NotOpen
+        }
+        PlanAdmission.Ran(onLane(OperationKind.UploadPlanCommand, StartedBy.Operator, block))
+    }
+
+    /**
+     * ADR-007 §8: the handling of `coordinator_state` at a start, after the start sequence and before any other
+     * operation is admitted, whatever the stored mode: it takes the lane without asking the mode, since it is what
+     * returns the mode to Normal.
+     */
+    suspend fun <T> runAtStart(block: suspend (OperationPermit) -> T): T = lane.withLock {
+        onLane(OperationKind.UploadPlanCommand, StartedBy.Operator, block)
     }
 
     /**

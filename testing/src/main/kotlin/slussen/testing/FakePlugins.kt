@@ -158,17 +158,22 @@ class FakeBudgetApp(
     ),
     override val reader: ScriptedBudgetAppReader = ScriptedBudgetAppReader(ReadResult.Answered(ExampleData.budgetsRead())),
     override val writer: RecordingBudgetAppWriter = RecordingBudgetAppWriter(),
+    /** The invented declarations; a test of a capability gives its own (UC-006 A10, BR-007, BR-016). */
+    override val profile: BudgetAppProfile = PROFILE,
 ) : BudgetApp {
-    override val profile: BudgetAppProfile = BudgetAppProfile(
-        name = ExampleData.BUDGET_APP_NAME,
-        importIdentifierMaxLength = 36,
-        payeeMaxLength = 200,
-        memoMaxLength = 500,
-        matchingDateWindowDays = ExampleData.MATCHING_DATE_WINDOW_DAYS,
-        refusesReusedImportIdentifier = true,
-        supportsClearedMarker = true,
-        supportsLinkedTransfers = true,
-    )
+    companion object {
+        /** The declarations of the invented Budget App, like YNAB's (C-009). */
+        val PROFILE: BudgetAppProfile = BudgetAppProfile(
+            name = ExampleData.BUDGET_APP_NAME,
+            importIdentifierMaxLength = 36,
+            payeeMaxLength = 200,
+            memoMaxLength = 500,
+            matchingDateWindowDays = ExampleData.MATCHING_DATE_WINDOW_DAYS,
+            refusesReusedImportIdentifier = true,
+            supportsClearedMarker = true,
+            supportsLinkedTransfers = true,
+        )
+    }
 }
 
 /**

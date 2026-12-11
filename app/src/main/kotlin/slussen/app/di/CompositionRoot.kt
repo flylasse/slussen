@@ -33,6 +33,7 @@ import slussen.core.plugin.PluginRegistration
 import slussen.core.port.RandomSource
 import slussen.core.review.ReviewDecisions
 import slussen.core.transfer.TransferDecisions
+import slussen.core.upload.Uploads
 import slussen.core.settings.SettingsOverview
 import slussen.core.settings.DataProviderSettings
 import slussen.core.settings.GeneralSettings
@@ -104,6 +105,23 @@ class CompositionRoot(private val log: SlussenLog, private val detailedLogging: 
             registered, credentials, storage.connections, storage.comparisons, storage.comparisons, coordinator, storage.settings,
             journal, clock, comparisonNotices, firstUploadMatching = storage.firstUploadMatching,
         )
+        val fetch = FetchTransactions(
+            registered, credentials, storage.connections, storage.offered, storage.fetches, storage.providerRequests,
+            coordinator, storage.settings, journal, clock, fetchNotices, comparison, storage.consents,
+        )
+        // Built below; the Uploads ask it only once an Upload Plan is requested, after the start.
+        lateinit var bankConsents: BankConsents
+        // For UC-006 up to the confirmation (O-6, ADR-007 §2 to §5): the Upload Plan on the coordinator's lane, the deferred Scheduled Fetch started when its pause ends.
+        val uploads = Uploads(
+            registered, storage.connections, storage.comparisons, storage.uploads, comparison, coordinator, storage.settings, journal, clock,
+            FirstUploadMatching(storage.firstUploadMatching),
+            consentRequestWaiting = { bankConsents.holdsBackUploadPlan() },
+            notListed = { comparisonNotices.budgetAccountsNotListed() },
+            processScope = scope,
+            afterPause = { fetch.scheduledFetchAfterPause() },
+        )
+        // ADR-007 §8: the mode first, a plan left open Expired and a send left Not Yet Known Unknown, before any other operation.
+        uploads.atStart()
         // ADR-007 §3a, §8: a Comparison left between storing its read and its conclusions is concluded from the stored data before any other operation.
         comparison.recomputePending()
         // ADR-006 §3, UC-010 A5: the app's log follows the stored Detailed Logging, read at the start and after every change.
@@ -146,7 +164,7 @@ class CompositionRoot(private val log: SlussenLog, private val detailedLogging: 
         // UC-007 BR-011: Slussen's own return address is formed from the build's application id, which is the package name; no Data Provider's name is in it (K-04).
         val returnAddress = ConsentReturn.ownReturnAddress(context.packageName)
         // UC-008 BR-001: Grant Bank Consent (UC-007) is constructed without contacting anything; it reads Bank Consent operations only of a Data Provider that needs a Bank Consent.
-        val bankConsents = BankConsents(
+        bankConsents = BankConsents(
             registered, credentials, storage.consents, storage.connections, storage.offered, storage.fetches, storage.providerRequests,
             coordinator, storage.settings, clock, RandomSource { random.nextBytes(it) }, returnAddress, log,
         )
@@ -196,10 +214,7 @@ class CompositionRoot(private val log: SlussenLog, private val detailedLogging: 
             transfers = BudgetTransfers(
                 status, storage.connections, storage.comparisons, storage.settings, registered.budgetApp.profile.matchingDateWindowDays, clock,
             ),
-            fetch = FetchTransactions(
-                registered, credentials, storage.connections, storage.offered, storage.fetches, storage.providerRequests,
-                coordinator, storage.settings, journal, clock, fetchNotices, comparison, storage.consents,
-            ),
+            fetch = fetch,
             // For UC-002: Import a Transaction File through the File Pre-processor of its File Format, with its Comparison (step 9).
             fileImport = ImportTransactionFile(
                 registered, plugins.filePreprocessors, storage.connections, storage.fileImports, storage.fetches, coordinator, journal, clock, comparison,
@@ -233,6 +248,7 @@ class CompositionRoot(private val log: SlussenLog, private val detailedLogging: 
             startOverRecord = storage.startState.startOver,
             // For UC-008 A9: Start First Upload Matching compares through the Comparison on the coordinator's lane and confirms with O-12.
             firstUploadMatching = StartFirstUploadMatching(storage.firstUploadMatching, comparison, coordinator, journal, clock) { status.comparedBudgets() },
+            uploads = uploads,
         )
     }
 

@@ -1149,6 +1149,10 @@ abstract class CoordinatorDao : StateVersionDao {
     @Query("UPDATE coordinator_state SET mode = :mode, upload_plan_id = NULL WHERE id = 1")
     abstract suspend fun resetMode(mode: String)
 
+    /** The mode with the plan it is for (ADR-007 §2): Plan Open names its plan; Normal names none. */
+    @Query("UPDATE coordinator_state SET mode = :mode, upload_plan_id = :uploadPlanId WHERE id = 1")
+    abstract suspend fun setMode(mode: String, uploadPlanId: Long?): Int
+
     /** The version of everything an Upload Plan was prepared from (ADR-007 §6 step 2), null before the first start. */
     @Query("SELECT state_version FROM coordinator_state WHERE id = 1")
     abstract suspend fun stateVersion(): Long?

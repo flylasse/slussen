@@ -647,6 +647,8 @@ object Texts {
         OperationKind.JournalExport -> "Reading ${running.subject ?: "the Budget App"} for the Journal Export"
         OperationKind.BankConsent -> "Asking ${running.subject ?: "a Data Provider"} about a Bank Consent"
         OperationKind.StartOver -> "Starting Slussen over"
+        OperationKind.UploadPreparation -> "Reading ${running.subject ?: "the Budget App"} to prepare an Upload Plan"
+        OperationKind.UploadPlanCommand -> "Ending an Upload Plan"
     }
 
     /** UC-003 A1: what the Budget App did when the read of a Budget failed; null when the read was not completed. */

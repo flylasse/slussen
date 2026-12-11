@@ -59,9 +59,11 @@ class TestSlice(
      * one of a `:fileformat-*` module (UC-002 with a real File Format).
      */
     filePreprocessor: slussen.pluginapi.fileformat.FilePreprocessor? = null,
+    /** The declarations of the fake Budget App; a test of a capability gives its own (UC-006 A10, BR-007, BR-016). */
+    budgetAppProfile: slussen.pluginapi.budgetapp.BudgetAppProfile = FakeBudgetApp.PROFILE,
 ) {
     val clock = MutableClock()
-    val budgetApp = FakeBudgetApp()
+    val budgetApp = FakeBudgetApp(profile = budgetAppProfile)
     val feeds = FakeDataProvider(ExampleData.feedsProfile)
     /** The Bank Consent operations of [openBanking], the Data Provider of the slice that needs a Bank Consent (UC-007). */
     val bankConsent = ScriptedBankConsent()
@@ -202,6 +204,24 @@ class TestSlice(
 
     /** UC-005 step 1: the Transfers of one Budget with why each is guessed and whether it is eligible. */
     val budgetTransfers = BudgetTransfers(status, connectionStore, copyStore, settings, plugins.budgetApp.profile.matchingDateWindowDays, clock)
+
+    /** O-6 of UC-006 on the stored copy, the Sent Records and the coordinator's mode of the slice. */
+    val uploadStore = InMemoryUploadStore(copyStore, coordinatorStore, stateVersion)
+
+    /**
+     * The process's scope of the slice, which outlives every screen: what it runs starts at once on the caller's thread,
+     * so that a test sees the deferred Scheduled Fetch start when a pause ends (ADR-007 §2).
+     */
+    val processScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Unconfined)
+
+    /** UC-006 as far as phase C5a builds it: the preparation of an Upload Plan and its end before a confirmation. */
+    val uploads = slussen.core.upload.Uploads(
+        plugins, connectionStore, copyStore, uploadStore, comparison, coordinator, settings, journal, clock, firstUploadMatching,
+        consentRequestWaiting = { bankConsents.holdsBackUploadPlan() },
+        notListed = { comparisonNotices.budgetAccountsNotListed() },
+        processScope = processScope,
+        afterPause = { fetch.scheduledFetchAfterPause() },
+    )
 
     val feedsKey: ServiceKey get() = plugins.dataProviders.single { it.plugin === feeds }.key
     val openBankingKey: ServiceKey get() = plugins.dataProviders.single { it.plugin === openBanking }.key

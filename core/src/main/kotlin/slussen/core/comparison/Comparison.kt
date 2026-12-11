@@ -220,6 +220,65 @@ class Comparison(
     }
 
 
+    /**
+     * UC-006 step 2, ADR-007 §3 (S-B-61): within the preparation's own operation, which holds [permit], the read of the
+     * plan's one Budget and its Comparison: UC-003 steps 1 to 6 for [budget] only, O-4 and then O-5, which records nothing
+     * for First Upload Matching (`compared_at` stays empty, UC-003 BR-019). A Comparison left pending is concluded with it
+     * (ADR-007 §3a). The Budget App's list of Budgets is read first, so that the Budget Accounts it lacks are known to the
+     * process (G-45). Answers how the read went: anything but [OneBudgetRead.Read] is UC-006 A15.
+     */
+    internal suspend fun compareBudget(permit: OperationPermit, budget: StoredBudget): OneBudgetRead {
+        // UC-014 BR-005: Without entered credentials the Budget App is not contacted; credentials missing is shown.
+        val credential = credentials.stored(ServiceKey.budgetApp) ?: return OneBudgetRead.CredentialsMissing
+        if (credentials.status(ServiceKey.budgetApp) == CredentialStatus.Refused) return OneBudgetRead.CredentialsRefused
+        val pendingBefore = comparisons.comparisonPending()
+        val context = credentials.context(ServiceKey.budgetApp, permit, credential)
+        val listed = when (val read = plugins.budgetApp.reader.readBudgets(context)) {
+            is ReadResult.Answered -> read.value
+            ReadResult.CredentialsRefused -> {
+                refused(read = emptySet(), pendingBefore)
+                return OneBudgetRead.CredentialsRefused
+            }
+            is ReadResult.TransientFailure -> return OneBudgetRead.NotRead(noted(notRead(budget, read.kind)))
+            is ReadResult.StoppedByGate -> return OneBudgetRead.NotRead(noted(notRead(budget, null)))
+        }
+        // UC-008 BR-006: A Budget Account the Budget App's latest list of its Budget no longer holds is noted for this process (G-45).
+        connections.budgets().forEach { stored ->
+            val listedBudget = listed.firstOrNull { it.reference == stored.budgetAppReference }
+            notices.noteBudgetListed(stored.id, listedBudget != null)
+            val listedAccounts = listedBudget?.budgetAccounts?.map { it.reference }?.toSet().orEmpty()
+            val (present, missing) = stored.budgetAccounts.partition { it.budgetAppReference in listedAccounts }
+            notices.noteListed(present.map { it.id }.toSet(), missing.map { it.id }.toSet())
+        }
+        // UC-003 BR-017: A Budget the Budget App no longer lists is not read until it lists it again.
+        if (listed.none { it.reference == budget.budgetAppReference }) return OneBudgetRead.NotRead(noted(notRead(budget, null)))
+        val outcome = readOne(budget, listed, context)
+        if (outcome == null) {
+            refused(read = emptySet(), pendingBefore)
+            return OneBudgetRead.CredentialsRefused
+        }
+        noted(outcome)
+        if (outcome !is BudgetReadOutcome.Read) return OneBudgetRead.NotRead(outcome as BudgetReadOutcome.NotRead)
+        // UC-003 BR-019: this read is not one of every listed Budget, so it records nothing for First Upload Matching.
+        concludeWith(setOf(budget.id), pendingBefore, comparedAt = null)
+        return OneBudgetRead.Read(outcome)
+    }
+
+    /** A1 step 2 for one Budget's read, as [noted] notes a whole Comparison's. */
+    private fun <T : BudgetReadOutcome> noted(outcome: T): T {
+        when (outcome) {
+            is BudgetReadOutcome.Read -> notices.noteRead(outcome.budgetId)
+            is BudgetReadOutcome.NotRead -> notices.noteFailed(outcome.budgetId, BudgetReadFailure(clock.instant(), outcome.kind))
+        }
+        return outcome
+    }
+
+    /**
+     * ADR-007 §3a, within the operation that holds the lane: concludes a Comparison left pending from the stored data
+     * alone, and answers whether none is pending now. What a preparation and the plan that replaces an open one run.
+     */
+    internal suspend fun noComparisonPending(): Boolean = concludedWhenPending()
+
     private fun BudgetRead.toServe() = BudgetToServe(reference, name, currency, budgetAccounts.map { BudgetAccountToStore(it.reference, it.name, it.balance) })
 
     /**

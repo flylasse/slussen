@@ -109,6 +109,14 @@ abstract class UploadDao : StateVersionDao {
     @Query("UPDATE upload_plan SET state = :to WHERE id = :id AND state = :from")
     abstract suspend fun moveState(id: Long, from: String, to: String): Int
 
+    /** ADR-007 §8: every plan in [from] moves to [to]; returns how many changed. */
+    @Query("UPDATE upload_plan SET state = :to WHERE state = :from")
+    abstract suspend fun moveAllStates(from: String, to: String): Int
+
+    /** ADR-007 §8: every Sent Record whose outcome is [from] gets the outcome [to]; returns how many changed. */
+    @Query("UPDATE sent_record SET outcome = :to WHERE outcome = :from")
+    abstract suspend fun moveAllOutcomes(from: String, to: String): Int
+
     @Insert
     abstract suspend fun insertEligible(transactions: List<EligibleTransactionEntity>)
 

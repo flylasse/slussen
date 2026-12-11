@@ -205,6 +205,14 @@ class InMemoryCoordinatorStore(
 ) : CoordinatorStore {
     var failsToRead: Boolean = false
 
+    /** `upload_plan_id`: the plan the mode Plan Open or Uploading is for; O-6 of the in-memory Upload store sets it. */
+    var uploadPlanId: Long? = null
+
+    override suspend fun openPlanId(): Long? {
+        if (failsToRead) throw IllegalStateException("The invented storage of this test cannot be read.")
+        return uploadPlanId
+    }
+
     /** How many starts of a Scheduled Fetch were recorded. */
     var scheduledFetchStarts: Int = 0
         private set
