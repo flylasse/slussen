@@ -117,20 +117,23 @@ internal class UploadExecutor(
                 continue
             }
             var failed: UploadStop? = null
+            var left = true
             val answer = try {
                 admitted.create(permit, sends, context)
             } catch (refused: WriteNotAdmitted) {
-                failed = UploadStop.NotAdmitted
+                // Refused or failed before the part was called: nothing of the call left, and it is never told as one that may have arrived.
+                failed = if (currentCoroutineContext().isActive) UploadStop.NotAdmitted else UploadStop.Cancelled
+                left = false
                 null
             } catch (failure: Exception) {
-                // A call that failed in a way the contract does not name may have reached the Budget App: its items are Unknown, and nothing more is sent.
+                // The part's call failed in a way its contract does not name: it may have reached the Budget App; its items are Unknown, and nothing more is sent.
                 failed = if (failure is CancellationException) UploadStop.Cancelled else UploadStop.Failed
                 null
             }
             val results: List<Pair<UploadPlanItem, ItemResult>> = when (answer) {
                 null -> {
                     stopped = failed
-                    sends.map { it to ItemResult.Unknown(left = failed != UploadStop.NotAdmitted) }
+                    sends.map { it to ItemResult.Unknown(left = left) }
                 }
                 is CreateResult.Answered -> sends.mapIndexed { index, item -> item to resultOf(item, answer.outcomes.getOrNull(index)) }
                 // UC-014 BR-005: The Budget App refused the credentials: every item of the call is Unknown, never Rejected, and nothing more is sent.

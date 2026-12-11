@@ -261,18 +261,159 @@ class UC006WritingOutcomesTest : UploadWritingFixture() {
 
     @Test
     @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-006"])
-    @DisplayName("O-8: an outcome that cannot be stored leaves the send Unknown after O-9, never Written, and nothing is sent again")
+    @DisplayName("O-8, O-9: an outcome that cannot be stored, with no Comparison after to settle it, leaves the send Unknown, never Written, and nothing is sent again")
     fun outcomeNotStored() = runTest {
         serve()
         val grocer = grocer()
         val plan = preparedNow().plan
         slice.uploadStore.failsToRecordOutcomes = true
+        failsAfterTheFirstRead()
 
         val written = assertInstanceOf(Confirmation.Written::class.java, confirm(plan.id))
 
         assertFalse(written.items.single().stored)
+        assertFalse(written.compared)
         assertEquals(1, writer.written.size)
-        assertTrue(outcomeOf(grocer.id) in setOf(SentRecordOutcome.Unknown, SentRecordOutcome.Written))
+        assertEquals(1, writer.createCalls.size)
+        assertEquals(SentRecordOutcome.Unknown, outcomeOf(grocer.id))
+        assertEquals(CoordinatorMode.Normal, slice.coordinatorStore.mode)
+    }
+
+    /** Every read of the Budget App's changes after the check before O-7 fails: the Comparison after cannot read (A12). */
+    private fun failsAfterTheFirstRead() {
+        var reads = 0
+        val answer = slice.budgetApp.reader.changesAnswer
+        slice.budgetApp.reader.changesAnswer = { asked ->
+            if (++reads > 1) slussen.pluginapi.budgetapp.ReadResult.TransientFailure(slussen.pluginapi.request.FailureKind.ServiceUnavailable) else answer(asked)
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["written", "nothing written"])
+    @UseCase(id = "UC-001", scenario = "A12: Scheduled Fetch", businessRules = ["BR-013"])
+    @DisplayName("ADR-007 §2: a Scheduled Fetch deferred while the plan was open starts once its confirmation has left the lane, written or not")
+    fun deferredScheduledFetchAfterTheConfirmation(ending: String) = runTest {
+        serve()
+        grocer()
+        val plan = preparedNow().plan
+        slice.fetch.scheduledFetch()
+        assertTrue(slice.coordinatorStore.scheduledFetchDeferred)
+        if (ending == "nothing written") slice.stateVersion.raise()
+
+        val confirmation = confirm(plan.id)
+
+        if (ending == "written") assertInstanceOf(Confirmation.Written::class.java, confirmation)
+        else assertEquals(Confirmation.NotWritten(NotWrittenReason.ChangedBeforeWriting), confirmation)
+        assertEquals(1, slice.coordinatorStore.scheduledFetchStarts)
+        assertFalse(slice.coordinatorStore.scheduledFetchDeferred)
+        assertEquals(CoordinatorMode.Normal, slice.coordinatorStore.mode)
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A7: Sent Record Cannot Be Stored", businessRules = ["BR-006"])
+    @DisplayName("A7: when whether O-7 committed cannot be read, nothing is sent and O-9 ends the Upload: the mode Normal, the send Unknown")
+    fun commitOfO7NotReadable() = runTest {
+        serve()
+        val grocer = grocer()
+        val plan = preparedNow().plan
+        slice.uploadStore.failsAfterConfirming = true
+        slice.uploadStore.interrupt = { if (it == "confirmPlan:after") slice.uploadStore.failsToReadPlans = true }
+
+        val confirmation = confirm(plan.id)
+
+        slice.uploadStore.failsToReadPlans = false
+        assertEquals(Confirmation.NotWritten(NotWrittenReason.SentRecordNotStored), confirmation)
+        assertEquals(0, writer.calls)
+        assertEquals(CoordinatorMode.Normal, slice.coordinatorStore.mode)
+        assertEquals(SentRecordOutcome.Unknown, outcomeOf(grocer.id))
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-001", "BR-006"])
+    @DisplayName("C5b review: a call refused by a failed check before the Budget App part is told as not sent, never as one that may have arrived")
+    fun failedCheckBeforeTheCall() = runTest {
+        serve()
+        val grocer = grocer()
+        val plan = preparedNow().plan
+        slice.uploadStore.interrupt = { if (it == "confirmPlan:after") slice.uploadStore.failsToReadPlans = true }
+
+        val written = assertInstanceOf(Confirmation.Written::class.java, confirm(plan.id))
+
+        slice.uploadStore.failsToReadPlans = false
+        assertEquals(UploadStop.NotAdmitted, written.stopped)
+        assertEquals(listOf(ItemResult.Unknown(left = false)), written.items.map { it.result })
+        assertEquals(0, writer.calls)
+        assertEquals(SentRecordOutcome.Unknown, outcomeOf(grocer.id))
+        assertEquals(CoordinatorMode.Normal, slice.coordinatorStore.mode)
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A7: Sent Record Cannot Be Stored", businessRules = ["BR-006"])
+    @DisplayName("A7 (C5b review): O-7 refuses a plan with two items that send one Bank Transaction, and nothing is sent")
+    fun twoSendsOfOneBankTransaction() = runTest {
+        serve()
+        val once = grocer()
+        val plan = planted(household(), listOf(sendItem(1, once, budgetAccountId("Checking")), sendItem(2, once, budgetAccountId("Reserve Savings"))))
+
+        assertEquals(Confirmation.NotWritten(NotWrittenReason.SentRecordNotStored), confirm(plan.id))
+
+        assertEquals(0, writer.calls)
+        assertNull(record(once.id))
+        assertEquals(CoordinatorMode.Normal, slice.coordinatorStore.mode)
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "Main Success Scenario", businessRules = ["BR-006", "BR-010"])
+    @DisplayName("ADR-002 §3: the in-memory O-8 and O-14 raise state_version whenever they change a row and leave it when they change none, as slussen.db does")
+    fun o8AndO14RaiseTheStateVersion() = runTest {
+        serve()
+        val checking = bankAccount("Kestrel Checking", "Checking")
+        val leg = stored(checking, "move-1", -100_000)
+        val plan = planted(household(), listOf(sendItem(1, leg, budgetAccountId("Checking"), UploadWriteKind.LinkedTransfer, budgetAccountId("Reserve Savings"), true)))
+        val store = slice.uploadStore
+        store.confirmPlan(plan.id, slice.clock.instant(), true)
+        val version = { slice.stateVersion.value }
+
+        var before = version()
+        store.recordOutcomes(plan.id, budgetAccountId("Checking"), listOf(slussen.core.port.OutcomeToStore.Written(1, "ref-1")))
+        assertTrue(version() > before, "O-8 changed a Sent Record")
+        before = version()
+        store.recordOutcomes(plan.id, budgetAccountId("Checking"), listOf(slussen.core.port.OutcomeToStore.Unknown(1)))
+        assertEquals(before, version(), "O-8 changed no row: the send is settled already")
+        store.recordClearing(slussen.core.port.ClearingToStore.NewCounterpart(plan.id, 1, budgetAccountId("Reserve Savings"), "cp-1", false, slice.clock.instant()))
+        assertTrue(version() > before, "O-14 stored a Transfer Counterpart")
+        before = version()
+        val counterpart = slice.copyStore.transferCounterparts.single()
+        store.recordClearing(slussen.core.port.ClearingToStore.Cleared(counterpart.id, slice.clock.instant()))
+        assertTrue(version() > before, "O-14 marked it Cleared")
+        before = version()
+        store.recordClearing(slussen.core.port.ClearingToStore.Cleared(counterpart.id, slice.clock.instant()))
+        assertEquals(before, version(), "O-14 changed no row: it is Cleared already")
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["unchanged", "changed"])
+    @UseCase(id = "UC-006", scenario = "A7: Sent Record Cannot Be Stored", businessRules = ["BR-006"])
+    @DisplayName("ADR-002 O-7 step 2: a retry is stored only while its Sent Record's outcome is the one captured at preparation; otherwise nothing is sent")
+    fun reusedRecordChangedBeforeO7(change: String) = runTest {
+        serve()
+        val retried = grocer()
+        val rejected = sent(retried, budgetAccountId("Checking"), SentRecordOutcome.Rejected)
+        val plan = planted(household(), listOf(sendItem(1, retried, budgetAccountId("Checking"), reused = rejected)))
+        // Changed behind the plan's back, without a raise of state_version: only O-7's own guard can see it.
+        if (change == "changed") slice.copyStore.sentRecords.replaceAll { if (it.id == rejected.id) it.copy(outcome = SentRecordOutcome.Unknown) else it }
+
+        val confirmation = confirm(plan.id)
+
+        if (change == "changed") {
+            assertEquals(Confirmation.NotWritten(NotWrittenReason.SentRecordNotStored), confirmation)
+            assertEquals(0, writer.calls)
+            assertEquals(SentRecordOutcome.Unknown, outcomeOf(retried.id))
+        } else {
+            assertInstanceOf(Confirmation.Written::class.java, confirmation)
+            assertEquals(1, writer.createCalls.size)
+            assertEquals(SentRecordOutcome.Written, outcomeOf(retried.id))
+        }
         assertEquals(CoordinatorMode.Normal, slice.coordinatorStore.mode)
     }
 

@@ -23,6 +23,8 @@ import slussen.core.port.UploadPlanToStore
 import slussen.core.port.UploadRestart
 import slussen.core.port.UploadStore
 import slussen.core.port.UploadWriteKind
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.time.Instant
 
 /**
@@ -64,6 +66,12 @@ class InMemoryUploadStore(
     /** How many tries of O-9 fail before one succeeds. */
     var failsToFinish: Int = 0
     var interrupt: (String) -> Unit = {}
+
+    /** When set, every read of a plan fails, as a storage that cannot be read would. */
+    var failsToReadPlans: Boolean = false
+
+    /** How many reads of a plan's items succeed before every further one fails. */
+    var itemReadsBeforeFailing: Int = Int.MAX_VALUE
     private var nextId = 500L
     private var nextSentRecordId = 80_000L
     private var nextCounterpartId = 90_000L
@@ -124,11 +132,15 @@ class InMemoryUploadStore(
         return plans.firstOrNull { it.id == coordinator.uploadPlanId }
     }
 
-    override suspend fun plan(id: Long): StoredUploadPlan? = plans.firstOrNull { it.id == id }
+    override suspend fun plan(id: Long): StoredUploadPlan? {
+        if (failsToReadPlans) throw IllegalStateException("The invented storage of this test cannot be read.")
+        return plans.firstOrNull { it.id == id }
+    }
 
     override suspend fun headerOf(id: Long): UploadPlanHeader? = headers[id]
 
     override suspend fun itemsOf(id: Long): List<UploadPlanItem> {
+        if (itemReadsBeforeFailing-- <= 0) throw IllegalStateException("The invented storage of this test cannot be read.")
         if (failsToReadItems) throw IllegalStateException("The invented storage of this test cannot be read.")
         return items[id].orEmpty()
     }
@@ -176,6 +188,9 @@ class InMemoryUploadStore(
             throw SentRecordNotStored("The plan no longer awaits confirmation.")
         }
         if (headers[id]?.stateVersion != stateVersion.value) throw SentRecordNotStored("Something changed since the plan was prepared.")
+        // ADR-002 §4: one send of a Bank Transaction in a plan; a plan that sends one twice is refused (A7).
+        val sends = items[id].orEmpty().filter { it.kind != UploadWriteKind.ClearCounterpart }
+        if (sends.map { it.storedBankTransaction }.toSet().size != sends.size) throw SentRecordNotStored("Two items send one Bank Transaction.")
         val records = copies.sentRecords.toMutableList()
         val mappings = connections?.bankAccountList?.toMutableList()
         val transactions = bankTransactions().associateBy { it.id }
@@ -196,7 +211,7 @@ class InMemoryUploadStore(
                 val reused = records.getOrNull(index) ?: throw SentRecordNotStored("The reused Sent Record is gone.")
                 // ADR-002 §4 step 2: only where its outcome still equals reused_outcome.
                 if (reused.outcome != item.reusedOutcome) throw SentRecordNotStored("The reused Sent Record changed since preparation.")
-                // UC-004 BR-008: Where the Budget App does not refuse a reused Import Identifier, an unknown outcome is sent again only on the Operator's Import Anyway, decided after that send (S-B-106).
+                // S-B-106: a resend of an unsettled send, to a Budget App that does not refuse a reused Import Identifier, only while an Import Anyway decided after that send holds.
                 if (!refusesReusedImportIdentifier && (reused.outcome == SentRecordOutcome.NotYetKnown || reused.outcome == SentRecordOutcome.Unknown)) {
                     val decision = copies.reviewDecisions.firstOrNull { it.storedBankTransaction == bankTransaction }
                     val sentAt = reused.sentAt
@@ -234,6 +249,8 @@ class InMemoryUploadStore(
     }
 
     override suspend fun recordOutcomes(id: Long, budgetAccountId: Long, outcomes: List<OutcomeToStore>) {
+        // As Room's withTransaction does, a cancelled caller stores nothing.
+        currentCoroutineContext().ensureActive()
         if (failsToRecordOutcomes) throw IllegalStateException("The invented storage of this test cannot be written.")
         val planItems = items[id].orEmpty().associateBy { it.position }
         val records = copies.sentRecords.toMutableList()
@@ -260,15 +277,19 @@ class InMemoryUploadStore(
                 }
             }
         }
-        copies.sentRecords.clear()
-        copies.sentRecords += records
-        stateVersion.raise()
+        if (records != copies.sentRecords) {
+            copies.sentRecords.clear()
+            copies.sentRecords += records
+            stateVersion.raise()
+        }
         interrupt("recordOutcomes:after")
     }
 
     override suspend fun recordClearing(clearing: ClearingToStore) {
+        currentCoroutineContext().ensureActive()
         if (failsToRecordClearing) throw IllegalStateException("The invented storage of this test cannot be written.")
         val counterparts = copies.transferCounterparts
+        val before = counterparts.toList()
         when (clearing) {
             is ClearingToStore.NewCounterpart -> {
                 val item = requireNotNull(items[clearing.planId]?.firstOrNull { it.position == clearing.position && it.kind == UploadWriteKind.LinkedTransfer })
@@ -292,12 +313,13 @@ class InMemoryUploadStore(
                 if (index >= 0) counterparts[index] = counterparts[index].copy(state = TransferCounterpartState.Cleared, clearedAt = clearing.at)
             }
         }
-        stateVersion.raise()
+        if (counterparts != before) stateVersion.raise()
         interrupt("recordClearing:after")
     }
 
     override suspend fun finishUpload(id: Long): Int {
         interrupt("finishUpload:before")
+        currentCoroutineContext().ensureActive()
         if (failsToFinish > 0) {
             failsToFinish--
             throw IllegalStateException("The invented storage of this test cannot be written.")

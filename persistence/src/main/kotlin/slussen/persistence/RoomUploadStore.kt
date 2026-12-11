@@ -245,10 +245,13 @@ class RoomUploadStore(
             }
             val header = headerOf(id) ?: throw SentRecordNotStored("The plan has no header.")
             if (header.stateVersion != state.stateVersion) throw SentRecordNotStored("Something changed since the plan was prepared.")
+            // UC-006 BR-006: Each transaction is recorded in the Sent Record before it is sent, once per plan: a plan with two sends of one Bank Transaction is refused (A7).
+            val sends = itemsOf(id).filter { it.kind != UploadWriteKind.ClearCounterpart }
+            if (sends.map { it.storedBankTransaction }.toSet().size != sends.size) throw SentRecordNotStored("Two items send one Bank Transaction.")
             val transactions = dao.itemsOf(id).mapNotNull { it.bankTransaction }.distinct().let { ids ->
                 if (ids.isEmpty()) emptyMap() else dao.bankTransactionsIn(ids).associateBy { it.id }
             }
-            for (item in itemsOf(id).filter { it.kind != UploadWriteKind.ClearCounterpart }) {
+            for (item in sends) {
                 val bankTransaction = item.storedBankTransaction ?: throw SentRecordNotStored("A send names its Bank Transaction.")
                 val importIdentifier = item.importIdentifier ?: throw SentRecordNotStored("A send carries its Import Identifier.")
                 val reusedId = item.reusedSentRecordId

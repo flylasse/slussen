@@ -36,6 +36,9 @@ class AdmittedBudgetAppWriter internal constructor(
     private val handed = mutableMapOf<Long, MutableSet<Int>>()
     private val clearedOnce = mutableMapOf<Long, MutableSet<Int>>()
 
+    /** The Bank Transactions of each plan handed to the part already: one send of each (the audit, owed to C5b). */
+    private val handedTransactions = mutableMapOf<Long, MutableSet<Long>>()
+
     /** The counterpart references resolved for a linked transfer's clearing (ADR-007 §6 step 8), by plan and position. */
     private val resolved = mutableMapOf<Long, MutableMap<Int, String>>()
 
@@ -45,6 +48,23 @@ class AdmittedBudgetAppWriter internal constructor(
      * call, exactly as the plan states them (ADR-001 §4.2.4).
      */
     suspend fun create(permit: WritePermit, items: List<UploadPlanItem>, context: RequestContext): CreateResult {
+        val (budgetReference, payload) = beforeTheCall { checkedCreate(permit, items) }
+        return raw.create(budgetReference, payload, context)
+    }
+
+    /**
+     * Runs the checks before a call of the part: whatever fails there, a storage error or a cancellation included, is
+     * [WriteNotAdmitted], since nothing of the call left (the audit: never told as one that may have arrived).
+     */
+    private suspend fun <T> beforeTheCall(checks: suspend () -> T): T = try {
+        checks()
+    } catch (refused: WriteNotAdmitted) {
+        throw refused
+    } catch (failure: Exception) {
+        throw WriteNotAdmitted("The call could not be checked, so nothing of it was sent.")
+    }
+
+    private suspend fun checkedCreate(permit: WritePermit, items: List<UploadPlanItem>): Pair<String, List<CreateItem>> {
         val budget = admittedBudget(permit)
         if (items.isEmpty()) throw WriteNotAdmitted("A call holds at least one item.")
         val planned = uploads.itemsOf(permit.planId)
@@ -55,11 +75,17 @@ class AdmittedBudgetAppWriter internal constructor(
         val references = budget.budgetAccounts.associate { it.id to it.budgetAppReference }
         val budgetAccount = references[budgetAccountId] ?: throw WriteNotAdmitted("The Budget Account is not of the plan's Budget.")
         val positions = items.map { it.position }
+        val transactions = items.map { it.storedBankTransaction ?: throw WriteNotAdmitted("A send names its Bank Transaction.") }
         val sent = synchronized(handed) { handed.getOrPut(permit.planId) { mutableSetOf() } }
+        val sentTransactions = synchronized(handedTransactions) { handedTransactions.getOrPut(permit.planId) { mutableSetOf() } }
         synchronized(sent) {
-            // UC-006 BR-006: no item of a plan is handed to the part twice.
+            // UC-006 BR-006: no item of a plan is handed to the part twice, and no Bank Transaction is sent by two items.
             if (positions.toSet().size != positions.size || positions.any { it in sent }) throw WriteNotAdmitted("An item was handed to the Budget App already.")
+            if (transactions.toSet().size != transactions.size || transactions.any { it in sentTransactions }) {
+                throw WriteNotAdmitted("A Bank Transaction was handed to the Budget App already.")
+            }
             sent += positions
+            sentTransactions += transactions
         }
         val payload = items.map { item ->
             val other = item.transferBudgetAccountId?.let { references[it] ?: throw WriteNotAdmitted("The other Budget Account is not of the plan's Budget.") }
@@ -75,7 +101,7 @@ class AdmittedBudgetAppWriter internal constructor(
                 transferBudgetAccountReference = other,
             )
         }
-        return raw.create(budget.budgetAppReference, payload, context)
+        return budget.budgetAppReference to payload
     }
 
     /**
@@ -93,6 +119,11 @@ class AdmittedBudgetAppWriter internal constructor(
      * it (ADR-007 §6 step 8).
      */
     suspend fun clear(permit: WritePermit, item: UploadPlanItem, counterpartReference: String, context: RequestContext): ClearResult {
+        val budgetReference = beforeTheCall { checkedClear(permit, item, counterpartReference) }
+        return raw.markCleared(budgetReference, counterpartReference, context)
+    }
+
+    private suspend fun checkedClear(permit: WritePermit, item: UploadPlanItem, counterpartReference: String): String {
         val budget = admittedBudget(permit)
         if (item !in uploads.itemsOf(permit.planId)) throw WriteNotAdmitted("The clearing is not one of the confirmed plan.")
         val belongs = when (item.kind) {
@@ -107,7 +138,7 @@ class AdmittedBudgetAppWriter internal constructor(
         synchronized(done) {
             if (!done.add(item.position)) throw WriteNotAdmitted("The clearing was sent already.")
         }
-        return raw.markCleared(budget.budgetAppReference, counterpartReference, context)
+        return budget.budgetAppReference
     }
 
     /** The Budget of the plan [permit] is for, while the permit holds; otherwise the call fails before anything is sent. */

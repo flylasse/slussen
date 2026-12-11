@@ -37,6 +37,9 @@ import slussen.core.port.UploadPlanItem
 import slussen.core.port.UploadPlanState
 import slussen.core.port.UploadPlanToStore
 import slussen.core.port.UploadWriteKind
+import slussen.core.port.ReviewChoice
+import slussen.persistence.main.ReviewDecisionEntity
+import slussen.persistence.main.SentRecordEntity
 import slussen.pluginapi.testfixtures.UseCase
 import slussen.pluginapi.value.Amount
 import slussen.pluginapi.value.CurrencyCode
@@ -141,21 +144,49 @@ class UC006UploadWritingPersistenceIT {
     }
 
     /** A plan of one send of TX-1 to Checking, as [kind], stored by O-6 with the mode Plan Open for it. */
-    private suspend fun prepared(storage: SlussenStorage, at: Household, kind: UploadWriteKind = UploadWriteKind.Create): Long {
-        val item = UploadPlanItem(
-            position = 1, kind = kind, storedBankTransaction = at.transaction, budgetAccountId = at.checking,
-            importIdentifier = "SL:invented:0", occurrence = 0, bookedDate = oct14, amount = Amount(-50000), payeeSent = "ONLINE TRANSFER",
-            memoSent = null, cleared = false,
-            transferBudgetAccountId = at.reserve.takeIf { kind == UploadWriteKind.LinkedTransfer },
-            clearCounterpart = (kind == UploadWriteKind.LinkedTransfer).takeIf { kind == UploadWriteKind.LinkedTransfer },
-        )
+    private suspend fun prepared(storage: SlussenStorage, at: Household, kind: UploadWriteKind = UploadWriteKind.Create): Long =
+        planOf(storage, at, listOf(send(at, kind = kind)))
+
+    /** A send of TX-1 at [position] to [budgetAccountId], as [kind]; a retry of [reused] when given, as O-6 states one. */
+    private fun send(
+        at: Household,
+        budgetAccountId: Long = at.checking,
+        kind: UploadWriteKind = UploadWriteKind.Create,
+        position: Int = 1,
+        reused: SentRecordEntity? = null,
+    ) = UploadPlanItem(
+        position = position, kind = kind, storedBankTransaction = at.transaction, budgetAccountId = budgetAccountId,
+        importIdentifier = reused?.importIdentifier ?: "SL:invented:0", occurrence = reused?.occurrence ?: 0, bookedDate = oct14,
+        amount = Amount(-50000), payeeSent = "ONLINE TRANSFER", memoSent = null, cleared = false,
+        transferBudgetAccountId = at.reserve.takeIf { kind == UploadWriteKind.LinkedTransfer },
+        clearCounterpart = (kind == UploadWriteKind.LinkedTransfer).takeIf { kind == UploadWriteKind.LinkedTransfer },
+        reusedSentRecordId = reused?.id, reusedOutcome = reused?.outcome?.let { text -> SentRecordOutcome.entries.single { it.text == text } },
+    )
+
+    /** A plan of [items] stored by O-6, from the mode Normal, with the mode Plan Open for it. */
+    private suspend fun planOf(storage: SlussenStorage, at: Household, items: List<UploadPlanItem>): Long {
         val plan = UploadPlanToStore(
-            budgetId = at.budget, bankAccountId = null, preparedAt = now, expiresAt = now.plusSeconds(900), newCount = 1, matchCount = 0,
+            budgetId = at.budget, bankAccountId = null, preparedAt = now, expiresAt = now.plusSeconds(900),
+            newCount = items.count { it.reusedSentRecordId == null }, matchCount = 0,
             counterpartCount = 0, totalInflow = Amount(0), totalOutflow = Amount(50000),
             eligible = listOf(PlannedEligibleTransaction(at.transaction, UploadKind.New, clearCounterpart = false)),
-            items = listOf(item),
+            items = items,
         )
         return (storage.uploads.preparePlan(at.budget, null) { plan } as PlanStored.Prepared).plan.id
+    }
+
+    /** A first send of TX-1 to Checking answered [outcome] and its Upload ended (O-7, O-8, O-9): the Sent Record a retry reuses. */
+    private suspend fun sentOnce(storage: SlussenStorage, at: Household, outcome: OutcomeToStore): SentRecordEntity {
+        val planId = prepared(storage, at)
+        storage.uploads.confirmPlan(planId, now, true)
+        storage.uploads.recordOutcomes(planId, at.checking, listOf(outcome))
+        storage.uploads.finishUpload(planId)
+        return storage.main.uploads().sentRecordsOfPlan(planId).single()
+    }
+
+    /** Sets the outcome of Sent Record [id] as a damaged or concurrent write would, without a raise of state_version. */
+    private fun SlussenStorage.setOutcomeBehindTheBack(id: Long, outcome: SentRecordOutcome) {
+        main.openHelper.writableDatabase.execSQL("UPDATE sent_record SET outcome = ? WHERE id = ?", arrayOf<Any>(outcome.text, id))
     }
 
     private suspend fun stateVersion(storage: SlussenStorage): Long = checkNotNull(storage.main.coordinator().stateVersion())
@@ -327,5 +358,173 @@ class UC006UploadWritingPersistenceIT {
         assertEquals(UploadPlanState.Confirmed, restarted.uploads.plan(planId)?.state)
         assertEquals(CoordinatorMode.Normal, restarted.coordinator.mode())
         restarted.close()
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-006"])
+    @DisplayName("BR-006 (O-7): a retry updates the reused Sent Record, its id kept, to Not Yet Known for this plan, and inserts none")
+    fun o7UpdatesTheReusedRecord() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        val at = household(storage)
+        val first = sentOnce(storage, at, OutcomeToStore.Unknown(1))
+        val planId = planOf(storage, at, listOf(send(at, reused = first)))
+        val later = now.plusSeconds(60)
+
+        storage.uploads.confirmPlan(planId, later, refusesReusedImportIdentifier = true)
+        storage.close()
+
+        val restarted = SlussenStorage.open(DeviceFiles.context, clock)
+        val record = restarted.main.uploads().sentRecords().single()
+        assertEquals(first.id, record.id)
+        assertEquals(SentRecordOutcome.NotYetKnown.text, record.outcome)
+        assertEquals(planId, record.uploadPlanId)
+        assertEquals(later, record.sentAt)
+        restarted.close()
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A7: Sent Record Cannot Be Stored", businessRules = ["BR-006"])
+    @DisplayName("A7 (O-7 step 2): a retry whose Sent Record's outcome is no longer the one captured at preparation is refused, and nothing is stored")
+    fun o7RefusesAReusedRecordThatChanged() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        val at = household(storage)
+        val first = sentOnce(storage, at, OutcomeToStore.Rejected(1))
+        val planId = planOf(storage, at, listOf(send(at, reused = first)))
+        storage.setOutcomeBehindTheBack(first.id, SentRecordOutcome.Written)
+        val before = storage.everything()
+
+        assertThrows(SentRecordNotStored::class.java) { runBlocking { storage.uploads.confirmPlan(planId, now, true) } }
+
+        assertEquals(before, storage.everything())
+        assertEquals(CoordinatorMode.PlanOpen, storage.coordinator.mode())
+        storage.close()
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-006"])
+    @DisplayName("S-B-106 (O-7): to a Budget App that does not refuse a reused Import Identifier, an unknown send is sent again only on an Import Anyway decided after that send")
+    fun o7ResendsAnUnknownSendOnlyOnALaterImportAnyway() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        val at = household(storage)
+        val first = sentOnce(storage, at, OutcomeToStore.Unknown(1))
+        val decisions = storage.main.reviewDecisions()
+
+        for (decidedAt in listOf(null, first.sentAt.minusSeconds(1), first.sentAt)) {
+            if (decidedAt != null) decisions.store(ReviewDecisionEntity(0, at.transaction, ReviewChoice.ImportAnyway.text, null, null, null, decidedAt))
+            val planId = planOf(storage, at, listOf(send(at, reused = first)))
+            val before = storage.everything()
+            assertThrows(SentRecordNotStored::class.java) { runBlocking { storage.uploads.confirmPlan(planId, now, refusesReusedImportIdentifier = false) } }
+            assertEquals(before, storage.everything())
+            storage.uploads.endPlan(planId, UploadPlanState.Cancelled)
+        }
+        decisions.store(ReviewDecisionEntity(0, at.transaction, ReviewChoice.ImportAnyway.text, null, null, null, first.sentAt.plusSeconds(1)))
+        val planId = planOf(storage, at, listOf(send(at, reused = first)))
+
+        storage.uploads.confirmPlan(planId, now.plusSeconds(60), refusesReusedImportIdentifier = false)
+
+        assertEquals(SentRecordOutcome.NotYetKnown.text, storage.main.uploads().sentRecord(first.id)?.outcome)
+        assertEquals(UploadPlanState.Confirmed, storage.uploads.plan(planId)?.state)
+        storage.close()
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-006"])
+    @DisplayName("S-B-85 (O-8): a retry answered NotSent gets back the outcome its item kept from preparation and keeps its Sent Record")
+    fun o8NotSentRestoresTheReusedRecord() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        val at = household(storage)
+        val first = sentOnce(storage, at, OutcomeToStore.Rejected(1))
+        val planId = planOf(storage, at, listOf(send(at, reused = first)))
+        storage.uploads.confirmPlan(planId, now, true)
+
+        storage.uploads.recordOutcomes(planId, at.checking, listOf(OutcomeToStore.NotSent(1)))
+        storage.close()
+
+        val restarted = SlussenStorage.open(DeviceFiles.context, clock)
+        val record = restarted.main.uploads().sentRecords().single()
+        assertEquals(first.id, record.id)
+        assertEquals(SentRecordOutcome.Rejected.text, record.outcome)
+        assertEquals(at.checking, record.budgetAccountId)
+        restarted.close()
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "Main Success Scenario", businessRules = ["BR-006"])
+    @DisplayName("ADR-002 O-7 step 3: a retry of a Rejected send after a move of its Account Mapping records first_sent_at of the new mapping")
+    fun o7RecordsFirstSentOnARejectedRetryAfterAMove() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        val at = household(storage)
+        val first = sentOnce(storage, at, OutcomeToStore.Rejected(1))
+        storage.main.openHelper.writableDatabase.execSQL(
+            "UPDATE account_mapping SET budget_account_id = ?, first_sent_at = NULL WHERE bank_account_id = ?", arrayOf<Any>(at.reserve, at.bankAccount),
+        )
+        val planId = planOf(storage, at, listOf(send(at, budgetAccountId = at.reserve, reused = first)))
+        val later = now.plusSeconds(60)
+
+        storage.uploads.confirmPlan(planId, later, true)
+        storage.close()
+
+        val restarted = SlussenStorage.open(DeviceFiles.context, clock)
+        assertEquals(later, restarted.main.connections().mappingOf(at.bankAccount)?.firstSentAt)
+        assertEquals(at.reserve, restarted.main.uploads().sentRecord(first.id)?.budgetAccountId)
+        restarted.close()
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "Main Success Scenario", businessRules = ["BR-019"])
+    @DisplayName("S-B-74: the latest confirmed plan is read back until a later plan of the Budget is prepared, then none")
+    fun latestConfirmedUntilALaterPlan() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        val at = household(storage)
+        val first = sentOnce(storage, at, OutcomeToStore.Unknown(1))
+        assertEquals(first.uploadPlanId, storage.uploads.latestConfirmed(at.budget)?.plan?.id)
+
+        planOf(storage, at, listOf(send(at, reused = first)))
+
+        assertNull(storage.uploads.latestConfirmed(at.budget))
+        storage.close()
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "Main Success Scenario", businessRules = ["BR-006", "BR-010"])
+    @DisplayName("ADR-002 §3: O-8 and O-14 raise state_version whenever they change a row, and leave it when they change none")
+    fun o8AndO14RaiseTheStateVersion() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        val at = household(storage)
+        val planId = prepared(storage, at, UploadWriteKind.LinkedTransfer)
+        storage.uploads.confirmPlan(planId, now, true)
+
+        var version = stateVersion(storage)
+        storage.uploads.recordOutcomes(planId, at.checking, listOf(OutcomeToStore.Written(1, "ref-1")))
+        assertTrue(stateVersion(storage) > version, "O-8 changed a Sent Record")
+        version = stateVersion(storage)
+        storage.uploads.recordOutcomes(planId, at.checking, listOf(OutcomeToStore.Unknown(1)))
+        assertEquals(version, stateVersion(storage), "O-8 changed no row: the send is settled already")
+        storage.uploads.recordClearing(ClearingToStore.NewCounterpart(planId, 1, at.reserve, "cp-1", cleared = false, at = now))
+        assertTrue(stateVersion(storage) > version, "O-14 stored a Transfer Counterpart")
+        version = stateVersion(storage)
+        val counterpart = storage.main.uploads().transferCounterparts().single()
+        storage.uploads.recordClearing(ClearingToStore.Cleared(counterpart.id, now))
+        assertTrue(stateVersion(storage) > version, "O-14 marked it Cleared")
+        version = stateVersion(storage)
+        storage.uploads.recordClearing(ClearingToStore.Cleared(counterpart.id, now))
+        assertEquals(version, stateVersion(storage), "O-14 changed no row: it is Cleared already")
+        storage.close()
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A7: Sent Record Cannot Be Stored", businessRules = ["BR-006"])
+    @DisplayName("A7 (C5b review): O-7 refuses a plan with two items that send one Bank Transaction, and stores nothing")
+    fun o7RefusesTwoSendsOfOneBankTransaction() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        val at = household(storage)
+        val planId = planOf(storage, at, listOf(send(at), send(at, budgetAccountId = at.reserve, position = 2)))
+        val before = storage.everything()
+
+        assertThrows(SentRecordNotStored::class.java) { runBlocking { storage.uploads.confirmPlan(planId, now, true) } }
+
+        assertEquals(before, storage.everything())
+        assertEquals(CoordinatorMode.PlanOpen, storage.coordinator.mode())
+        storage.close()
     }
 }

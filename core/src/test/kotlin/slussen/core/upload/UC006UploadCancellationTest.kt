@@ -16,6 +16,10 @@ import slussen.core.port.SentRecordOutcome
 import slussen.core.port.TransferCounterpartState
 import slussen.core.port.UploadPlanState
 import slussen.core.port.UploadWriteKind
+import slussen.pluginapi.budgetapp.BudgetAppWriter
+import slussen.pluginapi.budgetapp.CreateItem
+import slussen.pluginapi.budgetapp.CreateResult
+import slussen.pluginapi.request.RequestContext
 import slussen.pluginapi.testfixtures.UseCase
 
 /**
@@ -37,7 +41,7 @@ class UC006UploadCancellationTest : UploadWritingFixture() {
     }
 
     @ParameterizedTest(name = "cancelled at {0}")
-    @ValueSource(strings = ["checkRead", "confirmPlan:after", "beforeWrite", "afterWrite", "betweenBudgetAccounts", "compareAfter"])
+    @ValueSource(strings = ["checkRead", "confirmPlan:after", "beforeWrite", "afterWrite", "answeredBeforeO8", "betweenBudgetAccounts", "compareAfter"])
     @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-006", "BR-012", "BR-019"])
     @DisplayName("W4-13: a cancellation at each point keeps every answer received, sends nothing after it, and ends the Upload")
     fun cancelledAtEachPoint(point: String) = runTest {
@@ -59,6 +63,13 @@ class UC006UploadCancellationTest : UploadWritingFixture() {
             "beforeWrite" -> writer.beforeWrite = { cancelTheProcessWork() }
             "afterWrite" -> writer.afterWrite = { cancelTheProcessWork() }
             "betweenBudgetAccounts" -> slice.uploadStore.interrupt = { if (it == "recordOutcomes:after") cancelTheProcessWork() }
+            // The first call answered Created, and the process work is cancelled before its answer is stored (O-8).
+            "answeredBeforeO8" -> writingThrough(
+                object : BudgetAppWriter by writer {
+                    override suspend fun create(budgetReference: String, items: List<CreateItem>, context: RequestContext): CreateResult =
+                        writer.create(budgetReference, items, context).also { cancelTheProcessWork() }
+                },
+            )
         }
 
         val confirmation = confirmCancelled(plan.id)
@@ -85,7 +96,7 @@ class UC006UploadCancellationTest : UploadWritingFixture() {
                 assertEquals(SentRecordOutcome.Unknown, outcomeOf(first.id))
                 assertEquals(SentRecordOutcome.Unknown, outcomeOf(second.id))
             }
-            "betweenBudgetAccounts" -> {
+            "betweenBudgetAccounts", "answeredBeforeO8" -> {
                 assertEquals(1, writer.createCalls.size)
                 assertEquals(SentRecordOutcome.Written, outcomeOf(first.id))
                 assertEquals(SentRecordOutcome.Unknown, outcomeOf(second.id))

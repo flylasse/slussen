@@ -210,6 +210,20 @@ abstract class UploadWritingFixture(profile: BudgetAppProfile = FakeBudgetApp.PR
         return uploads.atStart()
     }
 
+    /** The slice's Uploads, with [writer] in place of the Budget App's own: for a point between a call's answer and its storing. */
+    protected fun writingThrough(writer: slussen.pluginapi.budgetapp.BudgetAppWriter) {
+        uploads = Uploads(
+            slice.plugins, slice.connectionStore, slice.copyStore, slice.uploadStore, slice.comparison, slice.coordinator, slice.settings,
+            slice.journal, slice.clock, FirstUploadMatching(slice.firstUploadMatchingStore),
+            consentRequestWaiting = { false },
+            notListed = { emptySet() },
+            processScope = slice.processScope,
+            afterPause = { slice.fetch.scheduledFetchAfterPause() },
+            credentials = slice.credentials,
+            writer = writer,
+        )
+    }
+
     /** A transaction-send item of a planted plan for [transaction], as O-6 would state it. */
     protected fun sendItem(
         position: Int,

@@ -139,10 +139,11 @@ class UC006ClearingTest : UploadWritingFixture() {
         assertTrue(slice.budgetApp.reader.transactionReads.isEmpty())
     }
 
-    @Test
+    @ParameterizedTest(name = "answered {0}")
+    @ValueSource(strings = ["Cleared", "NotCleared", "Unknown", "a failure"])
     @UseCase(id = "UC-006", scenario = "A11: Marking a Transfer Counterpart Cleared Fails", businessRules = ["BR-010", "BR-011"])
-    @DisplayName("B-02: a plan with only ClearCounterpart items marks each named counterpart Cleared and inserts, resets or changes no Sent Record")
-    fun onlyClearingItems() = runTest {
+    @DisplayName("B-02: a plan with only ClearCounterpart items stores a counterpart Cleared only on the answer Cleared, and inserts, resets or changes no Sent Record")
+    fun onlyClearingItems(answer: String) = runTest {
         serve()
         val checking = bankAccount("Kestrel Checking", "Checking")
         val earlier = stored(checking, "earlier-1", -50_000)
@@ -159,14 +160,22 @@ class UC006ClearingTest : UploadWritingFixture() {
             transferCounterpartId = counterpart.id, counterpartReference = counterpart.budgetAppReference,
         )
         val plan = planted(household(), listOf(item))
+        when (answer) {
+            "NotCleared" -> writer.clearScript = { ClearScript.Answers(ClearResult.NotCleared) }
+            "Unknown" -> writer.clearScript = { ClearScript.Answers(ClearResult.Unknown) }
+            "a failure" -> writer.beforeClear = { throw IllegalStateException("The invented Budget App of this test failed.") }
+        }
 
         val written = assertInstanceOf(Confirmation.Written::class.java, confirm(plan.id))
 
+        val cleared = answer == "Cleared"
         assertTrue(written.items.isEmpty())
-        assertEquals(listOf(ClearingResult.Cleared), written.clearings.map { it.result })
+        assertEquals(listOf(if (cleared) ClearingResult.Cleared else ClearingResult.LeftUncleared), written.clearings.map { it.result })
         assertTrue(writer.createCalls.isEmpty())
         assertEquals(listOf("cp-earlier"), writer.clearCalls.map { it.counterpartReference })
-        assertEquals(TransferCounterpartState.Cleared, slice.copyStore.transferCounterparts.single { it.id == counterpart.id }.state)
+        val after = slice.copyStore.transferCounterparts.single { it.id == counterpart.id }
+        assertEquals(if (cleared) TransferCounterpartState.Cleared else TransferCounterpartState.Uncleared, after.state)
+        if (!cleared) assertEquals(null, after.clearedAt)
         assertEquals(recordsBefore, slice.copyStore.sentRecords.toList())
     }
 }
