@@ -133,7 +133,7 @@
 
 ### A13: Unknown Outcome That Cannot Be Retried
 
-**Trigger:** Operator selects a Bank Transaction with the status Outcome Unknown whose send cannot be retried, because the Budget of its Sent Record's Budget Account is not served or the Budget App no longer lists that Budget Account (UC-006 BR-007) (step 1)  
+**Trigger:** Operator selects a Bank Transaction with the status Outcome Unknown whose send cannot be retried as it was sent, because the Budget of its Sent Record's Budget Account is not served or the Budget App no longer lists that Budget Account, or, since no Upload Plan sends it again as it was sent, because its Bank Account is a Retired Account, its currency is not its Budget's, it was sent as a linked transfer whose other Budget Account is not known or no longer listed, or the Budget App links no transfers (S-B-108, proposed) (UC-006 BR-007) (step 1)  
 **Flow:**
 
 1. Slussen shows the Bank Transaction with the Budget Account it was sent to, states that the Budget App never confirmed whether it arrived, that Slussen cannot send it there again, and that the Operator looks in the Budget App before deciding, and offers "It is in the Budget App" and "It is not"; while a reason that says never New applies (BR-006), the transaction may be in the Budget App, and only "It is in the Budget App" is offered.
