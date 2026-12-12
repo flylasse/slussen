@@ -175,9 +175,24 @@ internal fun writeDurably(file: File, text: String) {
  */
 internal fun writeIntentDurably(files: StartFiles, text: String, flushDirectory: (File) -> Unit, temporary: File = files.intentTemporary) {
     writeDurably(temporary, text)
-    check(temporary.renameTo(files.intent)) { "Could not record the start intent." }
+    check(replaceWith(temporary, files.intent)) { "Could not record the start intent." }
     files.intent.parentFile?.let(flushDirectory)
 }
+
+/**
+ * Moves [from] over [to] in one step, replacing [to] when it exists; true when it did. `File.renameTo` onto an existing
+ * file succeeds on Android and Linux but fails on Windows, where the unit tests also run.
+ */
+internal fun replaceWith(from: File, to: File): Boolean =
+    try {
+        java.nio.file.Files.move(
+            from.toPath(), to.toPath(),
+            java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+        )
+        true
+    } catch (failure: java.io.IOException) {
+        false
+    }
 
 /**
  * Start Over's one step in the running process (ADR-002 §3 O-17 step 2): the start intent with the cause New
@@ -376,9 +391,9 @@ class StartSequence(
             files.lastGoodTemporary.delete()
             return false
         }
-        if (!files.lastGoodTemporary.renameTo(files.lastGood)) {
-            files.lastGood.delete()
-            files.lastGoodTemporary.renameTo(files.lastGood)
+        if (!replaceWith(files.lastGoodTemporary, files.lastGood)) {
+            files.lastGoodTemporary.delete()
+            return false
         }
         return true
     }

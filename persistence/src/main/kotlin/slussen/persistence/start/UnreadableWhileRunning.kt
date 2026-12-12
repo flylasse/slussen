@@ -65,7 +65,7 @@ class UnreadableWhileRunning(
     private fun recordFound(part: StoredPart) {
         val parts = (readFoundWhileRunning(files) + part).sortedBy { it.ordinal }
         writeDurably(files.unreadableFoundTemporary, parts.joinToString("\n") { it.name } + "\n")
-        check(files.unreadableFoundTemporary.renameTo(files.unreadableFound)) { "Could not record the unreadable part." }
+        check(replaceWith(files.unreadableFoundTemporary, files.unreadableFound)) { "Could not record the unreadable part." }
         files.unreadableFound.parentFile?.let(flushDirectory)
     }
 

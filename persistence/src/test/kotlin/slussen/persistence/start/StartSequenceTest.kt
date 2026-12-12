@@ -31,6 +31,28 @@ class StartSequenceTest {
     private fun sequence() = StartSequence(files, readable, readable, readable, MutableClock())
 
     @Test
+    @DisplayName("A file moved over one that exists replaces it in one step and leaves no temporary file (Windows refuses a plain rename there)")
+    fun aMoveReplacesAnExistingFile() {
+        val target = File(noBackup, "intent").apply { writeText("old") }
+        val temporary = File(noBackup, "intent.tmp").apply { writeText("new") }
+
+        assertTrue(replaceWith(temporary, target))
+
+        assertEquals("new", target.readText())
+        assertFalse(temporary.exists())
+    }
+
+    @Test
+    @DisplayName("The start intent is written over an earlier one")
+    fun theStartIntentIsWrittenOverAnEarlierOne() {
+        writeIntentDurably(files, "first\n", {})
+        writeIntentDurably(files, "second\n", {})
+
+        assertEquals("second\n", files.intent.readText())
+        assertFalse(files.intentTemporary.exists())
+    }
+
+    @Test
     @UseCase(id = "UC-008", scenario = "A8: First Upload Matching Open", businessRules = ["BR-009"])
     @DisplayName("A new installation opens a First Upload Matching with cause New Installation (E-08); the next start is normal")
     fun newInstallationOpensAFirstUploadMatching() {
