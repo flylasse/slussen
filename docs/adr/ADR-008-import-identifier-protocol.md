@@ -119,6 +119,64 @@ The same normalised equality (Form C, absent equals empty) decides which transac
 "identical in date, amount, payee and memo" for `occurrence_number` (UC-002 BR-003), so the identity and the
 occurrence count can never disagree.
 
+### 2a. Version 2: the Bank Account's identifier key (S-B-100)
+
+The first version of the recipe holds no Bank Account: two Bank Accounts of one Source give one Import Identifier to identical transactions
+without a Stable Reference (two Bank Accounts at one health savings provider with the same contribution), and Upload rules look Import
+Identifiers up in every Budget Account. Version 2 adds the Bank Account's identifier key and is otherwise version 1:
+the same 31 characters with `SLS2-` in place of `SLS1-`, the same digest and alphabet, and the canonical input
+
+```text
+field("slussen-import-identifier") field("2") field(kind) field(identifier key) <fields of the kind>
+```
+
+for kinds `R` and `F`; kind `U` keeps its fields (the Bank Transaction's own Import Identifier, which carries the key,
+and the occurrence) with `field("2")`. A Re-upload has the version of its Bank Transaction's own Import Identifier.
+
+**The identifier key** (`BANK_ACCOUNT.import_identifier_key`) is set once, in the storage operation that adds the Bank
+Account (ADR-002 §3 O-15), and never changed afterwards: not when the Bank Account is identified again (UC-009 A6,
+A7, BR-007), not when its Bank Consent or Bank Session is renewed or its Data Provider gives it another reference, not
+when it is retired, restored or mapped again. It is, at that moment, the first of these that applies:
+
+1. `N:` and the `bank_account_fingerprint` (§8) of the Offered Bank Account it is added from, when its Data Provider
+   delivers a number;
+2. otherwise `P:` followed by `field(Source Key)` and `field(provider_reference)` in the encoding of §2, for the
+   `provider_reference` it is identified with, when its Data Provider identifies it with certainty;
+3. for a Bank Account of a File Format added with its balance from a Data Provider (UC-013 A4), `B:` followed by
+   `field(Source Key of that Data Provider)` and `field(balance_provider_reference)` in the encoding of §2, the
+   reference of the Offered Bank Account chosen for its balance, which `slussen.db` keeps (amended after the review of
+   G-47: both O-15 and the Migration of ADR-002 §7 hold these, while the fingerprint of that Offered Bank Account lives
+   only in `device.db`);
+4. otherwise, and for a Bank Account of a File Format without such a balance, `G:` and its `generated_identifier` (§7).
+
+A key that another Bank Account of the same Source (its Data Provider, or its File Format) already holds is replaced by
+the last form, so that no two Bank Accounts of one Source share one; the key never depends on the Bank Accounts of
+another Source or on the order in which they were added. The Migration of ADR-002 §7 gives the keys in the order of
+the Bank Accounts' `id`, so that of two of one Source that would share one, the older keeps it. The fingerprint is
+written in lower-case hexadecimal.
+The first three forms are derived from what the Source delivers, scoped by the Source and the Bank (§8), so that the same
+Bank Account added again on a new installation, after Start Over, or on another device from the same Source gets the
+same key and therefore the same Import Identifiers, and First Upload Matching finds Slussen's earlier Uploads by them
+(UC-003 BR-003). A restore and a start from the last good copy keep the stored key. A restore of a backup made before `slussen.db` version 7 is migrated at that start, and its keys come from the
+backup's data. Where the key cannot be derived again (a Bank Account of a File Format without a balance from a Data
+Provider, one whose Data Provider delivers neither, or one added again from another Source or with another number),
+the Import Identifiers differ: the earlier Uploads are then Imports of Slussen's own that no Bank Transaction and no
+Sent Record holds, and a Bank Transaction that resembles one is Needs Review, never New (UC-003 BR-008), during a
+First Upload Matching in whichever Budget Account the Budget App lists holds it.
+Because the key never changes once stored, a reconnect, a new Bank Consent or a new identification never makes a Bank
+Transaction upload a second time.
+
+**Which version a Bank Account produces.** A Bank Account with an `import_identifier_key` produces version 2; one
+without produces version 1 for every Bank Transaction, its Re-uploads included, for ever, and **no Bank Transaction is
+ever sent under a version-1 Import Identifier**: such a Bank Account is not uploaded from (ADR-007 §4), with the Blocked
+Reason of UC-008 BR-006, because after Start Over or on a new device it would get a key and version 2 and its earlier
+Uploads would no longer be found by their Import Identifiers. Start Over gives it a key. In this run no Sent Record can
+exist before a build of version 7, so this is a guard, not a path. The Migration to
+`slussen.db` version 7 (ADR-002 §7) gives every Bank Account its key and rewrites every stored Import Identifier from
+version 1 to version 2, all or nothing, only while no `sent_record` exists; once one exists, Import Identifiers have
+been sent and are permanent, so the Migration gives no key and rewrites nothing, and those Bank Accounts stay on
+version 1 while every Bank Account added later gets a key and version 2.
+
 ### 3. Test vectors
 
 `:core` holds the test vectors as a committed resource, `core/src/test/resources/import-identifier-v1.vectors`, and a
@@ -143,6 +201,23 @@ The canonical input of the first vector, for an implementer to check the encodin
 The first slice that computes Import Identifiers adds vectors for a negative and a positive amount, a payee with characters outside the Basic Multilingual
 Plane, and a Stable Reference with spaces at its ends (kept as they are).
 
+Version 2 (§2a), with invented keys; the version 1 vectors above stay and are still produced for a Bank Account
+without a key:
+
+| Kind | Inputs | Import Identifier |
+|---|---|---|
+| `R` | key `N:3f2a9c0e5b7d4168a2c4e6f8091b3d5f7a9c1e3b5d7f9a2c4e6081b3d5f7a9c1`; Source Key `example-provider`; Stable Reference `TX-0001` | `SLS2-j6h24pewyfrvqhiyuqhgfa4vjk` |
+| `R` | the same with key `P:16:example-provider13:ACC-EXAMPLE-7` | `SLS2-p6ur4xa5bfugumpw6rykx7fmeg` |
+| `R` | key `N:` and the fingerprint of §8 for Source Key `example-provider`, Bank `Example Bank (FI)`, number `FI21 1234 5600 0007 85` (canonical `FI2112345600000785`, fingerprint `29d5a3b7f6d00fc97d723b5f01a88085c179c9a3ef2d27e37486253ccbc081fb`); `example-provider`; `TX-0001` | `SLS2-ecnm63m6fh7jthxhta4ytlchxb` |
+| `F` | key `G:0f8c2b6e-9a41-4d3c-8e57-2b9d6a1c4f80`; `example-format`; 2026-03-05; -12.500; payee `Example Bakery`; memo absent; occurrence 1 | `SLS2-w4wkjeoiekrjxjt3rkzdgwfaie` |
+| `F` | the same with occurrence 2 | `SLS2-i4pq5s7g6ihd4xd4w7t7rbb32n` |
+| `F` | the same as the first `F` with key `G:7d1e4a90-3b62-4c58-9f0d-5e8a2b7c1d36`: another Bank Account, another identifier | `SLS2-m3gsnfc56yxetwyfukcxqvvjaj` |
+| `F` | the same as the first `F` with key `B:16:example-provider13:ACC-BALANCE-3`: a Bank Account of a File Format with its balance from `example-provider`, reference `ACC-BALANCE-3` (added after the review of G-47) | `SLS2-4xnoydckme7fb4xmg46yw6jook` |
+| `U` | base `SLS2-j6h24pewyfrvqhiyuqhgfa4vjk`; occurrence 1 | `SLS2-pl6pxs56ovf77v4xhdvuvvbsf2` |
+
+The canonical input of the first version 2 vector:
+`25:slussen-import-identifier1:21:R66:N:3f2a9c0e5b7d4168a2c4e6f8091b3d5f7a9c1e3b5d7f9a2c4e6081b3d5f7a9c116:example-provider7:TX-0001`.
+
 ### 4. Where it is computed and stored
 
 - One function in `:core`, `slussen.core.identity.ImportIdentifierProtocol`, computes every Import Identifier. No
@@ -151,7 +226,8 @@ Plane, and a Stable Reference with spaces at its ends (kept as they are).
 - The identifier is computed once, when a Bank Transaction is first stored (ADR-002 §3, operations O-1 and O-3), and
   stored in `BANK_TRANSACTION.import_identifier`. A Re-upload identifier is computed when the Upload Plan that carries
   it is prepared (ADR-007 §4) and stored in `SENT_RECORD.import_identifier` when the plan is confirmed.
-- A stored Import Identifier is never recomputed, rewritten or migrated (ADR-002 §7). A later change of the stored
+- A stored Import Identifier is never recomputed, rewritten or migrated (ADR-002 §7), except once, by the Migration
+  to `slussen.db` version 7, from version 1 to version 2, while no Sent Record exists (§2a). A later change of the stored
   payee or memo of a transaction with a Stable Reference does not change its Import Identifier, because kind `R` does
   not use them.
 
@@ -167,13 +243,18 @@ collision that still occurs is detected, as NFR-020 and UC-003 BR-002 require:
   review, never merged and never uploaded (UC-001 A17, BR-016, UC-004 BR-007). From a Transaction File, the whole file
   is rejected with that reason and nothing of it is stored (UC-002 A6, BR-001).
 - **Re-uploads.** When preparing a Re-upload, the next occurrence is the highest `SENT_RECORD.occurrence` of the Bank
-  Transaction plus one. If its Import Identifier is already held in the Budget Account, by a Sent Record or by a Budget
-  App Transaction in Slussen's stored copy, that occurrence is skipped and the next one is tried. The occurrence that
-  is used is stored with the Sent Record at confirmation and is never given to another send; skipped occurrences are
-  never used later.
+  Transaction plus one; a Bank Transaction that has no Sent Record yet (a Re-upload decided for Decision No Longer
+  Holds, UC-004 A5) takes occurrence 1, the first of kind `U`, as the constraints of `SENT_RECORD` say. If the Import
+  Identifier of that occurrence is already held in the Budget Account, by a Sent Record or by a Budget App Transaction
+  in Slussen's stored copy that is deleted or merged, that occurrence is skipped and the next one is tried. One that a
+  present Budget App Transaction of the stored copy holds is never skipped: it is evidence that the Re-upload was made
+  already (by data a restore lost), so nothing is sent, the Bank Transaction is Already In Budget App and the Re-upload
+  is used up (UC-004 BR-003, UC-003 BR-001). The occurrence that is used is stored
+  with the Sent Record at confirmation and is never given to another send; skipped occurrences are never used later.
 - **Occurrence numbers.** `occurrence_number` of a transaction without a Stable Reference is allocated inside the same
   storage operation that stores it: the number of stored identical transactions of the Bank Account plus one, in the
-  order the Source delivered them (UC-002 BR-003). Once stored it never changes, also when an earlier identical
+  order the Source delivered them (UC-002 BR-003). A stored transaction with a Stable Reference is not one of the
+  identical transactions it counts; which transactions of a file are new at all is UC-002 BR-003's rule. Once stored it never changes, also when an earlier identical
   transaction is later deferred or no longer delivered.
 - A collision is recorded in the Decision Journal as a Status Changed event, and a planted-collision test forces one through a
   test-only digest.
@@ -181,11 +262,11 @@ collision that still occurs is detected, as NFR-020 and UC-003 BR-002 require:
 ### 6. The length the Budget App accepts, and later versions
 
 - A Budget App plug-in declares `importIdentifierMaxLength` with its source (ADR-001 §4.2; YNAB: 36, C-009). The core
-  checks at composition that it is at least the length of every protocol version this build produces (31 for
-  version 1). When it is not, the Budget App's contract test fails before release, and at run time the app refuses
+  checks at composition that it is at least the length of every protocol version this build produces (31 for versions 1 and 2). When it is not, the Budget App's contract test fails before release, and at run time the app refuses
   every Upload and shows why. An Import Identifier is never shortened to fit, because a shortened identifier is a
   different identifier.
-- Version 1 is frozen. A new version is made only by amending this ADR, together with a specification change that
+- Every version, once made, is frozen with every earlier version (version 2 by S-B-100, which says in §2a how Bank
+  Transactions already under version 1 are kept). A further version is made only by amending this ADR, together with a specification change that
   says how Bank Transactions already sent under version 1 are recognised. A build always recognises every version it
   ever produced (§1), and never recomputes a stored identifier under a newer version.
 - A Budget App that accepts fewer characters than version 1 produces therefore needs such an amendment before it can
@@ -289,7 +370,8 @@ field(the Bank's reference as the Data Provider delivers it, empty when it names
 - AIUP's skills say what an identifier must achieve (the business rule) and leave how to the stack; no skill covers a
   hash protocol, test vectors or versioning of a derived identifier. This ADR is project-made.
 - The entity model skill allows no attribute for "protocol version"; the version is part of the identifier's text
-  instead of an attribute, so `docs/entity_model.md` needs no change.
+  instead of an attribute. The only change version 2 makes to `docs/entity_model.md` is the identifier key, an
+  attribute of `BANK_ACCOUNT` (S-B-100).
 
 ## Review findings addressed
 
@@ -315,3 +397,6 @@ field(the Bank's reference as the Data Provider delivers it, empty when it names
   there is no generated Build Configuration any more), Consequences.
 - Phase 9 acceptance (2026-10-24): S-41 (P9-17, O-P2-75; the glossary term Recovery Check renamed First Upload
   Matching): Consequences renamed; the table `recovery_check` in §7 keeps its name (ADR-002 §2).
+- Build-out, phase W2-0 (2026-11-26): S-B-14: §5 (a Re-upload of a Bank Transaction that was never sent takes the
+  first Re-upload occurrence, kind `U`, never the Bank Transaction's own Import Identifier).
+- Build-out, the second review R1 of the Upload protocol (2026-11-28): S-B-82: §5 (a Re-upload identifier a present Budget App Transaction holds is evidence, never skipped).

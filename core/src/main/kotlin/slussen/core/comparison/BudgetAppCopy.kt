@@ -59,6 +59,20 @@ object BudgetAppCopy {
         }
     }
 
+    // UC-003 BR-004: A transaction of the copy dated within the read period that a complete first read no longer returns was deleted; one dated before the period stays as last reported.
+    /**
+     * O-4 for a first read (no cursor) of one Budget that the Budget App answered completely: of its stored copy [stored],
+     * every Present transaction dated on or after [from] that the [read] did not return, which O-4 sets to Deleted.
+     */
+    fun notReturnedByAFirstRead(
+        read: List<BudgetAppTransactionRead>,
+        stored: List<StoredBudgetAppTransaction>,
+        from: java.time.LocalDate,
+    ): List<StoredBudgetAppTransaction> {
+        val returned = read.map { it.reference }.toSet()
+        return stored.filter { it.state == BudgetAppTransactionState.Present && !it.transactionDate.isBefore(from) && it.budgetAppReference !in returned }
+    }
+
     // UC-003 BR-008: An Import whose Import Identifier begins with Slussen's marker is Slussen's own, never an Import by an Other Import Path.
     /**
      * How [read] came into the Budget App (ADR-001 §4.2.3, ADR-008 §1, `BUDGET_APP_TRANSACTION.entered_by`): a transaction

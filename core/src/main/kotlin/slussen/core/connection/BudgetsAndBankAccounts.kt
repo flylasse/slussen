@@ -3,10 +3,12 @@ package slussen.core.connection
 import slussen.core.credential.CredentialStatus
 import slussen.core.credential.ServiceCredentials
 import slussen.core.identity.GeneratedIdentifiers
+import slussen.core.identity.IdentifierKeys
 import slussen.core.journal.DecisionJournal
 import slussen.core.operation.OperationCoordinator
 import slussen.core.operation.OperationKind
 import slussen.core.operation.OperationResult
+import slussen.core.operation.unlessStorageFails
 import slussen.core.plugin.RegisteredPlugins
 import slussen.core.port.AddOutcome
 import slussen.core.port.BankAccountType
@@ -112,6 +114,8 @@ class BudgetsAndBankAccounts(
             }
             // UC-003 BR-016: A served Budget that gains a Budget Account is read again over the read period, with the changes since the previous read (S-T-18); it is marked before the Budgets are stored, so that a stop in between costs one more read, never a lost transaction.
             gainingBudgetAccounts(toServe, chosen).forEach { copies.owePeriodRead(it) }
+            // UC-003 BR-016: A Budget not served owes no read of its read period once no First Upload Matching is open (O-13); served again, one read before owes it, so that its next read brings every earlier transaction of the period under the current values.
+            store.budgets().filter { !it.served && it.budgetAppReference in chosen }.forEach { copies.owePeriodRead(it.id) }
             // UC-013 BR-001: Slussen serves only the Budgets the Operator chose from those the Budget App lists.
             when (val outcome = store.serveBudgets(toServe, chosen, clock.instant())) {
                 ServeOutcome.Served -> {
@@ -170,7 +174,7 @@ class BudgetsAndBankAccounts(
     suspend fun setReceivesFromSlussen(budgetAccountId: Long, receives: Boolean): KeepOutcome {
         val result = coordinator.run(OperationKind.BudgetAndBankAccountChange, StartedBy.Operator) {
             // UC-013 BR-014: Switched off, the Budget Account is marked as a Manually Kept Account; switched on again, it is unmarked and offered for pairing again.
-            apart.setManuallyKept(store.budgets(), budgetAccountId, manuallyKept = !receives, store::setManuallyKept)
+            apart.setManuallyKept(budgetAccountId, manuallyKept = !receives, store::budgets, store::setManuallyKept)
         }
         return when (result) {
             is OperationResult.Ran -> result.value
@@ -237,18 +241,25 @@ class BudgetsAndBankAccounts(
     /** Steps 6-7, BR-011, BR-012: the import of one Offered Bank Account switched off makes it a Left-Out Bank Account at once. */
     suspend fun switchImportOff(offeredBankAccountId: Long): ImportSwitchedOff {
         val result = coordinator.run(OperationKind.BudgetAndBankAccountChange, StartedBy.Operator) {
-            val snapshot = reads.snapshot()
-            val offer = snapshot.offered.firstOrNull { it.id == offeredBankAccountId } ?: return@run ImportSwitchedOff.NoSwitch
-            // UC-013 BR-012: Only an imported Offered Bank Account has a switch that leaves it out; an added one, a proposed match, a balance source or one already left out has none.
-            if (reads.stateOf(offer, snapshot) != ImportState.ToMap) return@run ImportSwitchedOff.NoSwitch
-            val name = proposedName(offer, reads.sourceName(offer.dataProviderId))
-            // UC-013 BR-012: Switching the import off makes it a Left-Out Bank Account at once, with no confirmation and no statement of numbers.
-            val stored = store.leaveOut(listOf(NewLeftOutBankAccount(offer.dataProviderId, offer.providerReference, name, clock.instant())))
-            if (!stored) return@run ImportSwitchedOff.NoSwitch
+            // NFR-023: stored data that cannot be read or written leaves nothing out and records nothing; it stays imported.
+            val (offer, name) = unlessStorageFails(notStored = null) {
+                val snapshot = reads.snapshot()
+                val offer = snapshot.offered.firstOrNull { it.id == offeredBankAccountId } ?: return@run ImportSwitchedOff.NoSwitch
+                // UC-013 BR-012: Only an imported Offered Bank Account has a switch that leaves it out; an added one, a proposed match, a balance source or one already left out has none.
+                if (reads.stateOf(offer, snapshot) != ImportState.ToMap) return@run ImportSwitchedOff.NoSwitch
+                val name = proposedName(offer, reads.sourceName(offer.dataProviderId))
+                // UC-013 BR-012: Switching the import off makes it a Left-Out Bank Account at once, with no confirmation and no statement of numbers.
+                val stored = store.leaveOut(listOf(NewLeftOutBankAccount(offer.dataProviderId, offer.providerReference, name, clock.instant())))
+                if (!stored) return@run ImportSwitchedOff.NoSwitch
+                offer to name
+            } ?: return@run ImportSwitchedOff.NotStored
             // UC-013 BR-011: A Left-Out Bank Account is remembered by its Data Provider and reference and recorded by its name, never by the reference.
             apart.recordLeftOut(name, offer.dataProviderId)
-            val leftOut = store.leftOutBankAccounts().single { it.dataProviderId == offer.dataProviderId && it.providerReference == offer.providerReference }
-            ImportSwitchedOff.LeftOut(leftOut.id, name)
+            // It is stored; when it cannot be read back, the answer says so without the Undo that needs its id.
+            val leftOutId = unlessStorageFails(notStored = null) {
+                store.leftOutBankAccounts().single { it.dataProviderId == offer.dataProviderId && it.providerReference == offer.providerReference }.id
+            }
+            ImportSwitchedOff.LeftOut(leftOutId, name)
         }
         return when (result) {
             is OperationResult.Ran -> result.value
@@ -371,9 +382,11 @@ class BudgetsAndBankAccounts(
             // UC-013 BR-010: The currency is the one the Offered Bank Account states, or else the one the Operator states; no Bank Account is added without one.
             val bankAccountCurrency = offer.currency ?: currency ?: return@run PairOutcome.CurrencyNotStated
             refusal(mappedInto, bankAccountCurrency, accepted)?.let { return@run it }
+            val generatedIdentifier = GeneratedIdentifiers.bankAccountIdentifier(random)
+            val sourceKey = plugins.dataProviders.firstOrNull { it.stored.id == offer.dataProviderId }?.stored?.sourceKey
             add(
                 NewBankAccount(
-                    generatedIdentifier = GeneratedIdentifiers.bankAccountIdentifier(random),
+                    generatedIdentifier = generatedIdentifier,
                     bank = requireNotNull(bank),
                     // UC-013 BR-009: The Bank the Data Provider names for the Bank Account is kept apart from the Operator's Bank; it decides the Bank Consent that covers it.
                     providerBankId = offer.bankId,
@@ -391,6 +404,8 @@ class BudgetsAndBankAccounts(
                     // UC-013 BR-005: The Start Date is optional and set in the app.
                     startDate = startDate,
                     budgetAccountId = budgetAccountId,
+                    // UC-003 BR-002: The identifier key is set once, as the Bank Account is added: from the fingerprint of the number the Data Provider delivers, else from its Source Key and reference.
+                    importIdentifierKey = IdentifierKeys.keyOf(offer.bankAccountFingerprint, sourceKey, offer.providerReference, null, null, generatedIdentifier),
                 ),
                 mappedInto,
             )
@@ -557,9 +572,10 @@ class BudgetsAndBankAccounts(
             val leftOutBalance = balanceOffer?.let { offer ->
                 store.leftOutBankAccounts().firstOrNull { it.dataProviderId == offer.dataProviderId && it.providerReference == offer.providerReference }
             }
+            val generatedIdentifier = GeneratedIdentifiers.bankAccountIdentifier(random)
             val added = add(
                 NewBankAccount(
-                    generatedIdentifier = GeneratedIdentifiers.bankAccountIdentifier(random),
+                    generatedIdentifier = generatedIdentifier,
                     bank = requireNotNull(bank),
                     // UC-013 BR-009: For the balance, the Bank the balance Data Provider names is kept apart from the Operator's Bank.
                     providerBankId = balanceOffer?.bankId,
@@ -576,6 +592,13 @@ class BudgetsAndBankAccounts(
                     identifiedAt = clock.instant(),
                     startDate = startDate,
                     budgetAccountId = budgetAccountId,
+                    // UC-003 BR-002: The identifier key of a Bank Account of a File Format is its balance's Data Provider and reference, which slussen.db keeps and the Migration to version 7 reads alike; without a balance, its generated identifier.
+                    importIdentifierKey = IdentifierKeys.keyOf(
+                        null, null, null,
+                        balanceOffer?.let { offer -> plugins.dataProviders.firstOrNull { it.stored.id == offer.dataProviderId }?.stored?.sourceKey },
+                        balanceOffer?.providerReference,
+                        generatedIdentifier,
+                    ),
                 ),
                 mappedInto,
             )

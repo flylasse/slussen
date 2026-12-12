@@ -428,7 +428,7 @@
 <p class="lede">Adopted from the predecessor: one Budget per bottom tab, a Sources card and one card per Bank Account, a single button that leads to the Upload Plan. Changed: counts of Eligible Transactions and of Bank Transactions waiting for a decision, separate Source Health and Freshness, every blocked Bank Account with its Blocked Reason, YNAB read from the header (⟳).</p>
 <div class="flow">
 <div class="state" id="household">
-<div class="step-label"><span class="n">UC-008 4–8</span><p><b>A Budget tab.</b> Only this Budget's Sources, Bank Accounts and counts. The version without Uploads: <a href="#household-this-build">a Budget tab in this version</a>.</p></div>
+<div class="step-label"><span class="n">UC-008 4–8</span><p><b>A Budget tab.</b> Only this Budget's Sources, Bank Accounts and counts.</p></div>
 <div class="phone">
 <div class="screen-title">Household</div>
 <p class="screen-sub">Budget · USD · from stored data</p>
@@ -515,7 +515,7 @@
 </div>
 </div>
 <div class="state" id="care-fund">
-<div class="step-label"><span class="n">UC-002 1 · UC-001 BR-011</span><p><b>A file-imported Bank Account.</b> Its Source Health is the last Transaction File import, its Freshness counts from that import, and its Account Balance comes from a Fetch of SimpleFIN, with its own time and Fetch button (UC-002 BR-005, BR-006).</p></div>
+<div class="step-label"><span class="n">UC-002 1 · UC-001 BR-011</span><p><b>A file-imported Bank Account.</b> Its Source Health is the last Transaction File import, with the number of Bank Transactions that file delivered (UC-002 step 7), its Freshness counts from that import, and its Account Balance comes from a Fetch of SimpleFIN, with its own time and Fetch button (UC-002 BR-005, BR-006).</p></div>
 <div class="phone">
 <div class="screen-title">Care Fund</div>
 <p class="screen-sub">Budget · USD · from stored data</p>
@@ -528,8 +528,8 @@
 </div>
 <div class="card">
   <div class="src-h">Sources</div>
-  <div class="src-row"><span class="dot"></span> <span class="nm">Transaction File</span> <span class="ok">Imported</span> <span class="gran">File Format: Harbor Health Trust statement</span></div>
-  <div class="src-note">Source Health: Imported 2026-10-12 09:14 · taken in: 18</div>
+  <div class="src-row"><span class="dot"></span> <span class="nm">Transaction File</span> <span class="ok">Imported</span> <span class="gran">File Format: HSA CSV export</span></div>
+  <div class="src-note">Source Health: Imported 2026-10-12 09:14 · delivered: 18</div>
   <div class="src-note">Freshness: data as of the Transaction File imported 2026-10-12 09:14</div>
   <div class="src-note">Not yet uploaded: Eligible 0 · waiting for a decision 1</div>
   <a class="btn primary" href="import-file.html#choose">Import Transaction File</a>
@@ -617,7 +617,7 @@
 </div>
 </div>
 <div class="state" id="fetch-failed-scheduled">
-<div class="step-label"><span class="n">UC-001 A14</span><p><b>A Scheduled Fetch met a transient failure</b> (seen when the Operator opens the app the next morning).</p></div>
+<div class="step-label"><span class="n">UC-001 A14</span><p><b>A Scheduled Fetch met a transient failure</b> (seen when the Operator opens the app the next morning). Shown from the stored Fetch, also after the process that ran the Scheduled Fetch has ended (UC-001 BR-013). Scheduled Fetches fall due every 12 hours, counted from when the Fetch Schedule was set, by its value of 2 (an Operator Setting); they have no clock time, so the next is shown as an approximate time, and the device may start it later.</p></div>
 <div class="phone">
 <div class="screen-title">Household</div>
 <p class="screen-sub">Budget · USD · seen 2026-10-14 21:40</p>
@@ -633,7 +633,7 @@
   <div class="src-row"><span class="dot red"></span> <span class="nm">SimpleFIN</span> <span class="bad">Failed</span> <span class="gran">Data Provider</span></div>
   <div class="src-note">Source Health: Failed 2026-10-14 18:00 · unavailable · started by the Fetch Schedule</div>
   <div class="src-note">Freshness: data as of 2026-10-14 06:01 (kept unchanged)</div>
-  <div class="src-note">Next Scheduled Fetch 2026-10-15 06:00</div>
+  <div class="src-note">Next Scheduled Fetch about 2026-10-15 06:00, as the device allows</div>
   <span class="btn">Fetch</span>
 </div>
 <a class="card" href="bank-account.html#checking" style="display:block">
@@ -886,7 +886,7 @@
 <p class="lede"></p>
 <div class="flow">
 <div class="state" id="empty">
-<div class="step-label"><span class="n">Empty · UC-008 A4</span><p><b>Empty Budget</b> after a new installation: nothing fetched, balances not known. The version without Uploads: <a href="#empty-this-build">just after the upgrade</a>.</p></div>
+<div class="step-label"><span class="n">Empty · UC-008 A4</span><p><b>Empty Budget</b> after a new installation: nothing fetched, balances not known.</p></div>
 <div class="phone">
 <div class="screen-title">Household</div>
 <p class="screen-sub">Budget · USD · new installation</p>
@@ -927,7 +927,7 @@
 <div class="screen-title">Household</div>
 <p class="screen-sub">Budget · USD · from stored data</p>
 <div class="body">
-<div class="banner"><span class="txt"><b>Uploads wait for First Upload Matching</b> <span class="d">Before Slussen uploads anything, it compares the transactions it fetched with what is already in YNAB and marks every match, so that no transaction ends up in YNAB twice. You look at the result and confirm; until then nothing is uploaded. Fetching works as usual.</span> <span class="d">Slussen was restored from a backup. It may have uploaded transactions after the backup was made that its records no longer show.</span></span> <a class="cta-btn" href="first-upload-matching.html#open">Start First Upload Matching</a></div>
+<div class="banner"><span class="txt"><b>Uploads wait for First Upload Matching</b> <span class="d">Before Slussen uploads anything, it compares the transactions it fetched with what is already in YNAB and marks every match, so that what is already there is not uploaded again; a transaction that resembles one typed there waits for your review. You look at the result and confirm; until then nothing is uploaded. Fetching works as usual. A transaction you deleted in YNAB after Slussen had uploaded it may come back there once, waiting for your approval; delete it again.</span> <span class="d">Slussen was restored from a backup. It may have uploaded transactions after the backup was made that its records no longer show.</span></span> <a class="cta-btn" href="first-upload-matching.html#open">Start First Upload Matching</a></div>
 <div class="card">
   <div class="bh"><span class="nm">Household</span> <span class="chip grey">USD</span> <span class="meta r">YNAB · read 13:21 <a href="#budget-app-read" style="color:var(--app-blue)">⟳ Read YNAB again</a></span></div>
   <div class="bh"><span class="meta">Eligible 9 · waiting for a decision 9</span></div>
@@ -967,123 +967,50 @@
 <div class="nav"><a class="tab" href="overview.html"><span class="ic">◎</span> Overview</a> <a class="tab on" href="budget.html#household"><span class="cur">USD</span> Household<span class="bdg ">9</span></a> <a class="tab" href="budget.html#summer-house"><span class="cur">EUR</span> Summer House<span class="bdg warn">!</span></a> <a class="tab" href="budget.html#care-fund"><span class="cur">USD</span> Care Fund</a> <a class="tab" href="settings.html"><span class="ic">⚙</span> Settings</a></div>
 </div>
 </div>
-</div>
-</section><section>
-<h2>This version: Bank Transactions, compared, nothing uploaded</h2>
-<p class="lede">The states of the version that fetches Bank Transactions and compares them with YNAB, but uploads nothing (transactions plan §1). They stand next to the full-product states above, which stay the target of later versions (UX-D1). Each says what this version does not do yet, that nothing is uploaded and that no action is needed for it now. Every count names what it counts; each Bank balance shows the time SimpleFIN says it was reported, each Budget Account balance the time YNAB was read.</p>
-<div class="flow">
-<div class="state" id="household-this-build">
-<div class="step-label"><span class="n">UC-008 4–8 · UC-003 7 · UC-001 11</span><p><b>A Budget tab in this version</b>, after a Fetch of SimpleFIN and the read of YNAB that follows it. Each Bank Account has its own Source Health and Freshness (UC-008 BR-003); the Bank balance is as of the time SimpleFIN reported it, here 13:02 although the Fetch ran at 13:20, and for Pinecrest Home Card still 10-13 18:40, so that its difference is hidden even after a successful Fetch (UC-008 BR-004, BR-005). <i>Build state, not part of the use case:</i> while Uploads (UC-006), Review Decisions (UC-004) and Transfer Decisions (UC-005) are not built, the header has no Review Upload Plan; one line says that nothing is uploaded and that no action is needed now; the counts say that the Eligible Transactions are those a later Upload Plan would hold. The full product: <a href="#household">a Budget tab</a>.</p></div>
+<div class="state" id="period-read-owed">
+<div class="step-label"><span class="n">UC-006 A14 · UC-003 BR-016 · UC-010 5</span><p><b>A read of YNAB owed</b>, after the file upload window was raised (<a href="settings.html#saved-read-owed">Settings</a>): the Transaction Statuses and counts stay as the latest Comparison left them, the YNAB line says that a read is owed and why, and Review Upload Plan prepares nothing until that read. The read gives the statuses; no Bank Fetch is needed.</p></div>
 <div class="phone">
 <div class="screen-title">Household</div>
 <p class="screen-sub">Budget · USD · from stored data</p>
 <div class="body">
+<div class="banner blue"><span class="txt"><b>YNAB must be read first</b> <span class="d">The file upload window is now longer than the days Slussen's copy of YNAB covers. Until YNAB is read again, the Transaction Statuses stay as of 13:21 and nothing is uploaded from Household.</span></span> <a class="cta-btn" href="#ynab-read-states">Read YNAB again · no Bank Fetch</a></div>
 <div class="card">
-  <div class="bh"><span class="nm">Household</span> <span class="chip grey">USD</span> <span class="meta r">YNAB · read 13:21 <a href="#ynab-read-states" style="color:var(--app-blue)">⟳ Read YNAB again</a></span></div>
-  <div class="bh"><span class="meta">Statuses as of 13:21 · Eligible Transactions: 8 · Bank Transactions waiting for a later decision: 7</span></div>
-  <div class="banner blue" style="margin:8px 0 0"><span class="txt"><b>Nothing is uploaded in this version</b> <span class="d">A Fetch brings in the Bank Transactions and compares them with YNAB. Uploads, Review Decisions and Transfer Decisions come in a later version; the Eligible Transactions are the ones a later Upload Plan would hold. No action is needed now.</span></span></div>
+  <div class="bh"><span class="nm">Household</span> <span class="chip grey">USD</span> <span class="meta r">YNAB · read 13:21 · statuses as of 13:21 · read owed <a href="#ynab-read-states" style="color:var(--app-blue)">⟳ Read YNAB again</a></span></div>
+  <div class="bh"><span class="meta">Eligible 9 · waiting for a decision 9</span></div>
+  <span class="cta-btn big dim">Review Upload Plan · YNAB must be read first</span>
 </div>
-<a class="card" href="transfers.html#list-this-build" style="display:block"><span class="small muted">Transfers ›</span> <span class="chip teal">Transfers: 4</span> <span class="chip amber">of them Guessed Transfers: 2</span><span class="blk small muted" style="margin-top:4px">Both sides of each Transfer, read only; confirming one comes in a later version</span></a>
+<a class="card amber" href="transfers.html#list" style="display:block"><span class="small muted">Review Transfers ›</span> <span class="chip amber">Guessed Transfers: 2</span></a>
 <div class="card">
   <div class="src-h">Sources</div>
   <div class="src-row"><span class="dot"></span> <span class="nm">SimpleFIN</span> <span class="ok">Fetched</span> <span class="gran">Data Provider</span></div>
-  <div class="src-note">Source Health: Fetched 2026-10-15 13:20 · started by you · Bank Accounts fetched: 4 of 4</div>
+  <div class="src-note">Source Health: Fetched 2026-10-15 13:20 · started by you</div>
   <div class="src-note">Freshness: data as of 2026-10-15 13:20</div>
-  <div class="src-note">Fetch period: the last 30 days, the default, an Operator Setting · <a href="settings.html#fetch-period-edit" style="color:var(--app-blue)">change in Settings</a></div>
+  <div class="src-note">Not yet uploaded: Eligible 9 · waiting for a decision 9</div>
   <a class="btn" href="#fetch-states">Fetch</a>
 </div>
-<a class="card" href="bank-account.html#checking-this-build" style="display:block">
+<a class="card" href="bank-account.html#checking" style="display:block">
   <div class="acct-h"><span class="nm">▸ Kestrel Checking</span> <span class="r dot"></span></div>
-  <div class="src-note">Source Health: Fetched 13:20 · Freshness: data as of 13:20</div>
-  <div class="tagrow"><span class="chip grey">Checking</span> <span class="chip green">Eligible 5</span> <span class="chip amber">Waiting for a later decision: 5</span></div>
-  <div class="balrow">Bank balance <b>5,135.28</b> <span>as of 13:02</span> Budget Account balance <b>4,140.05</b> <span>read 13:21</span> Difference <b>+995.23</b></div>
+  <div class="tagrow"><span class="chip grey">Checking</span> <span class="chip green">Eligible 5</span> <span class="chip amber">Waiting for a decision: 6</span></div>
+  <div class="balrow">Bank balance <b>5,135.28</b> <span>as of 13:20</span> Budget Account balance <b>4,140.05</b> <span>read 13:21</span> Difference <b>+995.23</b></div>
 </a>
-<a class="card" href="bank-account.html#rewards-this-build" style="display:block">
+<a class="card" href="bank-account.html#rewards" style="display:block">
   <div class="acct-h"><span class="nm">▸ Pinecrest Rewards Card</span> <span class="r dot"></span></div>
-  <div class="src-note">Source Health: Fetched 13:20 · Freshness: data as of 13:20</div>
-  <div class="tagrow"><span class="chip grey">Credit Card</span> <span class="chip green">Eligible 1</span></div>
-  <div class="balrow">Bank balance <b>−547.90</b> <span>as of 13:02</span> Budget Account balance <b>−1,268.40</b> <span>read 13:21</span> Difference <b>+720.50</b></div>
+  <div class="tagrow"><span class="chip grey">Credit Card</span> <span class="chip green">Eligible 2</span> <span class="chip amber">Waiting for a decision: 1</span></div>
+  <div class="balrow">Bank balance <b>−547.90</b> <span>as of 13:20</span> Budget Account balance <b>−1,268.40</b> <span>read 13:21</span> Difference <b>+720.50</b></div>
 </a>
-<a class="card amber" href="bank-account.html#home-card-this-build" style="display:block">
+<a class="card" href="bank-account.html#home-card" style="display:block">
   <div class="acct-h"><span class="nm">▸ Pinecrest Home Card</span> <span class="r dot"></span></div>
-  <div class="src-note">Source Health: Fetched 13:20 · Freshness: data as of 13:20</div>
-  <div class="tagrow"><span class="chip grey">Credit Card</span> <span class="chip amber">Guessed Transfers: 2</span></div>
-  <div class="balrow">Bank balance <b>−405.12</b> <span>as of 10-13 18:40</span> Budget Account balance <b>−910.12</b> <span>read 13:21</span> <span class="chip amber">Account Balance outdated · difference hidden</span></div>
-  <div class="src-note">The Fetch of 13:20 succeeded, but SimpleFIN reported no newer balance. Fetch again later to ask for one; nothing else is needed.</div>
+  <div class="tagrow"><span class="chip grey">Credit Card</span> <span class="chip amber">Guessed Transfer 2</span></div>
+  <div class="balrow">Bank balance <b>−405.12</b> <span>as of 10-13 18:40</span> Budget Account balance <b>−910.12</b> <span>read 13:21</span> <span class="chip amber">Account Balance outdated · difference hidden</span></div><div class="src-note">Fetch to ask SimpleFIN for a newer one; nothing else is needed</div>
 </a>
-<a class="card" href="bank-account.html#reserve-this-build" style="display:block">
+<a class="card" href="bank-account.html#reserve" style="display:block">
   <div class="acct-h"><span class="nm">▸ Kestrel Reserve</span> <span class="r dot"></span></div>
-  <div class="src-note">Source Health: Fetched 13:20 · Freshness: data as of 13:20</div>
   <div class="tagrow"><span class="chip grey">Savings</span> <span class="chip green">Eligible 2</span></div>
-  <div class="balrow">Bank balance <b>12,165.00</b> <span>as of 13:02</span> Budget Account balance <b>12,000.00</b> <span>read 13:21</span> Difference <b>+165.00</b></div>
+  <div class="balrow">Bank balance <b>12,165.00</b> <span>as of 13:20</span> Budget Account balance <b>12,000.00</b> <span>read 13:21</span> Difference <b>+165.00</b></div>
 </a>
+
 </div>
-<div class="nav"><a class="tab" href="overview.html#open-this-build"><span class="ic">◎</span> Overview</a> <a class="tab on" href="budget.html#household-this-build"><span class="cur">USD</span> Household</a> <a class="tab" href="budget.html#summer-house-this-build"><span class="cur">EUR</span> Summer House</a> <a class="tab" href="budget.html#care-fund-this-build"><span class="cur">USD</span> Care Fund</a> <a class="tab" href="settings.html#list-this-build"><span class="ic">⚙</span> Settings</a></div>
-</div>
-</div>
-<div class="state" id="empty-this-build">
-<div class="step-label"><span class="n">UC-008 A4 · UC-001 1</span><p><b>Just after the upgrade</b>, before the first Fetch of this version: the Account Balances fetched by the earlier version are kept; no Bank Transaction is stored yet. The next action is the Fetch. <i>Build state, not part of the use case:</i> instead of Review Upload Plan, one line says that nothing is uploaded in this version and that no action is needed for Uploads. The full product: <a href="#empty">empty Budget</a>.</p></div>
-<div class="phone">
-<div class="screen-title">Household</div>
-<p class="screen-sub">Budget · USD · from stored data</p>
-<div class="body">
-<div class="card"><div class="bh"><span class="nm">Household</span> <span class="chip grey">USD</span> <span class="meta r">YNAB · read 08:03 <a href="#ynab-read-states" style="color:var(--app-blue)">⟳ Read YNAB again</a></span></div>
-<div class="bh"><span class="meta">No Bank Transactions yet. Fetch to bring in those of the fetch period (the last 30 days by default, an Operator Setting) and compare them with YNAB.</span></div>
-<p class="note">Nothing is uploaded in this version; Uploads come in a later version. No action is needed for them now.</p></div>
-<div class="card">
-  <div class="src-h">Sources</div>
-  <div class="src-row"><span class="dot"></span> <span class="nm">SimpleFIN</span> <span class="ok">Fetched</span> <span class="gran">Data Provider</span></div>
-  <div class="src-note">Source Health: Fetched 2026-10-14 18:02, by the earlier version: Account Balances only</div>
-  <div class="src-note">Freshness: data as of 2026-10-14 18:02</div>
-  <a class="btn primary" href="#fetch-states">Fetch</a>
-</div>
-<div class="card"><div class="acct-h"><span class="nm">▸ Kestrel Checking</span> <span class="r dot"></span></div>
-<div class="balrow">Bank balance <b>5,071.10</b> <span>as of 10-14 17:55</span> Budget Account balance <b>4,140.05</b> <span>read 08:03</span> Difference <b>+931.05</b></div></div>
-<div class="card"><div class="acct-h"><span class="nm">▸ Pinecrest Rewards Card</span> <span class="r dot"></span></div>
-<div class="balrow">Bank balance <b>−560.40</b> <span>as of 10-14 17:55</span> Budget Account balance <b>−1,268.40</b> <span>read 08:03</span> Difference <b>+708.00</b></div></div>
-</div>
-<div class="nav"><a class="tab" href="overview.html#open-this-build"><span class="ic">◎</span> Overview</a> <a class="tab on" href="budget.html#household-this-build"><span class="cur">USD</span> Household</a> <a class="tab" href="budget.html#summer-house-this-build"><span class="cur">EUR</span> Summer House</a> <a class="tab" href="budget.html#care-fund-this-build"><span class="cur">USD</span> Care Fund</a> <a class="tab" href="settings.html#list-this-build"><span class="ic">⚙</span> Settings</a></div>
-</div>
-</div>
-<div class="state" id="summer-house-this-build">
-<div class="step-label"><span class="n">UC-008 8 · UC-001 A4</span><p><b>A Budget whose Bank Accounts need Bank Consents</b>, in this version. <i>Build state, not part of the use case:</i> while Bank Consents (UC-007) are not built, Enable Banking cannot fetch; the card says so, offers no Renew or Grant, and names the Fetch of SimpleFIN as what works now. The full product: <a href="#summer-house">Blocked Reasons with their remedies</a>.</p></div>
-<div class="phone">
-<div class="screen-title">Summer House</div>
-<p class="screen-sub">Budget · EUR · from stored data</p>
-<div class="body">
-<div class="card"><div class="bh"><span class="nm">Summer House</span> <span class="chip grey">EUR</span> <span class="meta r">YNAB · read 13:21 <a href="#ynab-read-states" style="color:var(--app-blue)">⟳ Read YNAB again</a></span></div>
-<div class="bh"><span class="meta">No Bank Transactions: none of its Bank Accounts can be fetched in this version</span></div></div>
-<div class="card">
-  <div class="src-h">Sources</div>
-  <div class="src-row"><span class="dot grey"></span> <span class="nm">Enable Banking</span> <span class="gran">Bank Consent per Bank</span></div>
-  <div class="src-note">Enable Banking reads a Bank only with a Bank Consent. Bank Consents come in a later version; until then its Bank Accounts are not fetched. No action is needed now; Fetch SimpleFIN for the Bank Accounts it reads.</div>
-</div>
-</div>
-<div class="nav"><a class="tab" href="overview.html#open-this-build"><span class="ic">◎</span> Overview</a> <a class="tab" href="budget.html#household-this-build"><span class="cur">USD</span> Household</a> <a class="tab on" href="budget.html#summer-house-this-build"><span class="cur">EUR</span> Summer House</a> <a class="tab" href="budget.html#care-fund-this-build"><span class="cur">USD</span> Care Fund</a> <a class="tab" href="settings.html#list-this-build"><span class="ic">⚙</span> Settings</a></div>
-</div>
-</div>
-<div class="state" id="care-fund-this-build">
-<div class="step-label"><span class="n">UC-001 BR-011 · UC-002</span><p><b>A Bank Account fed by Transaction Files</b>, in this version: its Account Balance is fetched from SimpleFIN. <i>Build state, not part of the use case:</i> while importing a Transaction File (UC-002) is not built, the card offers no Import Transaction File and says that no action is needed now. The full product: <a href="#care-fund">a file-imported Bank Account</a>.</p></div>
-<div class="phone">
-<div class="screen-title">Care Fund</div>
-<p class="screen-sub">Budget · USD · from stored data</p>
-<div class="body">
-<div class="card"><div class="bh"><span class="nm">Care Fund</span> <span class="chip grey">USD</span> <span class="meta r">YNAB · read 13:21 <a href="#ynab-read-states" style="color:var(--app-blue)">⟳ Read YNAB again</a></span></div>
-<div class="bh"><span class="meta">No Bank Transactions: they come from Transaction Files</span></div></div>
-<div class="card">
-  <div class="src-h">Sources</div>
-  <div class="src-row"><span class="dot grey"></span> <span class="nm">Transaction File</span> <span class="gran">File Format: Harbor Health Trust statement</span></div>
-  <div class="src-note">Importing Transaction Files comes in a later version. No action is needed now.</div>
-  <div class="hair"></div>
-  <div class="src-row"><span class="dot"></span> <span class="nm">SimpleFIN</span> <span class="ok">Fetched</span> <span class="gran">Account Balance only</span></div>
-  <div class="src-note">Source Health: Fetched 2026-10-15 13:20</div>
-  <a class="btn" href="#fetch-states">Fetch</a>
-</div>
-<div class="card"><div class="acct-h"><span class="nm">▸ Harbor Health Savings</span> <span class="r dot"></span></div>
-<div class="tagrow"><span class="chip grey">Savings</span> <span class="chip grey">Transaction File</span></div>
-<div class="balrow">Bank balance <b>6,310.20</b> <span>as of 13:02</span> Budget Account balance <b>6,324.20</b> <span>read 13:21</span> Difference <b>−14.00</b></div></div>
-</div>
-<div class="nav"><a class="tab" href="overview.html#open-this-build"><span class="ic">◎</span> Overview</a> <a class="tab" href="budget.html#household-this-build"><span class="cur">USD</span> Household</a> <a class="tab" href="budget.html#summer-house-this-build"><span class="cur">EUR</span> Summer House</a> <a class="tab on" href="budget.html#care-fund-this-build"><span class="cur">USD</span> Care Fund</a> <a class="tab" href="settings.html#list-this-build"><span class="ic">⚙</span> Settings</a></div>
+<div class="nav"><a class="tab" href="overview.html"><span class="ic">◎</span> Overview</a> <a class="tab on" href="budget.html#household"><span class="cur">USD</span> Household<span class="bdg ">9</span></a> <a class="tab" href="budget.html#summer-house"><span class="cur">EUR</span> Summer House<span class="bdg warn">!</span></a> <a class="tab" href="budget.html#care-fund"><span class="cur">USD</span> Care Fund</a> <a class="tab" href="settings.html"><span class="ic">⚙</span> Settings</a></div>
 </div>
 </div>
 </div>
@@ -1112,7 +1039,7 @@
   <div class="src-note">Source Health: Fetched 13:20 · Freshness: data as of 13:20</div>
   <div class="tagrow"><span class="chip grey">Checking</span> <span class="chip green">Eligible 5</span> <span class="chip amber">Waiting for a later decision: 5</span></div></div>
 </div>
-<div class="nav"><a class="tab" href="overview.html#open-this-build"><span class="ic">◎</span> Overview</a> <a class="tab on" href="budget.html#household-this-build"><span class="cur">USD</span> Household</a> <a class="tab" href="budget.html#summer-house-this-build"><span class="cur">EUR</span> Summer House</a> <a class="tab" href="budget.html#care-fund-this-build"><span class="cur">USD</span> Care Fund</a> <a class="tab" href="settings.html#list-this-build"><span class="ic">⚙</span> Settings</a></div>
+<div class="nav"><a class="tab" href="overview.html#open"><span class="ic">◎</span> Overview</a> <a class="tab on" href="#household"><span class="cur">USD</span> Household</a> <a class="tab" href="#summer-house"><span class="cur">EUR</span> Summer House</a> <a class="tab" href="#care-fund"><span class="cur">USD</span> Care Fund</a> <a class="tab" href="settings.html#list"><span class="ic">⚙</span> Settings</a></div>
 </div>
 </div>
 <div class="state" id="sign-in-needed">
@@ -1137,7 +1064,7 @@
   <div class="src-note">Source Health: Fetched 13:20 · Freshness: data as of 13:20</div>
   <div class="tagrow"><span class="chip grey">Checking</span> <span class="chip green">Eligible 5</span> <span class="chip amber">Waiting for a later decision: 5</span></div></div>
 </div>
-<div class="nav"><a class="tab" href="overview.html#open-this-build"><span class="ic">◎</span> Overview</a> <a class="tab on" href="budget.html#household-this-build"><span class="cur">USD</span> Household</a> <a class="tab" href="budget.html#summer-house-this-build"><span class="cur">EUR</span> Summer House</a> <a class="tab" href="budget.html#care-fund-this-build"><span class="cur">USD</span> Care Fund</a> <a class="tab" href="settings.html#list-this-build"><span class="ic">⚙</span> Settings</a></div>
+<div class="nav"><a class="tab" href="overview.html#open"><span class="ic">◎</span> Overview</a> <a class="tab on" href="#household"><span class="cur">USD</span> Household</a> <a class="tab" href="#summer-house"><span class="cur">EUR</span> Summer House</a> <a class="tab" href="#care-fund"><span class="cur">USD</span> Care Fund</a> <a class="tab" href="settings.html#list"><span class="ic">⚙</span> Settings</a></div>
 </div>
 </div>
 <div class="state" id="cooldown-mixed">
@@ -1160,7 +1087,7 @@
   <div class="src-note">Source Health: Fetched 13:20 · served from that Fetch at 13:45</div>
   <div class="tagrow"><span class="chip grey">Checking</span> <span class="chip green">Eligible 5</span> <span class="chip amber">Waiting for a later decision: 5</span></div></div>
 </div>
-<div class="nav"><a class="tab" href="overview.html#open-this-build"><span class="ic">◎</span> Overview</a> <a class="tab on" href="budget.html#household-this-build"><span class="cur">USD</span> Household</a> <a class="tab" href="budget.html#summer-house-this-build"><span class="cur">EUR</span> Summer House</a> <a class="tab" href="budget.html#care-fund-this-build"><span class="cur">USD</span> Care Fund</a> <a class="tab" href="settings.html#list-this-build"><span class="ic">⚙</span> Settings</a></div>
+<div class="nav"><a class="tab" href="overview.html#open"><span class="ic">◎</span> Overview</a> <a class="tab on" href="#household"><span class="cur">USD</span> Household</a> <a class="tab" href="#summer-house"><span class="cur">EUR</span> Summer House</a> <a class="tab" href="#care-fund"><span class="cur">USD</span> Care Fund</a> <a class="tab" href="settings.html#list"><span class="ic">⚙</span> Settings</a></div>
 </div>
 </div>
 <div class="state" id="first-read-failed">
@@ -1187,7 +1114,7 @@
   <div class="tagrow"><span class="chip grey">Credit Card</span> <span class="chip grey">Bank Transactions: 9 · not compared yet</span></div>
   <div class="balrow">Bank balance <b>−547.90</b> <span>as of 13:02</span> Budget Account balance <b>−1,268.40</b> <span>read 08:03</span> Difference <b>+720.50</b></div></div>
 </div>
-<div class="nav"><a class="tab" href="overview.html#open-this-build"><span class="ic">◎</span> Overview</a> <a class="tab on" href="budget.html#household-this-build"><span class="cur">USD</span> Household</a> <a class="tab" href="budget.html#summer-house-this-build"><span class="cur">EUR</span> Summer House</a> <a class="tab" href="budget.html#care-fund-this-build"><span class="cur">USD</span> Care Fund</a> <a class="tab" href="settings.html#list-this-build"><span class="ic">⚙</span> Settings</a></div>
+<div class="nav"><a class="tab" href="overview.html#open"><span class="ic">◎</span> Overview</a> <a class="tab on" href="#household"><span class="cur">USD</span> Household</a> <a class="tab" href="#summer-house"><span class="cur">EUR</span> Summer House</a> <a class="tab" href="#care-fund"><span class="cur">USD</span> Care Fund</a> <a class="tab" href="settings.html#list"><span class="ic">⚙</span> Settings</a></div>
 </div>
 </div>
 </div>

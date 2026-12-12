@@ -1,0 +1,22 @@
+# Test vectors of the Import Identifier protocol, version 2 (ADR-008 §2a, §3; S-B-100). Every input is invented.
+# A committed vector is never changed: a failing vector means the protocol changed, which ADR-008 §6 forbids.
+# Version 1 keeps its own vectors (import-identifier-v1.vectors), still produced for a Bank Account without a key.
+#
+# One vector per line, its fields separated by " | ":
+#   R | identifier key | Source Key | Stable Reference | Import Identifier
+#   F | identifier key | Source Key | booked date | amount in thousandths | payee | memo | occurrence_number | Import Identifier
+#   U | the Bank Transaction's own Import Identifier | occurrence | Import Identifier
+#   N | Source Key | the Bank's reference | Bank Account number | canonical number | fingerprint | Source Key | Stable Reference | Import Identifier
+# An N line derives the key itself: the fingerprint of ADR-008 §8 of the number, written N: and the fingerprint (§2a).
+# <absent> is an absent payee or memo, <empty> an empty one.
+
+# The vectors of ADR-008 §3, version 2.
+R | N:3f2a9c0e5b7d4168a2c4e6f8091b3d5f7a9c1e3b5d7f9a2c4e6081b3d5f7a9c1 | example-provider | TX-0001 | SLS2-j6h24pewyfrvqhiyuqhgfa4vjk
+R | P:16:example-provider13:ACC-EXAMPLE-7 | example-provider | TX-0001 | SLS2-p6ur4xa5bfugumpw6rykx7fmeg
+N | example-provider | Example Bank (FI) | FI21 1234 5600 0007 85 | FI2112345600000785 | 29d5a3b7f6d00fc97d723b5f01a88085c179c9a3ef2d27e37486253ccbc081fb | example-provider | TX-0001 | SLS2-ecnm63m6fh7jthxhta4ytlchxb
+F | G:0f8c2b6e-9a41-4d3c-8e57-2b9d6a1c4f80 | example-format | 2026-03-05 | -12500 | Example Bakery | <absent> | 1 | SLS2-w4wkjeoiekrjxjt3rkzdgwfaie
+F | G:0f8c2b6e-9a41-4d3c-8e57-2b9d6a1c4f80 | example-format | 2026-03-05 | -12500 | Example Bakery | <absent> | 2 | SLS2-i4pq5s7g6ihd4xd4w7t7rbb32n
+F | G:7d1e4a90-3b62-4c58-9f0d-5e8a2b7c1d36 | example-format | 2026-03-05 | -12500 | Example Bakery | <absent> | 1 | SLS2-m3gsnfc56yxetwyfukcxqvvjaj
+# Added after the review of G-47: a Bank Account of a File Format with its balance from a Data Provider (the form B:).
+F | B:16:example-provider13:ACC-BALANCE-3 | example-format | 2026-03-05 | -12500 | Example Bakery | <absent> | 1 | SLS2-4xnoydckme7fb4xmg46yw6jook
+U | SLS2-j6h24pewyfrvqhiyuqhgfa4vjk | 1 | SLS2-pl6pxs56ovf77v4xhdvuvvbsf2

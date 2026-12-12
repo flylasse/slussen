@@ -21,8 +21,16 @@ import java.time.LocalDate
  * `bank_transaction`, `unreadable_transaction` and `transfer_description` (transactions plan Phase 5) with
  * [SlussenMigrations.MIGRATION_3_4], which fills the default Description lists; version 5 adds the technical table
  * `budget_read_state` with the Budget App read cursor (ADR-002 §2; transactions plan Phase 7a) with
- * [SlussenMigrations.MIGRATION_4_5]. Every later schema change, also a table a
- * later slice adds, raises the version by one, commits its schema file and adds a Migration from the version before.
+ * [SlussenMigrations.MIGRATION_4_5]; version 6 adds every remaining table of the entity model and of ADR-002 §2
+ * (`review_decision`, `upload_plan`, `eligible_transaction`, `sent_record`, `transfer_counterpart`, `upload_plan_item`,
+ * `transaction_file`) and lets `transfer.outflow_budget_account_id` be empty (S-B-05; build-out plan §3) with
+ * [SlussenMigrations.MIGRATION_5_6], which rebuilds `transfer` and keeps every Transfer and Transfer Leg; version 7 adds
+ * `bank_account.import_identifier_key` (S-B-101) with [SlussenMigrations.MIGRATION_6_7], which gives every Bank Account
+ * its key and rewrites the stored Import Identifiers to version 2 while no Sent Record exists, all or nothing; version 8 adds
+ * `operator_settings.matching_date_window_days` (S-B-116) with [SlussenMigrations.MIGRATION_7_8], empty for the one record.
+ * Every later
+ * schema change, also a table a later slice adds, raises the version by one, commits its schema file and adds a Migration
+ * from the version before.
  */
 @Database(
     entities = [
@@ -48,8 +56,15 @@ import java.time.LocalDate
         FirstUploadMatchingEntity::class,
         CoordinatorStateEntity::class,
         BudgetReadStateEntity::class,
+        ReviewDecisionEntity::class,
+        UploadPlanEntity::class,
+        EligibleTransactionEntity::class,
+        SentRecordEntity::class,
+        TransferCounterpartEntity::class,
+        UploadPlanItemEntity::class,
+        TransactionFileEntity::class,
     ],
-    version = 5,
+    version = 8,
     exportSchema = true,
 )
 @TypeConverters(StorageConverters::class)
@@ -69,6 +84,15 @@ abstract class SlussenDatabase : RoomDatabase() {
     abstract fun coordinator(): CoordinatorDao
 
     abstract fun budgetAppCopy(): BudgetAppCopyDao
+
+    /** O-4's pruning after a complete first read (UC-003 BR-004); no table of its own. */
+    abstract fun copyPruning(): CopyPruningDao
+
+    abstract fun reviewDecisions(): ReviewDecisionDao
+
+    abstract fun uploads(): UploadDao
+
+    abstract fun transactionFiles(): TransactionFileDao
 }
 
 /** `OPERATOR_SETTINGS` (entity model): exactly one record. Ranges and defaults are rules of the core. */
@@ -95,6 +119,11 @@ data class OperatorSettingsEntity(
     @ColumnInfo(name = "backup_warning_percent") val backupWarningPercent: Int,
     @ColumnInfo(name = "detailed_logging") val detailedLogging: Boolean,
     @ColumnInfo(name = "upload_as_cleared") val uploadAsCleared: Boolean,
+    /**
+     * Version 8 (S-B-116): the Matching Date Window the Operator set, or none, so that the one record of version 7 gets
+     * none and the value the Budget App's part declares applies (UC-010 BR-012); no value of the core is written here.
+     */
+    @ColumnInfo(name = "matching_date_window_days") val matchingDateWindowDays: Int?,
 )
 
 /** `DATA_PROVIDER` (entity model). */
@@ -159,7 +188,13 @@ data class BudgetAccountEntity(
     @ColumnInfo(name = "balance_read_at") val balanceReadAt: Instant?,
 )
 
-/** `BANK_ACCOUNT` (entity model); `generated_identifier` has a unique index and never changes (ADR-002 §2). */
+/**
+ * `BANK_ACCOUNT` (entity model); `generated_identifier` has a unique index and never changes (ADR-002 §2).
+ * `import_identifier_key` (S-B-101) is the last column, where `ALTER TABLE ... ADD COLUMN` of [SlussenMigrations.MIGRATION_6_7]
+ * puts it, so that a migrated `slussen.db` holds the same table as a new one. It is written only by O-15
+ * ([ConnectionDao.add]) and once by that Migration, never by an update (ADR-008 §2a); no index makes it unique, the core
+ * does (`IdentifierKeys.unique`). [toString] shows neither it nor the identification, which are sensitive.
+ */
 @Entity(
     tableName = "bank_account",
     indices = [
@@ -205,7 +240,10 @@ data class BankAccountEntity(
     @ColumnInfo(name = "retired") val retired: Boolean,
     @ColumnInfo(name = "funded_by_budget_account_id") val fundedByBudgetAccountId: Long?,
     @ColumnInfo(name = "transfer_partner_budget_account_id") val transferPartnerBudgetAccountId: Long?,
-)
+    @ColumnInfo(name = "import_identifier_key") val importIdentifierKey: String?,
+) {
+    override fun toString(): String = "BankAccountEntity(id=$id)"
+}
 
 /** `ACCOUNT_MAPPING` (entity model): a Bank Account has at most one, a Budget Account receives through at most one. */
 @Entity(
@@ -341,8 +379,9 @@ data class BudgetAppTransactionEntity(
 
 /**
  * `TRANSFER` (entity model): a movement of money between two Budget Accounts of one Budget, with its Transfer Legs in
- * `bank_transaction.transfer_id`; `amount` in thousandths of the currency unit. That both sides differ and lie in one
- * Budget is a rule of the core (ADR-002 §2).
+ * `bank_transaction.transfer_id`; `amount` in thousandths of the currency unit. Since schema version 6 the outflow side
+ * may be empty: only for a Guessed Transfer for which Slussen proposes no paying Budget Account (S-B-05, UC-005 A8). When
+ * it may be empty, and that both sides differ and lie in one Budget, are rules of the core (ADR-002 §2).
  */
 @Entity(
     tableName = "transfer",
@@ -354,7 +393,7 @@ data class BudgetAppTransactionEntity(
 )
 data class TransferEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    @ColumnInfo(name = "outflow_budget_account_id") val outflowBudgetAccountId: Long,
+    @ColumnInfo(name = "outflow_budget_account_id") val outflowBudgetAccountId: Long?,
     @ColumnInfo(name = "inflow_budget_account_id") val inflowBudgetAccountId: Long,
     @ColumnInfo(name = "amount") val amount: Long,
     @ColumnInfo(name = "transfer_type") val transferType: String,
@@ -482,7 +521,9 @@ data class CoordinatorStateEntity(
  * The technical table `budget_read_state` of ADR-002 §2: the opaque `ChangeCursor` of ADR-001 §4.2.3 of one Budget, which
  * lets every later read take all changes since the previous read (UC-003 BR-016), and whether the next read owes the read
  * period as well, set when a served Budget gains a Budget Account (S-T-18). Written by O-4, together with the copy it read
- * (BR-020); `period_read_owed` is set by UC-013.
+ * (BR-020); `period_read_owed` is set by UC-013. `read_period_days` is how many days back the last read of the read
+ * period reached (a first read, or a read of the period owed), empty for a row from before version 8 or not yet read so;
+ * a start under a longer read period, or with none stored, owes the read (UC-003 BR-016; S-B-116, proposed).
  */
 @Entity(
     tableName = "budget_read_state",
@@ -492,4 +533,5 @@ data class BudgetReadStateEntity(
     @PrimaryKey @ColumnInfo(name = "budget_id") val budgetId: Long,
     @ColumnInfo(name = "change_cursor") val changeCursor: String,
     @ColumnInfo(name = "period_read_owed", defaultValue = "0") val periodReadOwed: Boolean = false,
+    @ColumnInfo(name = "read_period_days") val readPeriodDays: Int? = null,
 )

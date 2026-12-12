@@ -303,7 +303,7 @@
 </div>
 </div>
 <div class="state" id="open">
-<div class="step-label"><span class="n">UC-008 1–3</span><p><b>Opening Slussen.</b> The Overview tab: every Budget with its Eligible Transactions, its Bank Transactions waiting for a decision and whether any Source or Bank Account is blocked, plus every Bank Consent inside the consent warning lead time with its renew action. “Fetch all Data Providers” stands above the Budget cards, where it is seen without scrolling (P9-14). <i>Build state, not part of the use case:</i> while UC-001 steps 7–10 are not built, one line under it says what a Fetch does in this build. The version that fetches Bank Transactions but uploads nothing: <a href="#open-this-build">opening Slussen after the upgrade</a>.</p></div>
+<div class="step-label"><span class="n">UC-008 1–3</span><p><b>Opening Slussen.</b> The Overview tab: every Budget with its Eligible Transactions, its Bank Transactions waiting for a decision and whether any Source or Bank Account is blocked, plus every Bank Consent inside the consent warning lead time with its renew action. “Fetch all Data Providers” stands above the Budget cards, where it is seen without scrolling (P9-14).</p></div>
 <div class="phone">
 <div class="screen-title">Slussen</div>
 <p class="screen-sub">Overview · 2026-10-15 14:32 · device time</p>
@@ -334,7 +334,7 @@
 </div>
 </div>
 <div class="state" id="notification">
-<div class="step-label"><span class="n">UC-001 A12</span><p><b>After a Scheduled Fetch</b> (outside the app). The New Transaction Notification and the badge on the app icon.</p></div>
+<div class="step-label"><span class="n">UC-001 A12</span><p><b>After a Scheduled Fetch</b> (outside the app). The New Transaction Notification and the badge on the app icon: the sum of the Overview's counts of every Budget (UC-001 BR-014). Tapping it opens the Overview. When notifications are not allowed: <a href="#notification-ask">the one question</a> and <a href="settings.html#notifications-off">the line on Settings</a>.</p></div>
 <div class="phone">
 <div class="screen-title">Android</div>
 <p class="screen-sub">Lock screen and launcher</p>
@@ -355,6 +355,17 @@
 
 </div>
 </div>
+<div class="state" id="notification-ask">
+<div class="step-label"><span class="n">UC-001 BR-014</span><p><b>The one question about notifications</b> (UC-001 BR-014). The Overview opens while the Fetch Schedule is above 0, Slussen's notifications are not allowed and the device has no answer of the Operator to that question yet: Slussen asks the device's question, over the Overview. Allow: the notification shows the number the next time Slussen works it out (at every start and after every operation). Don't allow: the device has the Operator's answer, the question is not asked again, and Settings says that the number is not shown (<a href="settings.html#notifications-off">the line on Settings</a>). Closed without an answer, it is asked at the next opening; after a reinstall, once more. Slussen keeps nothing of its own about the question.</p></div>
+<div class="phone">
+<div class="screen-title">Slussen</div>
+<p class="screen-sub">Overview · 2026-10-15 14:32 · device time</p>
+<div class="body">
+<div class="ghost"><a class="btn primary" href="budget.html#fetch-states">Fetch all Data Providers</a><div class="card"><div class="bh"><span class="nm">Household</span> <span class="chip grey">USD</span></div><div class="bh"><span class="meta">Eligible 9 · waiting for a decision 9</span></div></div></div><div class="scrim"></div><div class="dialog" style="position:absolute;left:12px;right:12px;top:90px;margin:0"><h4>Allow Slussen to send you notifications?</h4><p class="small muted">The device's own question. Slussen shows one silent notification: the number of Bank Transactions waiting for an Upload Plan or your Review Decision.</p><div class="actions"><a class="c" href="settings.html#notifications-off">Don't allow</a> <a class="ok" href="#notification">Allow</a></div></div>
+</div>
+<div class="nav"><a class="tab on" href="overview.html"><span class="ic">◎</span> Overview</a> <a class="tab" href="budget.html#household"><span class="cur">USD</span> Household<span class="bdg ">9</span></a> <a class="tab" href="budget.html#summer-house"><span class="cur">EUR</span> Summer House<span class="bdg warn">!</span></a> <a class="tab" href="budget.html#care-fund"><span class="cur">USD</span> Care Fund</a> <a class="tab" href="settings.html#list"><span class="ic">⚙</span> Settings</a></div>
+</div>
+</div>
 </div>
 </section><section>
 <h2>Start states</h2>
@@ -372,7 +383,7 @@
 </div>
 </div>
 <div class="state" id="first-run-next">
-<div class="step-label"><span class="n">UC-008 A10 · BR-011</span><p><b>Later on the first run</b>: the Budgets are chosen; the card now names the next thing, a Data Provider's Fetch or Bank Consent. <i>Build state, not part of the use case:</i> while Bank Consents (UC-007) are not built, the card names no Bank Consent as the next thing; it names the Fetch, and says that a Data Provider which needs a Bank Consent waits for Bank Consents, which are not in this build yet (P9-13, issue #16).</p></div>
+<div class="step-label"><span class="n">UC-008 A10 · BR-011</span><p><b>Later on the first run</b>: the Budgets are chosen; the card now names the next thing, a Data Provider's Fetch or Bank Consent.</p></div>
 <div class="phone">
 <div class="screen-title">Slussen</div>
 <p class="screen-sub">Overview</p>
@@ -383,25 +394,25 @@
 </div>
 </div>
 <div class="state" id="first-added">
-<div class="step-label"><span class="n">UC-013 15 · UC-008 1 · A8</span><p><b>After the first Bank Accounts are added</b>: the Overview is as UC-008 describes, here with the First Upload Matching of the new installation open (A8, BR-009): blue, plain information, never red. <i>Build state, not part of the use case:</i> while the Comparison (UC-003) is not built, the card adds the line “Matching with YNAB comes in a later version; until then nothing is uploaded.” (O-P2-09).</p></div>
+<div class="step-label"><span class="n">UC-013 15 · UC-008 1 · A8</span><p><b>After the first Bank Accounts are added</b>: the Overview is as UC-008 describes, here with the First Upload Matching of the new installation open (A8, BR-009): blue, plain information, never red.</p></div>
 <div class="phone">
 <div class="screen-title">Slussen</div>
 <p class="screen-sub">Overview</p>
 <div class="body">
-<div class="snack" style="margin:0 0 9px"><span>Bank Accounts added: 4 · fetched from the next Fetch</span></div><a class="banner blue" href="first-upload-matching.html#new-installation"><span class="txt"><b>Uploads wait for First Upload Matching</b> <span class="d">Before Slussen uploads anything, it compares the transactions it fetched with what is already in YNAB and marks every match, so that no transaction ends up in YNAB twice. You look at the result and confirm; until then nothing is uploaded. Fetching works as usual.</span> <span class="d">This is a new installation. Your earlier importer, YNAB's own bank import or you by hand may already have added some of these transactions to YNAB.</span></span> <span class="cta-btn">Start First Upload Matching</span></a><a class="btn primary" href="budget.html#fetch-states">Fetch all Data Providers</a><div class="card"><div class="bh"><span class="nm">Household</span> <span class="chip grey">USD</span></div><div class="bh"><span class="meta">No Fetch yet</span></div><div class="tagrow"><span class="chip blue">Uploads wait for First Upload Matching</span></div></div><div class="card"><div class="bh"><span class="nm">Summer House</span> <span class="chip grey">EUR</span></div><div class="bh"><span class="meta">No Fetch yet</span></div><div class="tagrow"><span class="chip blue">Uploads wait for First Upload Matching</span></div></div><div class="card"><div class="bh"><span class="nm">Care Fund</span> <span class="chip grey">USD</span></div><div class="bh"><span class="meta">No Fetch yet</span></div><div class="tagrow"><span class="chip blue">Uploads wait for First Upload Matching</span></div></div>
+<div class="snack" style="margin:0 0 9px"><span>Bank Accounts added: 4 · fetched from the next Fetch</span></div><a class="banner blue" href="first-upload-matching.html#new-installation"><span class="txt"><b>Uploads wait for First Upload Matching</b> <span class="d">Before Slussen uploads anything, it compares the transactions it fetched with what is already in YNAB and marks every match, so that what is already there is not uploaded again; a transaction that resembles one typed there waits for your review. You look at the result and confirm; until then nothing is uploaded. Fetching works as usual. A transaction you deleted in YNAB after Slussen had uploaded it may come back there once, waiting for your approval; delete it again.</span> <span class="d">This is a new installation. Your earlier importer, YNAB's own bank import or you by hand may already have added some of these transactions to YNAB.</span></span> <span class="cta-btn">Start First Upload Matching</span></a><a class="btn primary" href="budget.html#fetch-states">Fetch all Data Providers</a><div class="card"><div class="bh"><span class="nm">Household</span> <span class="chip grey">USD</span></div><div class="bh"><span class="meta">No Fetch yet</span></div><div class="tagrow"><span class="chip blue">Uploads wait for First Upload Matching</span></div></div><div class="card"><div class="bh"><span class="nm">Summer House</span> <span class="chip grey">EUR</span></div><div class="bh"><span class="meta">No Fetch yet</span></div><div class="tagrow"><span class="chip blue">Uploads wait for First Upload Matching</span></div></div><div class="card"><div class="bh"><span class="nm">Care Fund</span> <span class="chip grey">USD</span></div><div class="bh"><span class="meta">No Fetch yet</span></div><div class="tagrow"><span class="chip blue">Uploads wait for First Upload Matching</span></div></div>
 </div>
 <div class="nav"><a class="tab on" href="overview.html"><span class="ic">◎</span> Overview</a> <a class="tab" href="budget.html#household"><span class="cur">USD</span> Household</a> <a class="tab" href="budget.html#summer-house"><span class="cur">EUR</span> Summer House</a> <a class="tab" href="budget.html#care-fund"><span class="cur">USD</span> Care Fund</a> <a class="tab" href="settings.html#list"><span class="ic">⚙</span> Settings</a></div>
 </div>
 </div>
 <div class="state" id="recovery">
-<div class="step-label"><span class="n">UC-008 A8</span><p><b>First Upload Matching open</b>, here after a restore from a device backup. After a restore, a start from the last good copy or a new installation, every opening shows the same explanation and one reason line for the cause (BR-009). Amber after a restore or damaged data, blue after a new installation (<a href="#first-added">after the first Bank Accounts are added</a>); never red: it holds Uploads back and is not an error. <i>Build state:</i> while the Comparison (UC-003) is not built, the card adds “Matching with YNAB comes in a later version; until then nothing is uploaded.”</p></div>
+<div class="step-label"><span class="n">UC-008 A8</span><p><b>First Upload Matching open</b>, here after a restore from a device backup. After a restore, a start from the last good copy or a new installation, every opening shows the same explanation and one reason line for the cause (BR-009). Amber after a restore or damaged data, blue after a new installation (<a href="#first-added">after the first Bank Accounts are added</a>); never red: it holds Uploads back and is not an error.</p></div>
 <div class="phone">
 <div class="screen-title">Slussen</div>
 <p class="screen-sub">Overview · restored from a device backup</p>
 <div class="body">
 
 <a class="banner" href="first-upload-matching.html#open"><span class="txt"><b>Uploads wait for First Upload Matching</b>
-<span class="d">Before Slussen uploads anything, it compares the transactions it fetched with what is already in YNAB and marks every match, so that no transaction ends up in YNAB twice. You look at the result and confirm; until then nothing is uploaded. Fetching works as usual.</span>
+<span class="d">Before Slussen uploads anything, it compares the transactions it fetched with what is already in YNAB and marks every match, so that what is already there is not uploaded again; a transaction that resembles one typed there waits for your review. You look at the result and confirm; until then nothing is uploaded. Fetching works as usual. A transaction you deleted in YNAB after Slussen had uploaded it may come back there once, waiting for your approval; delete it again.</span>
 <span class="d">Slussen was restored from a backup. It may have uploaded transactions after the backup was made that its records no longer show.</span></span>
 <span class="cta-btn">Start First Upload Matching</span></a>
 <div class="banner"><span class="txt"><b>Bank Consents are not restored</b> <span class="d">Grant the Bank Consent of Aurora Bank and of Vesta Sparbank again.</span></span> <a class="cta-btn" href="connections.html#enable-banking">Bank Consents</a></div>
@@ -414,14 +425,16 @@
 </div>
 </div>
 <div class="state" id="damaged">
-<div class="step-label"><span class="n">UC-008 A1</span><p><b>Stored data damaged</b>, not Decision-Critical Data: a notice only.</p></div>
+<div class="step-label"><span class="n">UC-008 A1 · BR-012</span><p><b>Stored data damaged</b>, not Decision-Critical Data, here both such parts: a notice each, with what the part started from and the next action or that none is needed; no First Upload Matching.</p></div>
 <div class="phone">
 <div class="screen-title">Slussen</div>
 <p class="screen-sub">Overview</p>
 <div class="body">
 
 <div class="banner grey"><span class="txt"><b>Stored data could not be read: Decision Journal</b>
-<span class="d">Started from its last good copy · Uploads not affected</span></span></div>
+<span class="d">Started empty: the Decision Journal has no last good copy · the unreadable original is kept on this device · nothing else is affected, no action is needed</span></span></div>
+<div class="banner grey"><span class="txt"><b>Stored data could not be read: service credentials, Bank Consents and Offered Bank Accounts</b>
+<span class="d">Started empty: this part has no last good copy · the unreadable original is kept on this device · enter the credentials of each service again in Settings and grant each Bank Consent again; the Offered Bank Accounts come back with the next Fetch or Bank Consent</span></span></div>
 <a class="card amber" href="budget.html#household" style="display:block">
   <div class="bh"><span class="nm">Household</span> <span class="chip grey">USD</span> <span class="r dot amber"></span></div>
   <div class="bh"><span class="meta">Eligible 9 · waiting for a decision 9</span></div>
@@ -442,30 +455,30 @@
 </div>
 </div>
 <div class="state" id="damaged-critical">
-<div class="step-label"><span class="n">UC-008 A1</span><p><b>Decision-Critical Data damaged:</b> the notice names the part, and First Upload Matching opens (cause Last Good Copy, BR-009): amber, a caution, never red.</p></div>
+<div class="step-label"><span class="n">UC-008 A1 · BR-012</span><p><b>Decision-Critical Data damaged:</b> the notice names the part, says that the Operator Settings and decisions went back to the last good copy too (S-B-115, proposed), and First Upload Matching opens (cause Last Good Copy, BR-009): amber, a caution, never red.</p></div>
 <div class="phone">
 <div class="screen-title">Slussen</div>
 <p class="screen-sub">Overview</p>
 <div class="body">
 
-<div class="banner grey"><span class="txt"><b>Stored data could not be read: Bank Transactions and Sent Record</b>
-<span class="d">Started from the last good copy</span></span></div>
+<div class="banner grey"><span class="txt"><b>Stored data could not be read: stored transactions, decisions and settings</b>
+<span class="d">Started from its last good copy, made at an earlier start · the unreadable original is kept on this device · your Operator Settings and decisions went back to that copy too · check in Settings that your Budgets, Bank Accounts and Account Mappings are as you left them, and see First Upload Matching below</span></span></div>
 <a class="banner" href="first-upload-matching.html#last-good-copy"><span class="txt"><b>Uploads wait for First Upload Matching</b>
-<span class="d">Before Slussen uploads anything, it compares the transactions it fetched with what is already in YNAB and marks every match, so that no transaction ends up in YNAB twice. You look at the result and confirm; until then nothing is uploaded. Fetching works as usual.</span>
+<span class="d">Before Slussen uploads anything, it compares the transactions it fetched with what is already in YNAB and marks every match, so that what is already there is not uploaded again; a transaction that resembles one typed there waits for your review. You look at the result and confirm; until then nothing is uploaded. Fetching works as usual. A transaction you deleted in YNAB after Slussen had uploaded it may come back there once, waiting for your approval; delete it again.</span>
 <span class="d">Slussen's records could not be read, so it started from its last good copy, or from empty records when it had none. Anything uploaded after that copy was made is not in its records.</span></span> <span class="cta-btn">Start First Upload Matching</span></a>
 </div>
 <div class="nav"><a class="tab on" href="overview.html"><span class="ic">◎</span> Overview</a> <a class="tab" href="budget.html#household"><span class="cur">USD</span> Household<span class="bdg ">9</span></a> <a class="tab" href="budget.html#summer-house"><span class="cur">EUR</span> Summer House<span class="bdg warn">!</span></a> <a class="tab" href="budget.html#care-fund"><span class="cur">USD</span> Care Fund</a> <a class="tab" href="settings.html#list"><span class="ic">⚙</span> Settings</a></div>
 </div>
 </div>
 <div class="state" id="backup-warning">
-<div class="step-label"><span class="n">UC-008 A7</span><p><b>Backup size warning</b>, shown at every opening while it holds.</p></div>
+<div class="step-label"><span class="n">UC-008 A7 · BR-010</span><p><b>Backup size warning</b>, shown at every opening while it holds. It says honestly what a lost phone loses since the last backup, and that First Upload Matching only prevents duplicates; there is no retention rule (S-B-114, proposed).</p></div>
 <div class="phone">
 <div class="screen-title">Slussen</div>
 <p class="screen-sub">Overview</p>
 <div class="body">
 
 <div class="banner"><span class="txt"><b>Backed-up data nears Android's backup limit</b>
-<span class="d">21.3 MB of 25 MB, Android's limit · above it Android backs up nothing</span></span></div>
+<span class="d">21.3 MB of 25 MB, Android's limit · above it Android backs up nothing · Slussen goes on working, but a lost phone then loses everything changed since the last backup: Account Mappings, Operator Settings and decisions; First Upload Matching only prevents duplicates · Slussen has no action that makes it smaller</span></span></div>
 <a class="card amber" href="budget.html#household" style="display:block">
   <div class="bh"><span class="nm">Household</span> <span class="chip grey">USD</span> <span class="r dot amber"></span></div>
   <div class="bh"><span class="meta">Eligible 9 · waiting for a decision 9</span></div>
@@ -488,37 +501,9 @@
 </div>
 </section>
 <section>
-<h2>This version: Bank Transactions, compared, nothing uploaded</h2>
-<p class="lede">The Overview of the version that fetches Bank Transactions and compares them with YNAB but uploads nothing (transactions plan §1). These states stand next to the full-product states above, which stay the target of later versions (UX-D1). Each says what this version does not do yet, that nothing is uploaded and that no action is needed for it now.</p>
+<h2>One Budget not read</h2>
+<p class="lede">Read YNAB again when one Budget could not be read: its statuses keep the time of its last successful read (UC-003 A1).</p>
 <div class="flow">
-<div class="state" id="open-this-build">
-<div class="step-label"><span class="n">UC-008 1–3 · A2 · A8 · UC-001 A11</span><p><b>Opening Slussen after the upgrade</b>, set up as before, after the first Fetch of all Data Providers. Each Budget names what its counts count and when its statuses were given; the outdated Account Balance names its remedy. <i>Build state, not part of the use case:</i> while Uploads (UC-006), First Upload Matching's confirmation, Bank Consents (UC-007) and Transaction Files (UC-002) are not built, one line under Fetch all says what a Fetch does in this version; the First Upload Matching card offers no Start and says that no action is needed now; Summer House and Care Fund say what waits for a later version. The full product: <a href="#open">Opening Slussen</a>.</p></div>
-<div class="phone">
-<div class="screen-title">Slussen</div>
-<p class="screen-sub">Overview · 2026-10-15 13:30 · device time</p>
-<div class="body">
-<div class="bh" style="margin:0 4px 8px"><span class="meta">YNAB · read 13:21 <a href="budget.html#ynab-read-states" style="color:var(--app-blue)">⟳ Read YNAB again</a></span></div>
-<a class="btn primary" href="#fetch-all-states">Fetch all Data Providers</a>
-<p class="note">A Fetch brings in the Bank Transactions and compares them with YNAB. Nothing is uploaded in this version.</p>
-<div class="banner blue"><span class="txt"><b>Uploads wait for First Upload Matching</b> <span class="d">First Upload Matching comes with Uploads in a later version. Nothing is uploaded until then, and no action is needed now.</span></span></div>
-<a class="card amber" href="budget.html#household-this-build" style="display:block">
-  <div class="bh"><span class="nm">Household</span> <span class="chip grey">USD</span> <span class="r dot amber"></span></div>
-  <div class="bh"><span class="meta">Statuses as of 13:21 · Eligible Transactions, for a later Upload Plan: 8 · waiting for a later decision: 7</span></div>
-  <div class="tagrow"><span class="chip amber">Guessed Transfers: 2</span> <span class="chip amber">Pinecrest Home Card: Account Balance outdated</span></div>
-  <div class="src-note">Fetch again later for a newer Account Balance; nothing else is needed now.</div>
-</a>
-<a class="card" href="budget.html#summer-house-this-build" style="display:block">
-  <div class="bh"><span class="nm">Summer House</span> <span class="chip grey">EUR</span> <span class="r dot grey"></span></div>
-  <div class="bh"><span class="meta">Its Bank Accounts wait for Bank Consents, which come in a later version · no action is needed now</span></div>
-</a>
-<a class="card" href="budget.html#care-fund-this-build" style="display:block">
-  <div class="bh"><span class="nm">Care Fund</span> <span class="chip grey">USD</span> <span class="r dot"></span></div>
-  <div class="bh"><span class="meta">Statuses as of 13:21 · Account Balance only: Transaction Files come in a later version · no action is needed now</span></div>
-</a>
-</div>
-<div class="nav"><a class="tab on" href="overview.html#open-this-build"><span class="ic">◎</span> Overview</a> <a class="tab" href="budget.html#household-this-build"><span class="cur">USD</span> Household</a> <a class="tab" href="budget.html#summer-house-this-build"><span class="cur">EUR</span> Summer House</a> <a class="tab" href="budget.html#care-fund-this-build"><span class="cur">USD</span> Care Fund</a> <a class="tab" href="settings.html#list-this-build"><span class="ic">⚙</span> Settings</a></div>
-</div>
-</div>
 <div class="state" id="read-one-failed">
 <div class="step-label"><span class="n">UC-003 A1 · failure postconditions · UC-008 1</span><p><b>Read YNAB again, with one Budget not read.</b> Care Fund was read at 13:42; Household was not, so its statuses keep the time of its last successful read and are not shown as current. The YNAB line says so and offers the read again; no Bank Fetch is needed.</p></div>
 <div class="phone">
@@ -527,37 +512,26 @@
 <div class="body">
 <div class="bh" style="margin:0 4px 8px"><span class="meta"><span style="color:var(--app-amber)">YNAB · read 13:42 · Household not read</span> <a href="budget.html#ynab-read-states" style="color:var(--app-blue)">⟳ Read YNAB again</a></span></div>
 <a class="btn primary" href="#fetch-all-states">Fetch all Data Providers</a>
-<a class="card amber" href="budget.html#household-this-build" style="display:block">
+<a class="card amber" href="budget.html#household" style="display:block">
   <div class="bh"><span class="nm">Household</span> <span class="chip grey">USD</span> <span class="r dot amber"></span></div>
   <div class="bh"><span class="meta">Statuses as of 13:21, its last successful read · the read of 13:42 failed: no answer</span></div>
-  <div class="bh"><span class="meta">From that read: Eligible Transactions 8 · waiting for a later decision 7</span></div>
+  <div class="bh"><span class="meta">From that read: Eligible 8 · waiting for a decision 7</span></div>
   <div class="src-note">Read YNAB again to bring them up to date; nothing else is needed.</div>
 </a>
-<a class="card" href="budget.html#summer-house-this-build" style="display:block">
+<a class="card" href="budget.html#summer-house" style="display:block">
   <div class="bh"><span class="nm">Summer House</span> <span class="chip grey">EUR</span> <span class="r dot grey"></span></div>
-  <div class="bh"><span class="meta">Its Bank Accounts wait for Bank Consents, which come in a later version · no action is needed now</span></div>
+  <div class="bh"><span class="meta">Statuses as of 13:42 · Eligible 2 · waiting for a decision 2</span></div>
 </a>
-<a class="card" href="budget.html#care-fund-this-build" style="display:block">
+<a class="card" href="budget.html#care-fund" style="display:block">
   <div class="bh"><span class="nm">Care Fund</span> <span class="chip grey">USD</span> <span class="r dot"></span></div>
   <div class="bh"><span class="meta">Statuses as of 13:42</span></div>
 </a>
 </div>
-<div class="nav"><a class="tab on" href="overview.html#open-this-build"><span class="ic">◎</span> Overview</a> <a class="tab" href="budget.html#household-this-build"><span class="cur">USD</span> Household</a> <a class="tab" href="budget.html#summer-house-this-build"><span class="cur">EUR</span> Summer House</a> <a class="tab" href="budget.html#care-fund-this-build"><span class="cur">USD</span> Care Fund</a> <a class="tab" href="settings.html#list-this-build"><span class="ic">⚙</span> Settings</a></div>
-</div>
-</div>
-<div class="state" id="first-run-next-this-build">
-<div class="step-label"><span class="n">UC-008 A10 · BR-011</span><p><b>Later on the first run</b>, in this version: the card names the Fetch of SimpleFIN as the next thing, and says that a Data Provider which needs a Bank Consent waits for a later version, so no setup step that cannot work is proposed. <i>Build state, not part of the use case:</i> as in <a href="#first-run-next">the full product's state</a> but without “or grant a Bank Consent”.</p></div>
-<div class="phone">
-<div class="screen-title">Slussen</div>
-<p class="screen-sub">Overview</p>
-<div class="body">
-<a class="card blue" href="connections.html#first-fetch" style="display:block"><div class="bh"><span class="nm">Set up Slussen in Settings</span></div><p class="note" style="margin-top:4px">Next: <b>fetch SimpleFIN</b></p><p class="note">Its Bank Accounts are then imported and mapped in Account Mappings.</p><p class="note">Enable Banking needs Bank Consents, which come in a later version; no action is needed for it now.</p><span class="cta">Open SimpleFIN</span></a>
-</div>
-<div class="nav"><a class="tab on" href="overview.html#first-run-next-this-build"><span class="ic">◎</span> Overview</a> <a class="tab" href="settings.html#nothing-imported"><span class="ic">⚙</span> Settings</a></div>
+<div class="nav"><a class="tab on" href="#open"><span class="ic">◎</span> Overview</a> <a class="tab" href="budget.html#household"><span class="cur">USD</span> Household</a> <a class="tab" href="budget.html#summer-house"><span class="cur">EUR</span> Summer House</a> <a class="tab" href="budget.html#care-fund"><span class="cur">USD</span> Care Fund</a> <a class="tab" href="settings.html#list"><span class="ic">⚙</span> Settings</a></div>
 </div>
 </div>
 </div>
-</section><section id="fetch-all-states" class="state"><h2>Fetch all Data Providers: the button answers back</h2><p class="lede">The Overview's “Fetch all Data Providers” keeps its place and its name through the whole action: the Fetch of each Data Provider, then the read of YNAB for every Budget (UC-001 A11, UC-003). Its last state tells complete success, data served during the Fetch Cooldown and a partial result apart, and leads to the Bank Accounts concerned (NFR-023). The same states appear on a Budget tab's Fetch (<a href="budget.html#fetch-states">button states</a>) and on the SimpleFIN page (<a href="connections.html#simplefin-fetching">in place</a>).</p><div class="gallery"><div class="st"><h4>Ready</h4><p>Fetches every Data Provider that can be fetched, then reads YNAB. In this version Enable Banking waits for Bank Consents and is left out.</p><div class="stage"><span class="btn primary">Fetch all Data Providers</span></div></div><div class="st"><h4>Waiting for the running operation</h4><p>Shown at once, before anything is sent (ADR-007).</p><div class="stage"><span class="btn busy"><span class="spin"></span> Fetch all · waits for: Reading YNAB</span></div></div><div class="st"><h4>Fetching</h4><p>One Data Provider after the other.</p><div class="stage"><span class="btn busy"><span class="spin"></span> Fetch all · fetching SimpleFIN</span></div></div><div class="st"><h4>Reading YNAB</h4><p>The Comparison of every Budget; no Bank is contacted any more.</p><div class="stage"><span class="btn busy"><span class="spin"></span> Fetch all · reading YNAB · Budgets: 2 of 3</span></div></div><div class="st"><h4>Done</h4><p>Every Bank Account fetched, every Budget compared.</p><div class="stage"><span class="btn done">✓ All fetched 13:20 · YNAB read 13:21</span></div></div><div class="st"><h4>Served from the Fetch Cooldown (UC-001 A2)</h4><p>Nothing new was asked for; YNAB was still read.</p><div class="stage"><span class="btn cool">✓ SimpleFIN from the Fetch of 13:20 · contacts it again from 14:20 · YNAB read 13:45</span></div></div><div class="st"><h4>Partly fetched (UC-001 A8, A19, A20)</h4><p>Each Bank Account that was not fetched is named and leads to its Blocked Reason.</p><div class="stage"><span class="btn warn">Fetched 13:20 · YNAB read 13:21 · not fetched: 3</span><br><a class="small" href="budget.html#not-delivered" style="color:var(--app-blue)">Kestrel Reserve: not delivered ›</a><br><a class="small" href="budget.html#sign-in-needed" style="color:var(--app-blue)">Pinecrest Card Co.: sign-in needed ›</a></div></div><div class="st"><h4>Failed (UC-001 A6)</h4><p>Stored data kept; YNAB still read; fetch again at any time.</p><div class="stage"><span class="btn danger">SimpleFIN failed 14:05 · no answer · YNAB read 14:05</span> <span class="btn">Fetch again</span></div></div><div class="st"><h4>YNAB not read (UC-003 A1)</h4><p>The Bank Transactions are stored; their statuses wait for a read of YNAB.</p><div class="stage"><a class="btn warn" href="budget.html#first-read-failed">✓ Fetched 13:20 · YNAB not read · Read YNAB again</a></div></div></div></section>
+</section><section id="fetch-all-states" class="state"><h2>Fetch all Data Providers: the button answers back</h2><p class="lede">The Overview's “Fetch all Data Providers” keeps its place and its name through the whole action: the Fetch of each Data Provider, then the read of YNAB for every Budget (UC-001 A11, UC-003). Its last state tells complete success, data served during the Fetch Cooldown and a partial result apart, and leads to the Bank Accounts concerned (NFR-023). The same states appear on a Budget tab's Fetch (<a href="budget.html#fetch-states">button states</a>) and on the SimpleFIN page (<a href="connections.html#simplefin-fetching">in place</a>).</p><div class="gallery"><div class="st"><h4>Ready</h4><p>Fetches every Data Provider that can be fetched, then reads YNAB. A Bank without a valid Bank Consent is left out and not contacted.</p><div class="stage"><span class="btn primary">Fetch all Data Providers</span></div></div><div class="st"><h4>Waiting for the running operation</h4><p>Shown at once, before anything is sent (ADR-007).</p><div class="stage"><span class="btn busy"><span class="spin"></span> Fetch all · waits for: Reading YNAB</span></div></div><div class="st"><h4>Fetching</h4><p>One Data Provider after the other.</p><div class="stage"><span class="btn busy"><span class="spin"></span> Fetch all · fetching SimpleFIN</span></div></div><div class="st"><h4>Reading YNAB</h4><p>The Comparison of every Budget; no Bank is contacted any more.</p><div class="stage"><span class="btn busy"><span class="spin"></span> Fetch all · reading YNAB · Budgets: 2 of 3</span></div></div><div class="st"><h4>Done</h4><p>Every Bank Account fetched, every Budget compared.</p><div class="stage"><span class="btn done">✓ All fetched 13:20 · YNAB read 13:21</span></div></div><div class="st"><h4>Served from the Fetch Cooldown (UC-001 A2)</h4><p>Nothing new was asked for; YNAB was still read.</p><div class="stage"><span class="btn cool">✓ SimpleFIN from the Fetch of 13:20 · contacts it again from 14:20 · YNAB read 13:45</span></div></div><div class="st"><h4>Partly fetched (UC-001 A8, A19, A20)</h4><p>Each Bank Account that was not fetched is named and leads to its Blocked Reason.</p><div class="stage"><span class="btn warn">Fetched 13:20 · YNAB read 13:21 · not fetched: 3</span><br><a class="small" href="budget.html#not-delivered" style="color:var(--app-blue)">Kestrel Reserve: not delivered ›</a><br><a class="small" href="budget.html#sign-in-needed" style="color:var(--app-blue)">Pinecrest Card Co.: sign-in needed ›</a></div></div><div class="st"><h4>Failed (UC-001 A6)</h4><p>Stored data kept; YNAB still read; fetch again at any time.</p><div class="stage"><span class="btn danger">SimpleFIN failed 14:05 · no answer · YNAB read 14:05</span> <span class="btn">Fetch again</span></div></div><div class="st"><h4>YNAB not read (UC-003 A1)</h4><p>The Bank Transactions are stored; their statuses wait for a read of YNAB.</p><div class="stage"><a class="btn warn" href="budget.html#first-read-failed">✓ Fetched 13:20 · YNAB not read · Read YNAB again</a></div></div></div></section>
 <p class="footnote">Mockup for the mockup gate of the construction kickoff plan. Every Budget, Bank, Bank Account,
 payee and amount is invented. The Approved use cases are normative; where this page and a use case disagree, the use
 case wins.</p>

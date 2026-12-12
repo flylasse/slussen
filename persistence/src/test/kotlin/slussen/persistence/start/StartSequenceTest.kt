@@ -31,6 +31,28 @@ class StartSequenceTest {
     private fun sequence() = StartSequence(files, readable, readable, readable, MutableClock())
 
     @Test
+    @DisplayName("A file moved over one that exists replaces it in one step and leaves no temporary file (Windows refuses a plain rename there)")
+    fun aMoveReplacesAnExistingFile() {
+        val existing = File(noBackup, "intent").apply { writeText("old") }
+        val temporary = File(noBackup, "intent.tmp").apply { writeText("new") }
+
+        assertTrue(replaceWith(temporary, existing))
+
+        assertEquals("new", existing.readText())
+        assertFalse(temporary.exists())
+    }
+
+    @Test
+    @DisplayName("The start intent is written over an earlier one")
+    fun theStartIntentIsWrittenOverAnEarlierOne() {
+        writeIntentDurably(files, "first\n", {})
+        writeIntentDurably(files, "second\n", {})
+
+        assertEquals("second\n", files.intent.readText())
+        assertFalse(files.intentTemporary.exists())
+    }
+
+    @Test
     @UseCase(id = "UC-008", scenario = "A8: First Upload Matching Open", businessRules = ["BR-009"])
     @DisplayName("A new installation opens a First Upload Matching with cause New Installation (E-08); the next start is normal")
     fun newInstallationOpensAFirstUploadMatching() {
@@ -88,6 +110,30 @@ class StartSequenceTest {
         assertEquals(listOf(UnreadablePart(StoredPart.TransactionsDecisionsAndSettings, startedFromLastGoodCopy = false)), outcome.unreadableParts)
         assertFalse(files.main.exists())
         assertEquals(1, databases.listFiles()!!.count { it.name.startsWith("slussen.db.unreadable-") })
+    }
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "A1: Stored Data Cannot Be Read", requirements = ["NFR-005"])
+    @DisplayName("A1, ADR-002 §8 step 5: a database set aside takes the -wal and -shm an earlier build left beside it, so the original is kept whole and no log is replayed into the new one")
+    fun aDatabaseSetAsideTakesItsWriteAheadLogWithIt() {
+        files.main.writeText("good transactions")
+        files.installationId.writeText("marker")
+        files.journal.writeText("GARBAGE journal")
+        File(noBackup, "journal.db-wal").writeText("log of an earlier build")
+        File(noBackup, "journal.db-shm").writeText("index of an earlier build")
+        files.device.writeText("GARBAGE device")
+        File(noBackup, "device.db-wal").writeText("device log")
+
+        sequence().run()
+
+        val left = noBackup.listFiles()!!.map { it.name }
+        assertFalse("journal.db-wal" in left, "$left")
+        assertFalse("journal.db-shm" in left, "$left")
+        assertFalse("device.db-wal" in left, "$left")
+        val suffix = left.single { it.startsWith("journal.db.unreadable-") }.removePrefix("journal.db")
+        assertEquals("log of an earlier build", File(noBackup, "journal.db-wal$suffix").readText())
+        assertEquals("index of an earlier build", File(noBackup, "journal.db-shm$suffix").readText())
+        assertTrue(left.any { it.startsWith("device.db-wal.unreadable-") })
     }
 
     @Test

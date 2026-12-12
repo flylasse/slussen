@@ -30,6 +30,10 @@ import slussen.core.port.NewBankAccount
 import slussen.core.port.NewBackOff
 import slussen.core.port.NewFetch
 import slussen.core.port.StartedBy
+import slussen.core.port.NumberSetting
+import slussen.core.port.SettingChange
+import slussen.core.port.SettingFollowUp
+import slussen.core.port.SettingValue
 import slussen.core.port.StoredAccountBalance
 import slussen.core.port.StoredFetchResult
 import slussen.pluginapi.value.Amount
@@ -96,6 +100,62 @@ class UC001FetchTransactionsPersistenceIT {
     }
 
     @Test
+    @UseCase(id = "UC-001", scenario = "A12: Scheduled Fetch", businessRules = ["BR-013"])
+    @DisplayName("BR-013: a deferred Scheduled Fetch survives a restart, which does not clear it; recording the start of a Scheduled Fetch clears it once, also after a restart")
+    fun scheduledFetchDeferralSurvivesARestartAndClearsOnce() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        assertEquals(false, storage.coordinator.scheduledFetchDeferred())
+        storage.coordinator.deferScheduledFetch()
+        storage.coordinator.deferScheduledFetch()
+        storage.close()
+
+        val restarted = SlussenStorage.open(DeviceFiles.context, clock)
+
+        assertEquals(true, restarted.coordinator.scheduledFetchDeferred())
+        assertEquals(true, restarted.coordinator.recordScheduledFetchStart())
+        assertEquals(false, restarted.coordinator.recordScheduledFetchStart())
+        restarted.close()
+        val again = SlussenStorage.open(DeviceFiles.context, clock)
+        assertEquals(false, again.coordinator.scheduledFetchDeferred())
+        again.close()
+    }
+
+    @Test
+    @UseCase(id = "UC-001", scenario = "A12: Scheduled Fetch", businessRules = ["BR-013"])
+    @DisplayName("BR-013: a Fetch Schedule of 0 removes a deferred Scheduled Fetch in the transaction that stores it; set above 0 again, none is deferred; a value above 0 keeps one")
+    fun fetchScheduleOfZeroRemovesTheDeferral() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        storage.coordinator.deferScheduledFetch()
+        storage.settings.store(SettingChange(SettingValue.Number(NumberSetting.FetchSchedule, 1), SettingFollowUp.None))
+        assertEquals(true, storage.coordinator.scheduledFetchDeferred())
+
+        storage.settings.store(SettingChange(SettingValue.Number(NumberSetting.FetchSchedule, 0), SettingFollowUp.None))
+
+        assertEquals(false, storage.coordinator.scheduledFetchDeferred())
+        storage.settings.store(SettingChange(SettingValue.Number(NumberSetting.FetchSchedule, 2), SettingFollowUp.None))
+        storage.close()
+        val restarted = SlussenStorage.open(DeviceFiles.context, clock)
+        assertEquals(false, restarted.coordinator.scheduledFetchDeferred())
+        assertEquals(false, restarted.coordinator.recordScheduledFetchStart())
+        restarted.close()
+    }
+
+    @Test
+    @UseCase(id = "UC-001", scenario = "A12: Scheduled Fetch", businessRules = ["BR-013"])
+    @DisplayName("A12 step 2: a Fetch started by the Fetch Schedule is read back as started by it, also after a restart")
+    fun scheduledFetchIsReadBackAsStartedByTheSchedule() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        val feeds = registeredFeeds(storage)
+        storage.fetches.recordFetch(NewFetch(feeds, now, StartedBy.Schedule, FetchOutcome.Failed), keep = 60)
+        storage.close()
+
+        val restarted = SlussenStorage.open(DeviceFiles.context, clock)
+
+        assertEquals(StartedBy.Schedule to FetchOutcome.Failed, restarted.fetches.fetchesOf(feeds).single().let { it.startedBy to it.outcome })
+        restarted.close()
+    }
+
+    @Test
     @UseCase(id = "UC-001", scenario = "Main Success Scenario")
     @DisplayName("Step 11: only the most recent Fetches are kept, as many as the Operator Setting says, in the same transaction")
     fun onlyTheMostRecentFetchesAreKept() = runBlocking {
@@ -153,6 +213,7 @@ class UC001FetchTransactionsPersistenceIT {
                 identifiedAt = now,
                 startDate = null,
                 budgetAccountId = checking,
+                importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("6f1c2a4e-0b7d-4c1e-9a55-2f8e3b1c0d4a"),
             ),
         )
         return (added as AddOutcome.Added).bankAccountId
@@ -243,7 +304,7 @@ class UC001FetchTransactionsPersistenceIT {
     private val oct14 = LocalDate.of(2026, 10, 14)
 
     private fun delivered(vararg interpretable: DeliveredTransaction, unreadable: List<NewUnreadableTransaction> = emptyList()) =
-        DeliveredTransactions("example-feeds", now, interpretable.toList(), unreadable)
+        DeliveredTransactions("example-feeds", null, now, interpretable.toList(), unreadable)
 
     private fun tx(reference: String?, amount: Long, payee: String? = "Corner Grocer", memo: String? = null) =
         DeliveredTransaction(reference, oct14, Amount(amount), usd, payee, memo)
@@ -275,7 +336,7 @@ class UC001FetchTransactionsPersistenceIT {
         assertEquals(listOf(StableReferenceKind.Supplied, StableReferenceKind.None, StableReferenceKind.None), read.map { it.referenceKind })
         assertEquals(listOf(1, 1, 2), read.map { it.occurrenceNumber })
         assertEquals(
-            ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference("example-feeds", "TX-1")),
+            ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(null, "example-feeds", "TX-1")),
             read.first().importIdentifier,
         )
         assertTrue(read.all { it.status == null && it.transferId == null && it.firstSeenAt == now })
