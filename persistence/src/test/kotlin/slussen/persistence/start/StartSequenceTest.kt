@@ -33,12 +33,12 @@ class StartSequenceTest {
     @Test
     @DisplayName("A file moved over one that exists replaces it in one step and leaves no temporary file (Windows refuses a plain rename there)")
     fun aMoveReplacesAnExistingFile() {
-        val target = File(noBackup, "intent").apply { writeText("old") }
+        val existing = File(noBackup, "intent").apply { writeText("old") }
         val temporary = File(noBackup, "intent.tmp").apply { writeText("new") }
 
-        assertTrue(replaceWith(temporary, target))
+        assertTrue(replaceWith(temporary, existing))
 
-        assertEquals("new", target.readText())
+        assertEquals("new", existing.readText())
         assertFalse(temporary.exists())
     }
 
