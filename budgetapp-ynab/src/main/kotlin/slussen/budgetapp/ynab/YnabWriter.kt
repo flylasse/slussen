@@ -62,7 +62,7 @@ internal enum class Lost { Timeout, ConnectionLost, CancelledAfterItLeft, Cancel
  * most once alone, every request admitted by the gate first, and reports one outcome per item. It decides nothing
  * about what to send: an item it cannot send as it is handed (an amount it cannot send exactly, a payee or memo longer
  * than YNAB accepts, which the core shortens (ADR-001 §4.2.4), an Import Identifier
- * YNAB cannot hold, a transfer it cannot link, a Budget Account not in the Budget) is in no request and is `NotSent`
+ * YNAB cannot hold, a transfer it cannot link, a Budget Account not in the Budget or closed there) is in no request and is `NotSent`
  * with the reason (S-B-85); an item whose request got no
  * answer is `Unknown` and is never sent again, by this writer or by its HTTP library (no redirect followed, no retry).
  *
@@ -92,6 +92,11 @@ internal class YnabWriter(
                 // UC-006 BR-007: an item whose Budget Account is not in the Budget named, as read in this call, is never sent and is NotSent, never Rejected (S-B-79, S-B-85).
                 if (!read.holds(item.budgetAccountReference)) {
                     outcomes[index] = ItemOutcome.NotSent(NOT_IN_THE_BUDGET)
+                    return@forEach
+                }
+                // S-B-117: YNAB accepts a create into a closed Budget Account (E-10 (13)), so the writer never sends one; NotSent, never Rejected.
+                if (read.isClosed(item.budgetAccountReference)) {
+                    outcomes[index] = ItemOutcome.NotSent(CLOSED_IN_THE_BUDGET)
                     return@forEach
                 }
                 val other = item.transferBudgetAccountReference ?: return@forEach
@@ -342,6 +347,9 @@ internal class YnabWriter(
             /** S-B-79: the Budget Account is in the Budget named, as read in this call, and not deleted there. */
             fun holds(budgetAccount: String): Boolean = accounts[budgetAccount]?.deleted == false
 
+            /** S-B-117: the Budget Account is closed in the Budget named, as read in this call. */
+            fun isClosed(budgetAccount: String): Boolean = accounts[budgetAccount]?.closed == true
+
             /** ADR-001 §4.2.2, §4.2.5: a missing, deleted or closed other Budget Account, or one without a transfer payee, cannot be linked. */
             fun payeeOf(otherBudgetAccount: String): TransferPayee {
                 val account = accounts[otherBudgetAccount]
@@ -429,6 +437,9 @@ internal class YnabWriter(
 
         /** S-B-79, S-B-85: why an item whose Budget Account is missing or deleted in the read of the Budget was not sent. */
         const val NOT_IN_THE_BUDGET = "Its Budget Account is no longer in this Budget in YNAB, so the transaction was not sent."
+
+        /** S-B-117: why an item whose Budget Account is closed in the read of the Budget was not sent (YNAB itself accepts it, E-10 (13)). */
+        const val CLOSED_IN_THE_BUDGET = "Its Budget Account is closed in YNAB, so the transaction was not sent."
 
         /** S-B-79, S-B-85: why no item was sent when the Budget Accounts of the Budget could not be read. */
         const val ACCOUNTS_NOT_READ = "The Budget Accounts of this Budget could not be read from YNAB, so the transaction was not sent."

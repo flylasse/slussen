@@ -386,9 +386,9 @@ class UC006YnabWriterTest {
 
     @Test
     @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-007"])
-    @DisplayName("C2 review item 2, S-B-79: an item whose Budget Account is not among the Budget Accounts read for the Budget in the same call, or is deleted there, is not sent and is NotSent with that reason, never Rejected or Unknown; the other items are sent; a closed Budget Account of the Budget is sent and YNAB answers for it")
+    @DisplayName("C2 review item 2, S-B-79, S-B-117: an item whose Budget Account is not among the Budget Accounts read for the Budget in the same call, is deleted there or is closed there, is not sent and is NotSent with that reason, never Rejected or Unknown; the other items are sent")
     fun budgetAccountNotInTheBudgetIsNotSent() {
-        enqueue(listCreated(listOf(saved(REF_A, ID_A), saved(REF_C, ID_C, account = CLOSED_ACCOUNT))))
+        enqueue(listCreated(listOf(saved(REF_A, ID_A))))
         val result = create(
             listOf(
                 ITEM_A,
@@ -398,11 +398,19 @@ class UC006YnabWriterTest {
             ),
         )
         val outcomes = (result as CreateResult.Answered).outcomes
-        assertEquals(listOf(Created(REF_A), Created(REF_C)), listOf(outcomes[0], outcomes[3]))
+        assertEquals(Created(REF_A), outcomes[0])
         assertTrue(outcomes[1] is NotSent && outcomes[2] is NotSent, "W4-R1 item 7: a Budget Account missing or deleted in the read is NotSent: $outcomes")
+        // S-B-117: YNAB accepts a create into a closed Budget Account (E-10 (13)), so the writer itself sends none.
+        assertEquals(NotSent("Its Budget Account is closed in YNAB, so the transaction was not sent."), outcomes[3])
+        assertTrue((outcomes[1] as NotSent).reason != (outcomes[3] as NotSent).reason, "a closed Budget Account has its own reason: $outcomes")
         val body = writes().single().body.readUtf8()
-        assertFalse(MISSING_ACCOUNT in body || DELETED_BUDGET_ACCOUNT in body, body)
-        assertTrue(ID_A in body && ID_C in body, body)
+        assertFalse(MISSING_ACCOUNT in body || DELETED_BUDGET_ACCOUNT in body || CLOSED_ACCOUNT in body || ID_C in body, body)
+        assertTrue(ID_A in body, body)
+
+        // A call holding only an item of a closed Budget Account sends no write at all.
+        val alone = create(listOf(ITEM_C.copy(budgetAccountReference = CLOSED_ACCOUNT)))
+        assertEquals(listOf(NotSent("Its Budget Account is closed in YNAB, so the transaction was not sent.")), (alone as CreateResult.Answered).outcomes)
+        assertEquals(1, writesSent(), "an item of a closed Budget Account reached the server")
     }
 
     @Test

@@ -244,14 +244,18 @@ class YnabBudgetAppLiveTest {
 
     @Test
     @UseCase(id = "UC-006", scenario = "A9: Budget App Rejects Transactions")
-    @DisplayName("E-10 (13): a create to a closed Budget Account is refused, and the writer answers Rejected (the throwaway Budget needs one closed Budget Account)")
+    @DisplayName("E-10 (13), S-B-117: YNAB accepts a create into a closed Budget Account (2026-12-21), so the writer sends no item of a closed Budget Account and answers NotSent, and the Budget Account receives nothing (the throwaway Budget needs one closed Budget Account)")
     fun closedBudgetAccountRefusesACreate() {
         live.openAccounts()
         val closed = live.accounts().firstOrNull { it["closed"].toString() == "true" && it["deleted"].toString() == "false" }
             ?: fail("Close one Budget Account of the throwaway Budget in YNAB's screens, then run this test again.")
-        val outcome = live.create(live.item(closed.text("id"), 13, 1, -13_560)).single()
+        val item = live.item(closed.text("id"), 13, 1, live.runAmount(13, 1))
+        val outcome = live.create(item).single()
         if (outcome is ItemOutcome.Created) live.delete(outcome.reference)
-        assertTrue(outcome is ItemOutcome.Rejected, "a closed Budget Account accepted a transaction: $outcome")
+        println("E-10 (13): an item of a closed Budget Account: $outcome")
+        assertTrue(outcome is ItemOutcome.NotSent, "the writer sent an item of a closed Budget Account: $outcome")
+        val arrived = live.rawTransactions(item.date).filter { it.textOrNull("import_id") == item.importIdentifier && it["deleted"].toString() == "false" }
+        assertTrue(arrived.isEmpty(), "the closed Budget Account holds a transaction of this run: ${arrived.size}")
     }
 
     /**
@@ -311,7 +315,7 @@ class YnabBudgetAppLiveTest {
      */
     @Test
     @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-007"])
-    @DisplayName("E-10 (17): a create to the Budget named with a Budget Account of another Budget is refused by YNAB (status printed), and the writer sends no such item and answers Unknown")
+    @DisplayName("E-10 (17): a create to the Budget named with a Budget Account of another Budget is refused by YNAB (status printed), and the writer sends no such item and answers NotSent (S-B-85)")
     fun budgetAccountOfAnotherBudgetIsNeverCreated() {
         live.openAccounts()
         val other = live.budgetsListed().firstOrNull { it.text("id") != live.budget && it.text("name").contains("throwaway", ignoreCase = true) }
@@ -319,7 +323,8 @@ class YnabBudgetAppLiveTest {
         val account = other.getValue("accounts").jsonArray.map { it.jsonObject }.firstOrNull { it["closed"].toString() == "false" && it["deleted"].toString() == "false" }
             ?.text("id") ?: fail("E-10 (17): the second throwaway Budget has no open Budget Account.")
         val item = live.item(account, 17, 1, live.runAmount(17, 1))
-        assertEquals(listOf(ItemOutcome.Unknown), live.create(item), "the writer sent or settled an item of another Budget's Budget Account")
+        val outcome = live.create(item).single()
+        assertTrue(outcome is ItemOutcome.NotSent, "the writer sent or settled an item of another Budget's Budget Account: $outcome")
         val (status, body) = live.singleCreate(item)
         val code = runCatching { live.data(body) }.fold({ "none" }, { body.substringAfter("\"id\":\"", "?").substringBefore('"') })
         println("E-10 (17): YNAB answered $status (error code $code) to a create naming another Budget's Budget Account")
