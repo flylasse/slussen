@@ -751,7 +751,9 @@ a YNAB plan, a Budget Account a YNAB `Account` (OpenAPI); amounts are YNAB's mil
 - **The Budget Accounts of the Budget (S-B-79).** Before it sends anything of a `create` call, the part sends one
   `GET /plans/{plan_id}/accounts`. An item whose Budget Account is missing from the answer or `deleted` is not sent and
   is `NotSent` with that reason (W4-R1), never `Rejected`, so that the rule of §4.2.4 for a Budget Account that is not in the Budget named does
-  not rest on an answer of YNAB, which documents none for it; the other items are sent. When that read gets no usable answer, nothing is sent and every item of the call is `NotSent` with that
+  not rest on an answer of YNAB, which documents none for it. An item whose Budget Account is `closed` in that answer
+  is not sent either and is `NotSent` with that reason, never `Rejected` (S-B-117): YNAB accepts a new transaction into
+  a closed Budget Account (E-10 (13), 2026-12-21), so only the writer's own check keeps an Upload out of one. The other items are sent. When that read gets no usable answer, nothing is sent and every item of the call is `NotSent` with that
   reason. A refusal of the token to that read is
   `CredentialsRefused` and a refusal by the gate `StoppedByGate`, with nothing written.
 - **The transfer payee.** YNAB links a transfer when the sent transaction's `payee_id` is the `transfer_payee_id` of
@@ -802,7 +804,8 @@ a YNAB plan, a Budget Account a YNAB `Account` (OpenAPI); amounts are YNAB's mil
   transfer (no `import_id`, its `cleared` and `approved`); how a match and the merge that follows it are reported in a
   read by `last_knowledge_of_server` (the reader takes a deleted transaction named by another's
   `matched_transaction_id` in the same answer as merged into it, and otherwise as deleted); that deleting one side of a
-  transfer deletes the other; that a closed Budget Account refuses a new transaction; that a server knowledge stays usable.
+  transfer deletes the other; that a server knowledge stays usable. Found by E-10 (13) on 2026-12-21: a closed Budget
+  Account does not refuse a new transaction; YNAB creates it, so the writer sends none (above).
 - **Marking Cleared.** `markCleared` sends one `PATCH /plans/{plan_id}/transactions` with one transaction holding only
   `id` and `cleared` `cleared`. `200` with that transaction `cleared` or `reconciled` is `Cleared`; `200` without it,
   `400`, `404` and every `403` are `NotCleared`, and the next read meets a refusal of the token; every
@@ -1411,3 +1414,5 @@ or the Budget App, or writes, runs through the coordinator in `:core` `operation
   credentials, the other `403` kinds with their reason; a single send's `import_id` checked; `404` to a single send
   `Unknown`).
 - Build-out, the second review R1 of the Upload protocol (2026-11-28): S-B-85: §4.2.1 F-2, §4.2.4 and §4.2.5 (`NotSent` for an item in no request: the writer's own checks, the read of the Budget Accounts failing, an unusable transfer payee); S-B-87: §4.2.5 (the read of the counterpart in the cost list).
+- Build-out, the live cases of E-10 (2026-12-21): S-B-117: §4.2.5 (an item of a closed Budget Account is `NotSent`; YNAB
+  accepts a create into a closed Budget Account, E-10 (13)).

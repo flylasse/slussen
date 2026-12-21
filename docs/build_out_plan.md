@@ -106,6 +106,7 @@
 - **2026-12-11, the operator's addition to item 6 (G-30):** no new term: the glossary's Matching Date Window is the setting, defined as an Operator Setting in the glossary, the entity model, UC-010 and a requirement; its default and floor are the value the Budget App's part declares (YNAB: 10, C-009), never a 10 fixed in `:core` or the specification, and it can never be set below it; code and requirements stay Budget-App-agnostic; the label says to set it to the Budget App's own matching rule and shows the declared value ("YNAB: 10 days"); raising it owes a full read before any Upload Plan; the plain explanation with its example in the help and the specification. Proposed in S-B-113 and S-B-116.
 - **2026-12-11, the operator's decision on §7's order** (relayed from another of the operator's sessions, with the operator's own words): the live tests come first, to firm up the specification: the Windows gate (B), then every live case of E-10 (F), then the strongest model's audit (A1) once on the result; G, the first real Upload, only after all of them. Group L (S-B-112 to S-B-116), as written at ddbd332, approved the same day: every S-B row of this run is now approved (S-B-63 and S-B-85 subject to §7 A1's audit).
 - **2026-12-12, §7 B (the Windows gate), first run by the operator at 7aae533:** B2 passed. B1 built, but 11 unit tests failed, all Windows-only: the `.vectors` test files checked out with CRLF line endings (now `-text` in `.gitattributes`), and `File.renameTo` onto an existing file, which Windows refuses (the start intent, the last good copy and the record of data found unreadable are now replaced by one atomic move; a failed copy keeps the previous last good copy). The operator's word: "Fix both". Fixed in 6e6c2e6 and 94fd3be, green on Linux (94fd3be). **The operator's second run at 94fd3be passed** (B1 `BUILD SUCCESSFUL`; B2 0 findings each): §7 B is done. Next in §7's order: E (the live-test properties) and F (every live case of E-10).
+- **2026-12-21, §7 F, the live cases of E-10, first results** (run by the operator on Windows at 4bd8a44; relayed from another of the operator's sessions with the operator's "yeah fix it"): case 15 passed (2026-12-19 and 2026-12-20); cases 1 to 7, 9 to 12 and 16 passed; 13 and 17 failed. Case 13: YNAB accepts a create into a closed Budget Account, so the writer now refuses it itself (S-B-117, proposed). Case 17: the test still expected `Unknown` where the writer rightly answers `NotSent` (S-B-85); the test is fixed. Case 6 answers Q-04: YNAB matched the linked transfer onto the hand-typed one, no second pair. Cases 13 and 17 run again at the fix's commit; the list goes on from there.
 - **State, 2026-12-11:** the specification of S-B-88 to S-B-101 is written and reviewed; C3 brought to it (rounds 3, 4) and G-47 built, each gated green (last green gate 624c791). Done since: the audit's findings 10 and 12 (c7d5e41, green); C4 with its review's fixes (492221e, green); C5a with its review's fixes (50e1710, green); C5b with its review's fixes (cc8ae23, green); C6 with its review's fixes (b0c551e, green); C7 with B7 and its review's fixes (0d663a4, green); Wave 7 (19c4976, green); the operator's answers 5 to 8 (W7-A, 2044951, green). **Every wave is built.** Next: the operator's end list (`docs/reviews/build_out_end_list.md`) and §7's checklist; no real Upload before §7 B, F (every E-10 live case) and then A1 (the strongest model's audit of C3, C5a and C5b), in that order. **Before the first real Upload the strongest model audits again** C3 as it now stands, C5a and C5b (the audit of 2026-12-03 preceded them).
 
 ## 1. Scope
@@ -417,6 +418,7 @@ Proposed with their code, for the operator's approval at the end (§2).
 | S-B-114 | the operator's answer 7 (G-22) | The backup-size warning says honestly what a lost phone loses since the last backup (Account Mappings, Operator Settings, decisions; First Upload Matching only prevents duplicates); no retention rule. | UC-008 A7, BR-010; `overview.html` |
 | S-B-115 | the operator's answer 8 (G-21) | The notice after a start from the last good copy also says that Operator Settings and decisions went back to that copy. | UC-008 BR-012; `overview.html` |
 | S-B-116 | the operator's answer 6 (its own change, as for version 7), amended after the review of W7-A | `slussen.db` version 8: `operator_settings.matching_date_window_days` (empty means the declared value; no number written by the Migration) and `budget_read_state.read_period_days` (the read period each full read covered); at every start, in O-11's transaction, a Budget whose stored read period is shorter than the current one (or empty, as after the Migration) owes the period read, or, after a confirmed First Upload Matching, Read Period Lengthened opens: a later build declaring a larger window can never leave the copy short (the G-30 residue). The Migration 7 to 8 is all or nothing. | ADR-002 §2, §3 O-11, §7; entity model; `schemas/.../8.json` |
+| S-B-117 | §7 F, live case 13 (2026-12-21), the operator's "fix it" | YNAB accepts a new transaction into a closed Budget Account (live case 13 found it; ADR-001 had it as refused, not documented). The YNAB writer therefore never sends an item whose own Budget Account is closed in its read of the Budget Accounts: the item is in no request and is `NotSent` with the reason "Its Budget Account is closed in YNAB, so the transaction was not sent.", never `Rejected`, as for a missing or deleted Budget Account and a transfer to a closed one. Live case 13 now proves that the writer answers `NotSent` and the closed Budget Account receives nothing; case 17's test expects `NotSent` (S-B-85), as the writer already answers. | ADR-001 §4.2.5 (The Budget Accounts; not documented); ADR-005 §7 E-10 (13), (17) |
 
 ### Roadmap candidates (RM-nn), outside this run's scope
 
@@ -478,27 +480,27 @@ Filled as the run goes: the Windows gate, `connectedDebugAndroidTest`, evidence 
 
 *E. The live-test properties.* In `~/.gradle/gradle.properties` (outside the repository) set `slussenLiveTestYnabAccessToken` and `slussenLiveTestYnabBudgetId` of a Budget whose name contains "throwaway", with at least three Budget Accounts in one currency, one of them a credit card, and one closed (case 13); case 17 needs a second Budget whose name also contains "throwaway", with one open Budget Account. Cases 22 and 29 each need a Budget Account of the throwaway Budget named `E10 case 22` and `E10 case 29`, made for that case alone (the test says so when one is missing). The real Budget's id never goes into that file (case 14). Remove the token from that file when F is done.
 
-*F. The live cases of E-10* (ADR-005 §7), each with `gradlew :budgetapp-ynab:test -PincludeLive --tests 'slussen.budgetapp.ynab.YnabBudgetAppLiveTest.<method>'` (cases 18 to 29: `--tests 'slussen.budgetapp.ynab.YnabBudgetAppStagedLiveTest.<method>'`). See: the test passed, and what it printed copied into the result (it prints no token). A test that asks for a step in YNAB's screens says which; do it and run the test again. Every case blocks G: a case not passed, with its printed lines, stops the list (case 24 alone may be recorded as not run). Run case 17 before case 22, case 21 before case 25.
+*F. The live cases of E-10* (ADR-005 §7), each with `gradlew :budgetapp-ynab:test -PincludeLive --rerun --info --tests 'slussen.budgetapp.ynab.YnabBudgetAppLiveTest.<method>'` (`--rerun`, or a repeat is UP-TO-DATE and runs nothing; `--info`, or nothing a test prints shows while it waits for a step in YNAB's screens) (cases 18 to 29: `--tests 'slussen.budgetapp.ynab.YnabBudgetAppStagedLiveTest.<method>'`). See: the test passed, and what it printed copied into the result (it prints no token). A test that asks for a step in YNAB's screens says which; do it and run the test again. Every case blocks G: a case not passed, with its printed lines, stops the list (case 24 alone may be recorded as not run). Run case 17 before case 22, case 21 before case 25.
 
 | Case | Method | Note | Result |
 | --- | --- | --- | --- |
-| 1 | `heldImportIdentifierIsRefused` | | |
-| 2 | `deletedImportIdentifierStaysRefused` | if it fails, G-44 (3) is the Operator's to decide before G | |
-| 3 | `importIdentifierIsUniquePerBudgetAccount` | | |
-| 4 | `refusedItemOfAListIsRejectedAlone` | | |
-| 5 | `linkedTransferCreatesItsCounterpart` | note the printed `cleared` and `approved` | |
-| 6 | `linkedTransferOntoATypedOne` | Q-04: matched, or a second pair | |
-| 7 | `matchingDateWindow` | | |
+| 1 | `heldImportIdentifierIsRefused` | | 2026-12-21, 4bd8a44: passed | |
+| 2 | `deletedImportIdentifierStaysRefused` | if it fails, G-44 (3) is the Operator's to decide before G | 2026-12-21, 4bd8a44: passed |
+| 3 | `importIdentifierIsUniquePerBudgetAccount` | | 2026-12-21, 4bd8a44: passed | |
+| 4 | `refusedItemOfAListIsRejectedAlone` | | 2026-12-21, 4bd8a44: passed; outcomes [Created, Rejected, Created] | |
+| 5 | `linkedTransferCreatesItsCounterpart` | note the printed `cleared` and `approved` | 2026-12-21, 4bd8a44: passed; the other side YNAB created: cleared=false, approved=false, entry=TransferSide |
+| 6 | `linkedTransferOntoATypedOne` | Q-04: matched, or a second pair | 2026-12-21, 4bd8a44: passed; outcome Created; 1 side in the first Budget Account, 1 in the card's; matched: true (Q-04: matched, no second pair) |
+| 7 | `matchingDateWindow` | | 2026-12-21, 4bd8a44: passed; +10 days: 1 transaction, matched; −10 days: 1 transaction, matched; +11 days: 2 transactions, not matched | |
 | 8 | `approvedMatchReadsAsMerged` | needs a step in YNAB's screens | |
-| 9 | `deletionIsReportedByServerKnowledgeOnly` | | |
-| 10 | `markingClearedChangesNothingElse` | | |
-| 11 | `deletingOneSideDeletesTheOther` | | |
-| 12 | `createdTransactionsAwaitApproval` | | |
-| 13 | `closedBudgetAccountRefusesACreate` | | |
+| 9 | `deletionIsReportedByServerKnowledgeOnly` | | 2026-12-21, 4bd8a44: passed | |
+| 10 | `markingClearedChangesNothingElse` | | 2026-12-21, 4bd8a44: passed | |
+| 11 | `deletingOneSideDeletesTheOther` | | 2026-12-21, 4bd8a44: passed | |
+| 12 | `createdTransactionsAwaitApproval` | | 2026-12-21, 4bd8a44: passed | |
+| 13 | `closedBudgetAccountRefusesACreate` | | 2026-12-21, 4bd8a44: failed, "a closed Budget Account accepted a transaction: Created" (the test deleted it again; the Budget Account stays closed). YNAB accepts a create into a closed Budget Account: S-B-117, the writer refuses it itself; the test brought to it. To run again at the fix's commit or later | |
 | 14 | `slussen.budgetapp.ynab.YnabOwnBankImportBudgetAppLiveTest` | read-only, against the real Budget with its linked bank: give its id on the command line for this run only, `gradlew :budgetapp-ynab:test -PincludeLive -PslussenLiveTestYnabBudgetId=<the real Budget's id> --tests 'slussen.budgetapp.ynab.YnabOwnBankImportBudgetAppLiveTest'`, never in `~/.gradle/gradle.properties` | |
-| 15 | `oldCursorStillReportsDeletions` | two runs a day apart, a deletion in YNAB's screens between them | |
-| 16 | `budgetsAndPlansPathsAnswerTheSame` | | |
-| 17 | `budgetAccountOfAnotherBudgetIsNeverCreated` | needs the second throwaway Budget | |
+| 15 | `oldCursorStillReportsDeletions` | two runs a day apart, a deletion in YNAB's screens between them | first run 2026-12-19, item 2 deleted in YNAB, second run 2026-12-20: passed |
+| 16 | `budgetsAndPlansPathsAnswerTheSame` | | 2026-12-21, 4bd8a44: passed | |
+| 17 | `budgetAccountOfAnotherBudgetIsNeverCreated` | needs the second throwaway Budget | 2026-12-21, 4bd8a44: failed in the test, not the writer: it expected `Unknown`, the writer answered `NotSent` (right since S-B-85), so the test stopped before YNAB's own answer. The test brought to `NotSent`. To run again at the fix's commit or later |
 | 18 | `aMatchMergedByHand` | needs a step in YNAB's screens: approve the match it names | |
 | 19 | `aListItemMatchedToATypedEntry` | | |
 | 20 | `aLinkedTransferIsNeverCreatedTwice` | | |
