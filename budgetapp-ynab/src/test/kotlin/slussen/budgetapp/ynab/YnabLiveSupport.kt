@@ -196,6 +196,16 @@ internal class YnabLive {
         return fail("E-10: not seen within ${limit.toMinutes()} minutes: $what")
     }
 
+    /** Polls [check] every [every] until it is not null, or gives null once [limit] has passed (no step of the Operator's: YNAB catching up). */
+    fun <T> poll(limit: Duration, every: Duration, check: () -> T?): T? {
+        val deadline = System.nanoTime() + limit.toNanos()
+        while (true) {
+            check()?.let { return it }
+            if (System.nanoTime() >= deadline) return null
+            Thread.sleep(every.toMillis())
+        }
+    }
+
     private object SilentLog : SlussenLog {
         override fun event(event: LogEvent, vararg facts: LogFact) {}
 
