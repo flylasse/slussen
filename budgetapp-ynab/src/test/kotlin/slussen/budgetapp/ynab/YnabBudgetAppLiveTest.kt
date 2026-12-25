@@ -169,14 +169,15 @@ class YnabBudgetAppLiveTest {
     /**
      * E-10 (8): both transactions are created waiting for approval, so the test waits for what only the Operator's
      * approval of the match in YNAB's screens can cause, a transaction of this run's amount reported approved; then it
-     * reads from the cursor taken before the Import until YNAB reports the import removed (YNAB showed the approval
-     * first on 2026-12-21), printing each read. It passes when the reader gives Merged, or gives Deleted while a present
-     * transaction of the Budget Account holds the import's Import Identifier (then UC-003 BR-003 makes the send Already
-     * In Budget App all the same, so nothing is sent again); what it printed says which.
+     * reads from the cursor taken before the Import for a few minutes more, and prints what YNAB answers: each row's
+     * deleted, approved and `matched_transaction_id` (whether it names the other row), what a `since_date` list holds,
+     * and whether a removal of the import was ever reported (on 2026-12-25 none was: YNAB keeps the matched import,
+     * deleted false, and leaves it out of `since_date` lists). It passes when an approved present transaction of the
+     * Budget Account holds the import's Import Identifier, so that UC-003 BR-003 makes the send Already In Budget App.
      */
     @Test
     @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-003", "BR-005"])
-    @DisplayName("E-10 (8): a match approved in YNAB's screens, then read by last_knowledge_of_server until the import is reported removed: prints which transaction remains, whether the import reads Merged or Deleted, and that its Import Identifier stays held")
+    @DisplayName("E-10 (8): a match approved in YNAB's screens, then read by last_knowledge_of_server: prints what YNAB reports of both transactions and whether the import is ever reported removed, and an approved present transaction holds the import's Import Identifier")
     fun approvedMatchReadsAsMerged() {
         val accounts = live.openAccounts()
         val date = live.today.minusDays(6)
@@ -189,18 +190,28 @@ class YnabBudgetAppLiveTest {
         live.waitFor("in YNAB, open the throwaway Budget, find the matched transaction of ${-amount / 1000.0} with the memo \"$memo\" and approve the match") {
             live.changes(cursor).transactions.firstOrNull { it.amount.thousandths == amount && it.approved }
         }
-        // 2026-12-21: YNAB showed the approval before it reported the import removed, so the reads go on until it does (or a few minutes pass).
-        val reported = live.poll(Duration.ofMinutes(6), Duration.ofSeconds(20)) {
-            live.changes(cursor).transactions.filter { it.amount.thousandths == amount }.also { read ->
-                println("E-10 (8): read: " + read.joinToString("; ") { "${if (it.reference == imported) "the import" else it.entry} with Import Identifier ${if (it.importIdentifier == null) "none" else if (it.importIdentifier == item.importIdentifier) "the import's" else "another"}: ${it.state::class.simpleName}, approved ${it.approved}" })
-            }.takeIf { read -> read.any { it.reference == imported && it.state !is ReadState.Present } }
-        } ?: fail("E-10 (8): YNAB did not report the import removed within six minutes of the approval; copy the reads above into the result")
-        val removed = reported.single { it.reference == imported }
-        val holders = reported.filter { it.state is ReadState.Present && it.importIdentifier == item.importIdentifier && it.budgetAccountReference == accounts.first }
-        // The reader gives Merged only when another transaction of the same answer names the removed one by matched_transaction_id; otherwise Deleted.
-        println("E-10 (8): the import reads ${removed.state::class.simpleName} (${if (removed.state is ReadState.Merged) "the remaining transaction names it by matched_transaction_id in the same answer" else "no transaction of that answer names it by matched_transaction_id"}); ${holders.size} present transaction(s) of its Budget Account hold its Import Identifier")
-        // UC-003 BR-003: with a present holder of the Import Identifier the send is Already In Budget App whether the import reads Merged or Deleted, so it is never sent again.
-        assertTrue(removed.state is ReadState.Merged || holders.isNotEmpty(), "the import reads Deleted and no present transaction holds its Import Identifier: ${reported.map { it.state }}")
+        // 2026-12-25: YNAB keeps the matched import after the approval, deleted false, in reads by cursor; a since_date list leaves it out. The reads go on a while to see whether a removal is ever reported.
+        val reads = mutableListOf<List<slussen.pluginapi.budgetapp.BudgetAppTransactionRead>>()
+        live.poll(Duration.ofMinutes(3), Duration.ofSeconds(30)) {
+            live.changes(cursor).transactions.filter { it.amount.thousandths == amount }.also { reads += it }
+                .takeIf { read -> read.any { it.reference == imported && it.state !is ReadState.Present } }
+        }
+        val last = reads.last()
+        fun nameOf(reference: String) = if (reference == imported) "the import" else "the typed entry"
+        // What YNAB itself answers by cursor: which row names the other by matched_transaction_id (no ids printed).
+        val raw = live.data(live.get("budgets/${live.budget}/transactions?last_knowledge_of_server=${cursor.value}")).getValue("transactions").jsonArray
+            .map { it.jsonObject }.filter { it["amount"].toString() == amount.toString() }
+        val references = raw.map { it.text("id") }.toSet()
+        raw.forEach { row ->
+            val matched = row.textOrNull("matched_transaction_id")
+            println("E-10 (8): by cursor, ${nameOf(row.text("id"))}: deleted ${row["deleted"]}, approved ${row["approved"]}, Import Identifier ${if (row.textOrNull("import_id") == item.importIdentifier) "the import's" else if (row.textOrNull("import_id") == null) "none" else "another"}, matched_transaction_id ${if (matched == null) "none" else if (matched in references) "names ${nameOf(matched)}" else "names a transaction not in this answer"}")
+        }
+        val listed = live.rawTransactions(date.minusDays(1)).filter { it["amount"].toString() == amount.toString() }
+        println("E-10 (8): a since_date list holds ${listed.size} transaction(s) of this amount: " + listed.joinToString("; ") { nameOf(it.text("id")) })
+        println("E-10 (8): after ${reads.size} read(s) by cursor, the import reads ${last.firstOrNull { it.reference == imported }?.state?.let { it::class.simpleName } ?: "absent"}; a removal was ${if (reads.any { read -> read.any { it.reference == imported && it.state !is ReadState.Present } }) "" else "never "}reported")
+        val holders = last.filter { it.state is ReadState.Present && it.importIdentifier == item.importIdentifier && it.budgetAccountReference == accounts.first && it.approved }
+        // UC-003 BR-003: a present transaction of its Budget Account holding the import's Import Identifier makes the send Already In Budget App, whatever YNAB does with the import.
+        assertTrue(holders.isNotEmpty(), "no approved present transaction of the Budget Account holds the import's Import Identifier: ${last.map { "${it.state::class.simpleName}, approved ${it.approved}" }}")
     }
 
     @Test
