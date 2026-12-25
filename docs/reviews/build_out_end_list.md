@@ -199,7 +199,7 @@ All 111 rows of plan §6 (S-B-01 to S-B-111). "Status" says whether you have alr
 | Id | What changes, and why | Files | Status |
 |---|---|---|---|
 | S-B-117 | YNAB accepts a new transaction into a closed Budget Account (live case 13, 2026-12-21), so Slussen's YNAB writer refuses it itself: such a transaction is not sent and shows "Its Budget Account is closed in YNAB, so the transaction was not sent." It stays available for Upload and is tried again by a later Upload Plan (reopen the Budget Account in YNAB, or change the Account Mapping). | ADR-001 §4.2.5, ADR-005 §7 | Proposed |
-| S-B-118 | Live case 8 found that YNAB can show a match's approval before it reports the imported copy removed. The test now waits for the removal, and passes if the copy reads Merged, or reads Deleted while the remaining transaction still holds its Import Identifier (Slussen then counts it as already in the Budget App, so it is never sent twice). Nothing Slussen does changes. | ADR-001 §4.2.5, ADR-005 §7 | Proposed |
+| S-B-118 | Live case 8 found that when you approve a match in YNAB, YNAB gives your typed entry Slussen's Import Identifier and keeps the imported copy hidden (it still comes back in Slussen's reads by cursor, never as removed). So Slussen counts the transaction as already in YNAB because the typed entry holds its Import Identifier, and never sends it twice. The test now checks exactly that and prints what YNAB reports. Nothing Slussen does changes. | ADR-001 §4.2.5, ADR-005 §7 | Proposed |
 
 ### Rows amended by later rows
 
@@ -279,6 +279,7 @@ The plan's G table has no column of its own for a question. Each row records a g
 | G-38 | A Scheduled Fetch that the device held back can start in the first seconds after you open Slussen. Accept? | No guard. The screen says the Fetch Schedule started it. | No: a guard with an Operator Setting of its own. |
 | G-40 | Enable Banking edge cases: an answer of any size is read; a device clock far off looks like refused credentials; two registration codes have no text of their own; changing only the return address means entering the key again; a Bank can offer more Bank Accounts than the stored session can hold. Accept? | As described. | Texts for the two codes, a way to change one credential field, a longer session column (a schema version). |
 | G-41 | If the process ended while you were at the Bank, an answer that was used up while no Bank Consent was stored is not mentioned at the next start. Accept? | A Consent Request that timed out is mentioned once. | No: store the outcome of a used-up answer (`device.db` schema version). |
+| G-53 | YNAB keeps the hidden copy of a matched import (live case 8). Slussen's stored copy can then hold it beside your typed entry. Nothing is sent twice, but a reason line may name the hidden copy's payee and date, a doubt sheet of another payment of the same amount may list both, and an Already Present choice made on the hidden copy can later need choosing again. Accept? | As described. | No: the YNAB reader leaves out such a hidden copy (one line of ADR-001 and the reader, with tests). |
 
 ### Wording and layout only
 
