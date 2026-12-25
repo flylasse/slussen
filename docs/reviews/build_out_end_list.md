@@ -2,7 +2,7 @@
 
 For the merge of draft PR #37 (branch `build-out`). Drawn from `docs/build_out_plan.md` §0, §6 and §7 and from the reviews in `docs/reviews/build_out_reviews/`, as of 2026-12-11 (commit 73cf3da, before Wave 7's closing).
 
-**Answered on 2026-12-11:** every S-B row approved as amended (S-B-63 and S-B-85 subject to §7 A1's audit); the answers to the questions are in the plan's §0 (2026-12-11). New rows from those answers, S-B-112 to S-B-116, are in group L, approved the same day. S-B-117, from live case 13 on 2026-12-21, is in group M, proposed.
+**Answered on 2026-12-11:** every S-B row approved as amended (S-B-63 and S-B-85 subject to §7 A1's audit); the answers to the questions are in the plan's §0 (2026-12-11). New rows from those answers, S-B-112 to S-B-116, are in group L, approved the same day. S-B-117 and S-B-118, from live cases 13 and 8, are in group M, proposed.
 
 ## 1. How to use this list
 
@@ -199,6 +199,7 @@ All 111 rows of plan §6 (S-B-01 to S-B-111). "Status" says whether you have alr
 | Id | What changes, and why | Files | Status |
 |---|---|---|---|
 | S-B-117 | YNAB accepts a new transaction into a closed Budget Account (live case 13, 2026-12-21), so Slussen's YNAB writer refuses it itself: such a transaction is not sent and shows "Its Budget Account is closed in YNAB, so the transaction was not sent." It stays available for Upload and is tried again by a later Upload Plan (reopen the Budget Account in YNAB, or change the Account Mapping). | ADR-001 §4.2.5, ADR-005 §7 | Proposed |
+| S-B-118 | Live case 8 found that YNAB can show a match's approval before it reports the imported copy removed. The test now waits for the removal, and passes if the copy reads Merged, or reads Deleted while the remaining transaction still holds its Import Identifier (Slussen then counts it as already in the Budget App, so it is never sent twice). Nothing Slussen does changes. | ADR-001 §4.2.5, ADR-005 §7 | Proposed |
 
 ### Rows amended by later rows
 

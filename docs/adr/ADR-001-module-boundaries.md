@@ -803,7 +803,10 @@ a YNAB plan, a Budget Account a YNAB `Account` (OpenAPI); amounts are YNAB's mil
   each for E-10: that a deleted transaction keeps its `import_id` refused; what YNAB creates on the other side of a
   transfer (no `import_id`, its `cleared` and `approved`); how a match and the merge that follows it are reported in a
   read by `last_knowledge_of_server` (the reader takes a deleted transaction named by another's
-  `matched_transaction_id` in the same answer as merged into it, and otherwise as deleted); that deleting one side of a
+  `matched_transaction_id` in the same answer as merged into it, and otherwise as deleted; E-10 (8) found on 2026-12-21
+  that YNAB can report the approval of a match, the remaining transaction now holding the import's `import_id`, before
+  it reports the import removed, so for a while one `import_id` is on two present transactions; UC-003 BR-003 makes
+  the send Already In Budget App either way; whether the import is then read as merged or deleted stays for E-10 (8)); that deleting one side of a
   transfer deletes the other; that a server knowledge stays usable. Found by E-10 (13) on 2026-12-21: a closed Budget
   Account does not refuse a new transaction; YNAB creates it, so the writer sends none (above).
 - **Marking Cleared.** `markCleared` sends one `PATCH /plans/{plan_id}/transactions` with one transaction holding only
@@ -1416,3 +1419,5 @@ or the Budget App, or writes, runs through the coordinator in `:core` `operation
 - Build-out, the second review R1 of the Upload protocol (2026-11-28): S-B-85: §4.2.1 F-2, §4.2.4 and §4.2.5 (`NotSent` for an item in no request: the writer's own checks, the read of the Budget Accounts failing, an unusable transfer payee); S-B-87: §4.2.5 (the read of the counterpart in the cost list).
 - Build-out, the live cases of E-10 (2026-12-21): S-B-117: §4.2.5 (an item of a closed Budget Account is `NotSent`; YNAB
   accepts a create into a closed Budget Account, E-10 (13)).
+- Build-out, the live cases of E-10 (2026-12-25): S-B-118: §4.2.5 (YNAB can report a match's approval before the
+  import's removal; one `import_id` on two present transactions for a while).
