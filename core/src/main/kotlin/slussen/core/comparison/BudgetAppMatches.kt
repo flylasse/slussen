@@ -8,6 +8,7 @@ import slussen.core.port.StoredBudgetAppTransaction
  * S-B-128; ADR-001 §4.2.3): either of the two may name the other, and a read can leave out the import. Pure.
  */
 class BudgetAppMatches(copy: List<StoredBudgetAppTransaction>) {
+    private val byReference = copy.associateBy { it.budgetAppReference }
     private val present = copy.filter { it.state == BudgetAppTransactionState.Present }
     private val presentByReference = present.associateBy { it.budgetAppReference }
     private val naming = present.filter { it.matchedReference != null }.groupBy { it.matchedReference!! }
@@ -18,4 +19,11 @@ class BudgetAppMatches(copy: List<StoredBudgetAppTransaction>) {
      */
     fun of(sent: StoredBudgetAppTransaction?, reference: String?): StoredBudgetAppTransaction? =
         presentByReference[sent?.matchedReference] ?: listOfNotNull(sent?.budgetAppReference, reference).firstNotNullOfOrNull { naming[it]?.first() }
+
+    /** Whether [match] is linked to a present transaction in the Budget Account [side] (any when null), or to one the copy does not hold (UC-005 BR-009). */
+    fun isATransferTo(match: StoredBudgetAppTransaction, side: Long?): Boolean {
+        val link = match.transferLinkReference ?: return false
+        val other = byReference[link] ?: return true
+        return other.state == BudgetAppTransactionState.Present && (side == null || other.budgetAccountId == side)
+    }
 }

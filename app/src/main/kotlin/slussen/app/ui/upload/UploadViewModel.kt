@@ -711,7 +711,7 @@ class UploadViewModel(private val services: UiServices) : ViewModel() {
                 ),
                 items = clearings.filter { it.second != ClearingResult.Cleared }.map { (item, result) ->
                     val name = names[if (item.kind == UploadWriteKind.LinkedTransfer) item.transferBudgetAccountId else item.budgetAccountId] ?: "Budget Account"
-                    // UC-006 A11 (S-B-131): the Budget App matched the linked transfer to one it already held, so no later plan clears anything of it.
+                    // A11 of UC-006 (S-B-131): the Budget App matched the linked transfer to one it already held, so no later plan clears anything of it.
                     val matched = result == ClearingResult.MatchedByTheBudgetApp
                     OutcomeItemUi("$name · Transfer Counterpart", item.amount?.let { formats.amount(Amount(kotlin.math.abs(it.thousandths))) } ?: "", if (matched) "Matched" else "Not Cleared", if (matched) UploadTexts.matched(app) else UploadTexts.NEXT_PLAN)
                 },

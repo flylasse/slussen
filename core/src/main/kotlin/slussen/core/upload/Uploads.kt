@@ -823,8 +823,10 @@ class Uploads(
         val items = readBack.items.filter { it.kind != UploadWriteKind.ClearCounterpart }.map { item ->
             val record = item.reusedSentRecordId?.let { id -> records.firstOrNull { it.id == id } }
                 ?: records.firstOrNull { it.storedBankTransaction == item.storedBankTransaction && it.budgetAccountId == item.budgetAccountId && it.importIdentifier == item.importIdentifier }
-            item to readBackOf(item, record, readBack.plan)
+            item to readBackOf(item, record)
         }
+        // S-B-129: these have the time of their earlier send again, which says nothing of this plan.
+        val restored = readBack.items.filter { item -> records.any { it.id == item.reusedSentRecordId && inNoRequest(item, it) } }.mapNotNull { it.reusedSentRecordId }.toSet()
         val matched = matchedOf(readBack)
         val clearings = readBack.items.mapNotNull { item ->
             when {
@@ -837,7 +839,7 @@ class Uploads(
                 else -> null
             }
         }
-        return UploadOutcome(readBack.plan, items, clearings, records.filter { it.uploadPlanId == readBack.plan.id }.mapNotNull { it.sentAt }.filterNot { it.isBefore(readBack.plan.preparedAt) }.minOrNull())
+        return UploadOutcome(readBack.plan, items, clearings, records.filter { it.uploadPlanId == readBack.plan.id }.filterNot { it.id in restored }.mapNotNull { it.sentAt }.minOrNull())
     }
 
     /** [clearings] with each linked transfer left uncleared that the Comparison after the Upload shows matched told so (S-B-131); as they are when that cannot be read. */
@@ -852,7 +854,7 @@ class Uploads(
         return clearings.map { if (it.result == ClearingResult.LeftUncleared && it.item.position in matched) it.copy(result = ClearingResult.MatchedByTheBudgetApp) else it }
     }
 
-    // UC-006 A11: When the Comparison after the Upload shows that the Budget App matched the linked transfer to a transaction it already held (UC-005 BR-009), there is no Transfer Counterpart to clear, now or in a later Upload Plan.
+    // A11 of UC-006 (S-B-131): When the Comparison after the Upload shows that the Budget App matched the linked transfer to a transaction it already held (UC-005 BR-009), there is no Transfer Counterpart to clear, now or in a later Upload Plan.
     /** The positions of the linked transfers of [readBack] that the stored copy shows matched, with no Transfer Counterpart recorded; none when the copy cannot be read. */
     private suspend fun matchedOf(readBack: UploadReadBack): Set<Int> {
         val linked = readBack.items.filter { it.kind == UploadWriteKind.LinkedTransfer && it.clearCounterpart == true }
@@ -869,21 +871,25 @@ class Uploads(
             val sent = copy.firstOrNull { it.budgetAccountId == item.budgetAccountId && it.importIdentifier == item.importIdentifier }
             record != null && (record.outcome == SentRecordOutcome.Written || record.outcome == SentRecordOutcome.AlreadyPresent) &&
                 readBack.transferCounterparts.none { it.sentRecordId == record.id } && sent?.transferLinkReference == null &&
-                matches.of(sent, record.budgetAppReference) != null
+                matches.of(sent, record.budgetAppReference)?.let { matches.isATransferTo(it, item.transferBudgetAccountId) } == true
         }.map { it.position }.toSet()
     }
 
     private fun clearedOrLeft(counterpart: slussen.core.port.StoredTransferCounterpart?): ClearingResult =
         if (counterpart?.state == slussen.core.port.TransferCounterpartState.Cleared) ClearingResult.Cleared else ClearingResult.LeftUncleared
 
+    /** Whether the retry [item] was in no request: [record] has again the time of its earlier send, captured with the plan, whatever the device's clock said then (S-B-129). */
+    private fun inNoRequest(item: UploadPlanItem, record: StoredSentRecord): Boolean =
+        item.reusedSentRecordId != null && item.reusedSentAt != null && record.sentAt == item.reusedSentAt
+
     /**
      * S-B-74, S-B-85: what [record], the Sent Record this plan last sent for [item], says; a new send with none was in no
-     * request (its record was deleted), so it is told as not sent, never as one that may have arrived. So is a retry whose
-     * record has a time of sending from before [plan] was prepared, which only an item in no request puts back (S-B-129).
+     * request (its record was deleted), so it is told as not sent, never as one that may have arrived. So is a retry that
+     * was [inNoRequest] (S-B-129).
      */
-    private fun readBackOf(item: UploadPlanItem, record: StoredSentRecord?, plan: StoredUploadPlan): ReadBackOutcome = when {
+    private fun readBackOf(item: UploadPlanItem, record: StoredSentRecord?): ReadBackOutcome = when {
         record == null -> if (item.reusedSentRecordId == null) ReadBackOutcome.NotSent else ReadBackOutcome.SentAgainLater
-        item.reusedSentRecordId != null && record.sentAt?.isBefore(plan.preparedAt) == true -> when (record.outcome) {
+        inNoRequest(item, record) -> when (record.outcome) {
             SentRecordOutcome.Rejected -> ReadBackOutcome.NotSent
             SentRecordOutcome.NotYetKnown, SentRecordOutcome.Unknown -> ReadBackOutcome.NotSentStillUnknown
             SentRecordOutcome.Written, SentRecordOutcome.AlreadyPresent -> ReadBackOutcome.NotSentFoundSince

@@ -78,6 +78,21 @@ class UC006ClearingTest : UploadWritingFixture() {
     }
 
     @Test
+    @UseCase(id = "UC-006", scenario = "A11: Marking a Transfer Counterpart Cleared Fails", businessRules = ["BR-010", "BR-019"])
+    @DisplayName("A11, S-B-131: a linked transfer the Budget App matched to an entry that is no transfer is never told as matched to a transfer it already held")
+    fun aMatchToAPlainEntryIsNotToldAsATransfer() = runTest {
+        val (_, planId) = transferPlan()
+        matchesLinkedTransfers = true
+        matchesAPlainEntry = true
+
+        val written = assertInstanceOf(Confirmation.Written::class.java, confirm(planId))
+
+        assertEquals(listOf(ClearingResult.LeftUncleared), written.clearings.map { it.result })
+        assertEquals(listOf(ClearingResult.LeftUncleared), uploads.outcome(household())?.clearings?.map { it.second })
+        assertTrue(writer.clearCalls.isEmpty())
+    }
+
+    @Test
     @UseCase(id = "UC-006", scenario = "A11: Marking a Transfer Counterpart Cleared Fails", businessRules = ["BR-009", "BR-010"])
     @DisplayName("B-01, A11: when the leg's answer is lost, nothing is cleared now and no counterpart is guessed")
     fun legAnswerLostClearsNothing() = runTest {

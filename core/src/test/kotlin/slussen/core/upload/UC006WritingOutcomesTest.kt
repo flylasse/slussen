@@ -203,6 +203,41 @@ class UC006WritingOutcomesTest : UploadWritingFixture() {
         assertEquals(first, firstSentAt())
     }
 
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["Created", "NotReceived", "NotSent"])
+    @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-007", "BR-019"])
+    @DisplayName("S-B-129, BR-019: a retry is read back by whether it was in a request, also when the device's clock was set between the earlier send, the plan and its confirmation")
+    fun aMovedClockDoesNotChangeTheReadBack(answer: String) = runTest {
+        serve()
+        val checking = bankAccount("Kestrel Checking", "Checking")
+        val unsettled = stored(checking, "old-1", -12_000)
+        val earlier = sent(unsettled, budgetAccountId("Checking"), SentRecordOutcome.Unknown)
+        // The earlier send was stamped by a clock an hour ahead of the plan's; the confirmation's clock is five minutes behind it.
+        val ahead = slice.clock.instant().plus(Duration.ofHours(1))
+        slice.copyStore.sentRecords.replaceAll { if (it.id == earlier.id) it.copy(sentAt = ahead) else it }
+        val plan = preparedNow()
+        slice.clock.advance(Duration.ofMinutes(-5))
+        val confirmedAt = slice.clock.instant()
+        writer.script = { item ->
+            when (answer) {
+                "Created" -> Script.Answers(ItemOutcome.Created("ref-${item.importIdentifier}"))
+                "NotReceived" -> Script.NotReceived
+                else -> Script.Answers(ItemOutcome.NotSent("PLANTED-NOT-SENT"))
+            }
+        }
+
+        confirm(plan.plan.id)
+
+        val outcome = requireNotNull(uploads.outcome(household()))
+        val expected = when (answer) {
+            "Created" -> ReadBackOutcome.Written
+            "NotReceived" -> ReadBackOutcome.Unknown
+            else -> ReadBackOutcome.NotSentStillUnknown
+        }
+        assertEquals(listOf(expected), outcome.items.map { it.second })
+        assertEquals(confirmedAt.takeIf { answer != "NotSent" }, outcome.confirmedAt)
+    }
+
     @Test
     @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-007", "BR-019"])
     @DisplayName("S-B-129, BR-019: a retry that was not sent and whose earlier send the Budget App turns out to hold is read back as not sent and found since, never as still unknown")

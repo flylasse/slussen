@@ -63,6 +63,9 @@ abstract class UploadWritingFixture(profile: BudgetAppProfile = FakeBudgetApp.PR
     /** The Budget App matches every linked transfer it is sent to one typed by hand: the import has no link and no other side of its own (E-10 (31)). */
     protected var matchesLinkedTransfers = false
 
+    /** With [matchesLinkedTransfers]: the entry it is matched to is no transfer. */
+    protected var matchesAPlainEntry = false
+
     /** The current Uploads: the slice's, or the one of the process started again by [restarted]. */
     protected var uploads: Uploads = slice.uploads
 
@@ -109,6 +112,11 @@ abstract class UploadWritingFixture(profile: BudgetAppProfile = FakeBudgetApp.PR
             val reference = "ref-${item.importIdentifier}"
             val other = item.transferBudgetAccountReference
             version++
+            if (other != null && matchesLinkedTransfers && matchesAPlainEntry) {
+                held += Held(budget, version, read(reference, item.budgetAccountReference, item.date, item.amount, item.payee, item.importIdentifier, EntryKind.Imported, null, item.cleared).copy(matchedReference = "typed-plain"))
+                held += Held(budget, version, read("typed-plain", item.budgetAccountReference, item.date, item.amount, "TYPED-PAYEE", null, EntryKind.Typed, null, false).copy(matchedReference = reference))
+                return@forEach
+            }
             if (other != null && matchesLinkedTransfers) {
                 held += Held(budget, version, read(reference, item.budgetAccountReference, item.date, item.amount, item.payee, item.importIdentifier, EntryKind.Imported, null, item.cleared).copy(matchedReference = "typed-out"))
                 held += Held(budget, version, read("typed-out", item.budgetAccountReference, item.date, item.amount, "TYPED-PAYEE", null, EntryKind.TransferSide, TransferLink("typed-in", other), false).copy(matchedReference = reference))

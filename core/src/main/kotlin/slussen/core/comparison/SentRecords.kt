@@ -251,9 +251,7 @@ class SentGround(val data: ComparisonData) {
     /** Whether the Budget App matched the linked send [record] to a transfer typed by hand whose other side lies in [side], whatever its date and amount now. */
     private fun matchedToATypedTransfer(record: StoredSentRecord, side: Long?): Boolean {
         val match = matchOf(record) ?: return sentAs(record)?.matchedReference.let { it != null && byReference(it) == null }
-        if (match.transferLinkReference == null) return false
-        val other = byReference(match.transferLinkReference) ?: return true
-        return other.state == BudgetAppTransactionState.Present && (side == null || other.budgetAccountId == side)
+        return matches.isATransferTo(match, side)
     }
 
     // UC-005 BR-010: when the Budget App matched the send to a transfer typed by hand (BR-009), the other side of that transfer stands for the side of the send; it is no Transfer Counterpart of it and is never recorded as one.
