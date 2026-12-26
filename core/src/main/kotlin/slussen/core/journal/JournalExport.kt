@@ -178,7 +178,7 @@ class JournalExport(
         val current = settings.current()
         val today = today()
         // UC-011 BR-008: From the day of the oldest entry back by the read period of a Budget's first read, up to and including the day of the export; with no entry, from the day of the export back by that read period.
-        val from = bounds?.let { LocalDate.ofInstant(it.oldestRecordedAt, clock.zone) } ?: today
+        val from = bounds?.let { it.oldestRecordedAt.atZone(clock.zone).toLocalDate() } ?: today
         val firstDate = ComparisonRules.readFrom(current, plugins.budgetApp.profile.matchingDateWindowDays, from)
         val dates = firstDate..today
         val served = connections.budgets().filter { it.served }
@@ -381,5 +381,5 @@ class JournalExport(
             null
         }
 
-    private fun today(): LocalDate = LocalDate.ofInstant(clock.instant(), clock.zone)
+    private fun today(): LocalDate = clock.instant().atZone(clock.zone).toLocalDate()
 }

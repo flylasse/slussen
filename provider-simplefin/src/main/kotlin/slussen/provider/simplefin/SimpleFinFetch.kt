@@ -292,7 +292,7 @@ internal class SimpleFinFetch(private val http: OkHttpClient, private val allowP
         val seconds = (element as? JsonPrimitive)?.longOrNull ?: return Epoch.Unreadable
         if (seconds == 0L) return Epoch.Missing
         return try {
-            Epoch.At(LocalDate.ofInstant(Instant.ofEpochSecond(seconds), ZoneOffset.UTC))
+            Epoch.At(Instant.ofEpochSecond(seconds).atZone(ZoneOffset.UTC).toLocalDate())
         } catch (e: java.time.DateTimeException) {
             Epoch.Unreadable
         }

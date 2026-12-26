@@ -505,5 +505,5 @@ class Comparison(
     private fun StoredBankAccount.mappedInto(budget: StoredBudget): Boolean =
         budget.budgetAccounts.any { it.id == mapping?.budgetAccountId }
 
-    private fun today(): LocalDate = LocalDate.ofInstant(clock.instant(), clock.zone)
+    private fun today(): LocalDate = clock.instant().atZone(clock.zone).toLocalDate()
 }

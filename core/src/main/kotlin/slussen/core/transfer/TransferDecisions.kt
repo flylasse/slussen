@@ -42,7 +42,7 @@ class TransferDecisions(
     private val matchingDateWindowDays: Int,
 ) {
     private suspend fun windows(): ComparisonWindows =
-        ComparisonWindows.of(settings.current(), matchingDateWindowDays, LocalDate.ofInstant(clock.instant(), clock.zone))
+        ComparisonWindows.of(settings.current(), matchingDateWindowDays, clock.instant().atZone(clock.zone).toLocalDate())
 
     /** The served Budget the Bank Account of the Bank Transaction [storedBankTransaction] is mapped into, or null. */
     private suspend fun budgetOf(storedBankTransaction: StoredBankTransaction): StoredBudget? {

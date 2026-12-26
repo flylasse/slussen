@@ -69,7 +69,7 @@ class ReviewDecisions(
     private val linkedSends: suspend () -> Map<Long, Long>? = { null },
 ) {
     private suspend fun windows(): ComparisonWindows =
-        ComparisonWindows.of(settings.current(), matchingDateWindowDays, LocalDate.ofInstant(clock.instant(), clock.zone))
+        ComparisonWindows.of(settings.current(), matchingDateWindowDays, clock.instant().atZone(clock.zone).toLocalDate())
 
     // UC-003 BR-021: A Bank Transaction with a Sent Record is compared in the Budget of its Sent Record's Budget Account while the Budget it is mapped into has not been read, or it is mapped into none.
     /**

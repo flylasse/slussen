@@ -267,7 +267,7 @@ internal class EnableBankingFetch(
     private fun period(from: LocalDate, to: LocalDate, answeredAt: Instant?): Pair<LocalDate, LocalDate> {
         val device = clock.instant()
         val now = answeredAt?.takeIf { it.isBefore(device) } ?: device
-        val today = LocalDate.ofInstant(now, ZoneOffset.UTC)
+        val today = now.atZone(ZoneOffset.UTC).toLocalDate()
         if (!to.isAfter(today)) return from to to
         val shift = ChronoUnit.DAYS.between(today, to)
         return minOf(from.minusDays(shift), today) to today

@@ -161,7 +161,25 @@ class BytecodeRulesTest {
                 .map { "${it.name} references java/security/MessageDigest" },
         )
     }
+
+    /**
+     * The JVM modules are compiled against the JDK, so neither the compiler nor Android's lint sees a Java method the
+     * platform of `minSdk` lacks; it fails only on the device, with a `NoSuchMethodError`. Seen on API 26 on 2026-12-25.
+     */
+    @Test
+    @DisplayName("ADR-005 §1 (minSdk 26): no class calls a Java method that Android has only since a later API level")
+    fun noJavaMethodNewerThanMinSdk() {
+        val scope = requireScope("minSdk", Classes.all)
+        failOn("minSdk", scope.flatMap { cls -> cls.calls.filter { it in NEWER_THAN_MIN_SDK }.map { "${cls.name} calls $it" } })
+    }
 }
+
+/** Java methods of later Android API levels that Slussen's code once called: `LocalDate.ofInstant` (34), `URLDecoder.decode` with a `Charset` and its opposite (33). */
+private val NEWER_THAN_MIN_SDK = setOf(
+    "java/time/LocalDate.ofInstant(Ljava/time/Instant;Ljava/time/ZoneId;)Ljava/time/LocalDate;",
+    "java/net/URLDecoder.decode(Ljava/lang/String;Ljava/nio/charset/Charset;)Ljava/lang/String;",
+    "java/net/URLEncoder.encode(Ljava/lang/String;Ljava/nio/charset/Charset;)Ljava/lang/String;",
+)
 
 private const val SECRET = "slussen/pluginapi/value/Secret"
 
@@ -175,6 +193,9 @@ fun b08Violations(classes: List<ClassFacts>): List<String> =
 class ClassFacts(val module: String, val name: String) {
     val references = mutableSetOf<String>()
     val invocations = mutableSetOf<Pair<String, String>>()
+
+    /** Every method called directly, as `owner.name` with its descriptor. */
+    val calls = mutableSetOf<String>()
     val fieldReads = mutableSetOf<Pair<String, String>>()
     val nonFinalFields = mutableListOf<String>()
 }
@@ -277,6 +298,7 @@ object Classes {
                     internal(owner)
                     typesOf(desc)
                     facts.invocations += owner to name
+                    facts.calls += "$owner.$name$desc"
                 }
 
                 override fun visitInvokeDynamicInsn(name: String, desc: String, bsm: Handle, vararg args: Any?) {

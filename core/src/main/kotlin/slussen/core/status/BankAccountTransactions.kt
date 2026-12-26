@@ -305,7 +305,7 @@ class BankAccountTransactions(
         val budget = budgets.firstOrNull { candidate -> candidate.budgetAccounts.any { it.id == bankAccount.mapping?.budgetAccountId } }
         val names = budgets.flatMap { it.budgetAccounts }.associate { it.id to it.name }
         val current = settings.current()
-        val today = LocalDate.ofInstant(clock.instant(), clock.zone)
+        val today = clock.instant().atZone(clock.zone).toLocalDate()
         val windows = ComparisonWindows.of(current, matchingDateWindowDays, today)
         val inBudget = status.bankAccountInBudget(bankAccountId)
         // Step 2 of UC-003: only the Bank Transactions of a Bank Account that is mapped and not a Retired Account are compared.

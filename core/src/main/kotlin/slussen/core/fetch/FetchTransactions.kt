@@ -373,7 +373,7 @@ class FetchTransactions(
      * (see [selected]).
      */
     private suspend fun request(toRead: List<Selected>, now: Instant, startedBy: StartedBy, consented: ConsentedSelection?): FetchRequest {
-        val today = LocalDate.ofInstant(now, clock.zone)
+        val today = now.atZone(clock.zone).toLocalDate()
         return FetchRequest(
             // Step 4: with no Bank Account to read, the Bank Accounts the Data Provider offers are asked for, with their balances.
             bankAccounts = if (toRead.isEmpty()) {
