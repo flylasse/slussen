@@ -202,6 +202,7 @@ class TestSlice(
         comparisonNotices = comparisonNotices,
         periodReadOwed = { copyStore.periodReadOwed(it) },
         offered = { offeredStore.offered() },
+        unknownSends = { uploads.unknownSendCounts() },
     )
 
     /** UC-006 BR-017, UC-008 A8: whether Uploads wait for First Upload Matching, and what the open ones show. */

@@ -12,6 +12,7 @@ import slussen.core.plugin.RegisteredPlugins
 import slussen.core.port.BudgetAppCopyStore
 import slussen.core.port.BudgetReadToStore
 import slussen.core.port.ChangeSetApplied
+import slussen.core.port.ComparisonData
 import slussen.core.port.ComparisonStore
 import slussen.core.port.ConnectionStore
 import slussen.core.port.DroppedTransferDecision
@@ -319,6 +320,9 @@ class Comparison(
      * alone, and answers whether none is pending now. What a preparation and the plan that replaces an open one run.
      */
     internal suspend fun noComparisonPending(): Boolean = concludedWhenPending()
+
+    /** The stored data of [budgetIds] as O-5 reads it, read only, for the counts of UC-008 BR-003 (`Uploads.unknownSendCounts`). */
+    internal suspend fun storedDataOf(budgetIds: Set<Long>): ComparisonData = comparisons.comparisonDataOf(budgetIds)
 
     private fun BudgetRead.toServe() = BudgetToServe(reference, name, currency, budgetAccounts.map { BudgetAccountToStore(it.reference, it.name, it.balance) })
 

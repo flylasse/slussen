@@ -536,8 +536,8 @@ object EligibleTransactions {
      * Whether [transaction] of [bankAccount], mapped into [budget], is an Eligible Transaction. The Upload Window and the
      * Start Date are already in its status (BR-011, BR-018); [transferLegs] are the stored Bank Transactions that are a
      * Transfer Leg, of every Bank Account, and [withRetiredSide] the Transfers that [withARetiredSide] gives. Outcome
-     * Unknown is never counted eligible here: whether it is retried is [SentRecords.unknownRetry], which the Upload Plan
-     * applies (UC-006 BR-007); counting it on its Sent Record's Budget (UC-008 BR-003) waits for the Upload phases.
+     * Unknown is never eligible here: whether it is retried is [SentRecords.unknownRetry], which the Upload Plan applies
+     * (UC-006 BR-007); the counts take it in its Sent Record's Budget by [SentRecords.unknownSendCounts] (UC-008 BR-003).
      */
     fun isEligible(
         transaction: StoredBankTransaction,

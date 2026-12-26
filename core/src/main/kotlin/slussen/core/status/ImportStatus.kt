@@ -1,6 +1,7 @@
 package slussen.core.status
 
 import slussen.core.comparison.ComparisonNotices
+import slussen.core.comparison.UnknownSendCount
 import slussen.core.credential.CredentialStatus
 import slussen.core.credential.CredentialStatusReader
 import slussen.core.fetch.FetchNotices
@@ -75,6 +76,8 @@ class ImportStatus(
     private val offered: suspend () -> List<StoredOfferedBankAccount> = { emptyList() },
     /** UC-008 BR-006: whether a Bank Account has no `import_identifier_key` ([IdentifierKeys.lacksKey]). */
     private val lacksIdentifierKey: (StoredBankAccount) -> Boolean = IdentifierKeys::lacksKey,
+    /** UC-008 BR-003: the Outcome Unknown Bank Transactions as the counts take them, each in its Sent Record's Budget (`Uploads.unknownSendCounts`). */
+    private val unknownSends: suspend () -> List<UnknownSendCount> = { emptyList() },
 ) {
     private val dataProviders: List<StoredDataProvider> get() = currentDataProviders()
 
@@ -91,6 +94,8 @@ class ImportStatus(
         val backOffs: List<StoredBackOff>,
         val files: List<StoredTransactionFile>,
         val counts: Map<Long, StoredTransactionCounts>,
+        /** UC-008 BR-003: the Outcome Unknown Bank Transactions, each counted in the Budget of its Sent Record's Budget Account. */
+        val unknown: List<UnknownSendCount>,
         val requests: List<StoredProviderRequest>,
         val firstUploadMatching: FirstUploadMatchingNotice?,
         val credentials: Map<ServiceKey, CredentialStatus>,
@@ -115,6 +120,7 @@ class ImportStatus(
             backOffs = stored.backOffs(),
             files = stored.latestTransactionFiles(),
             counts = stored.transactionCounts().associateBy { it.bankAccountId },
+            unknown = unknownOrNone(),
             // The Unattended Access limit's window is closed at its start (UC-001 BR-012), the Request Limit's is not: the wider of the two is read.
             requests = providerRequests.sentSince(UnattendedAccesses.readSince(now)),
             firstUploadMatching = firstUploadMatching.notice(),
@@ -122,6 +128,19 @@ class ImportStatus(
             periodReadOwed = budgets.filter { periodReadOwed(it.id) }.map { it.id }.toSet(),
             offered = offeredOrUnknown(),
         )
+    }
+
+    /**
+     * The Outcome Unknown Bank Transactions as the counts take them, or none when the stored data they are worked out from
+     * cannot be read: the rest of the import status is shown all the same, and the screens and the New Transaction
+     * Notification, which read them alike, still agree.
+     */
+    private suspend fun unknownOrNone(): List<UnknownSendCount> = try {
+        unknownSends()
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        emptyList()
     }
 
     /**
@@ -141,7 +160,7 @@ class ImportStatus(
      * after every operation ([NewTransactionNumber]); it reads no Source and records nothing (BR-001).
      */
     suspend fun newTransactionNumber(): Int =
-        NewTransactionNumber.of(connections.bankAccounts(), connections.budgets(), stored.transactionCounts())
+        NewTransactionNumber.of(connections.bankAccounts(), connections.budgets(), stored.transactionCounts(), unknownOrNone())
 
     /** Steps 1-3, A10: the Operator opens Slussen; the start of the session is recorded in the Decision Journal. */
     suspend fun open(): Overview {
@@ -192,7 +211,7 @@ class ImportStatus(
         val accounts = accountsOf(budget, snapshot)
         return BudgetWorkspace(
             summary = summary(budget, snapshot),
-            sources = sourcesOf(accounts, snapshot),
+            sources = sourcesOf(accounts, budget, snapshot),
             bankAccounts = accounts.map { bankAccountStatus(it, budget, snapshot) },
             firstUploadMatching = snapshot.firstUploadMatching,
             budgetAppName = budgetAppName,
@@ -279,14 +298,14 @@ class ImportStatus(
 
     private fun summary(budget: StoredBudget, snapshot: Snapshot): BudgetSummary {
         val accounts = accountsOf(budget, snapshot)
-        val blocked = sourcesOf(accounts, snapshot).flatMap { it.blocked } +
+        val blocked = sourcesOf(accounts, budget, snapshot).flatMap { it.blocked } +
             accounts.flatMap { bankAccountBlocked(it, budget, snapshot) } +
             budgetBlocked(budget, snapshot)
         return BudgetSummary(
             budgetId = budget.id,
             name = budget.name,
             currency = budget.currency,
-            notYetUploaded = notYetUploaded(accounts, snapshot),
+            notYetUploaded = notYetUploaded(accounts, budget, snapshot, wholeBudget = true),
             alreadyInBudgetApp = accounts.sumOf { snapshot.counts[it.id]?.alreadyInBudgetApp ?: 0 },
             blocked = blocked,
             lastReadAt = budget.lastReadAt,
@@ -326,12 +345,23 @@ class ImportStatus(
     }
 
     // UC-008 BR-003: Next to Source Health and Freshness, the Bank Transactions not yet uploaded: Eligible and waiting for a decision.
-    private fun notYetUploaded(accounts: List<StoredBankAccount>, snapshot: Snapshot): NotYetUploaded {
+    /**
+     * The counts of [accounts] shown in [budget] (UC-008 BR-003), with the Outcome Unknown Bank Transactions whose Sent
+     * Record's Budget Account is in [budget]: of [accounts] only, or, for the whole Budget ([wholeBudget]), of any Bank
+     * Account, also one now mapped elsewhere (G-54).
+     */
+    private fun notYetUploaded(accounts: List<StoredBankAccount>, budget: StoredBudget, snapshot: Snapshot, wholeBudget: Boolean = false): NotYetUploaded {
         val counts = accounts.mapNotNull { snapshot.counts[it.id] }
-        return NotYetUploaded(counts.sumOf { it.eligible }, counts.sumOf { it.waitingForDecision })
+        val ids = accounts.map { it.id }.toSet()
+        // UC-008 BR-003: A Bank Transaction that is Outcome Unknown is counted in the Budget of its Sent Record's Budget Account, not in the Budget its Bank Account is now mapped into.
+        val unknown = snapshot.unknown.filter { it.budgetId == budget.id && (wholeBudget || it.bankAccountId in ids) }
+        return NotYetUploaded(
+            counts.sumOf { it.eligible } + unknown.count { it.eligible },
+            counts.sumOf { it.waitingForDecision } + unknown.count { !it.eligible },
+        )
     }
 
-    private fun sourcesOf(accounts: List<StoredBankAccount>, snapshot: Snapshot): List<SourceStatus> {
+    private fun sourcesOf(accounts: List<StoredBankAccount>, budget: StoredBudget, snapshot: Snapshot): List<SourceStatus> {
         // UC-001 BR-011: the Data Provider that reports a file-imported Bank Account's balance is one of the Budget's Sources too.
         val providerIds = (accounts.mapNotNull { it.dataProviderId } + accounts.mapNotNull { it.balanceDataProviderId }).distinct()
         val providerSources = providerIds.map { id ->
@@ -343,7 +373,7 @@ class ImportStatus(
                 isFileFormat = false,
                 health = last?.let { SourceHealth.FetchHealth(it.outcome, it.startedAt, it.startedBy) } ?: SourceHealth.NoneYet,
                 freshness = fetches.firstOrNull { it.outcome == FetchOutcome.Fetched }?.startedAt,
-                notYetUploaded = notYetUploaded(accounts.filter { it.dataProviderId == id }, snapshot),
+                notYetUploaded = notYetUploaded(accounts.filter { it.dataProviderId == id }, budget, snapshot),
                 blocked = sourceBlocked(provider, last, snapshot),
                 balanceOnly = accounts.none { it.dataProviderId == id },
             )
@@ -358,7 +388,7 @@ class ImportStatus(
                 // UC-002 BR-006: The Freshness of a file-imported Bank Account is measured from the time of the last imported Transaction File.
                 freshness = snapshot.files.filter { file -> file.outcome == TransactionFileOutcome.Imported && ofFormat.any { it.id == file.bankAccountId } }
                     .maxOfOrNull { it.importedAt },
-                notYetUploaded = notYetUploaded(ofFormat, snapshot),
+                notYetUploaded = notYetUploaded(ofFormat, budget, snapshot),
                 blocked = emptyList(),
                 fileFormatId = id,
             )
@@ -403,7 +433,7 @@ class ImportStatus(
             type = bankAccount.type,
             health = health(bankAccount, snapshot),
             freshness = freshness(bankAccount, snapshot),
-            notYetUploaded = NotYetUploaded(counts?.eligible ?: 0, counts?.waitingForDecision ?: 0),
+            notYetUploaded = notYetUploaded(listOf(bankAccount), budget, snapshot),
             balance = balance(bankAccount, budget, snapshot),
             blocked = bankAccountBlocked(bankAccount, budget, snapshot),
             dataProviderId = bankAccount.dataProviderId,

@@ -148,6 +148,7 @@ class CompositionRoot(private val log: SlussenLog, private val detailedLogging: 
             comparisonNotices = comparisonNotices,
             periodReadOwed = { storage.comparisons.periodReadOwed(it) },
             offered = { storage.offered.offered() },
+            unknownSends = { uploads.unknownSendCounts() },
         )
         // UC-001 BR-013: Scheduled Fetches follow the Fetch Schedule, set by the first start of Slussen while the stored value is above 0, kept by a later start; the first run falls due a whole period later, so opening Slussen never fetches (BR-001).
         val fetchSchedule = FetchSchedule(WorkManagerFetchSchedule(context)) { storage.settings.current().scheduledFetchesPerDay }

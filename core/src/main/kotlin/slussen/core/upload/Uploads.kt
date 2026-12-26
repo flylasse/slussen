@@ -11,7 +11,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import slussen.core.comparison.Comparison
 import slussen.core.comparison.OneBudgetRead
+import slussen.core.comparison.SentRecords
 import slussen.core.comparison.UnchangedCheck
+import slussen.core.comparison.UnknownSendCount
 import slussen.core.credential.ServiceCredentials
 import slussen.core.firstupload.FirstUploadMatching
 import slussen.core.journal.DecisionJournal
@@ -379,6 +381,25 @@ class Uploads(
                 budgets.firstOrNull { budget -> budget.budgetAccounts.any { it.id == mappedTo } }
             }
         }
+    }
+
+    // UC-008 BR-003: A Bank Transaction that is Outcome Unknown is counted in the Budget of its Sent Record's Budget Account.
+    /**
+     * The Outcome Unknown Bank Transactions of every stored Budget as the counts of UC-008 BR-003 and the New Transaction
+     * Notification (UC-001 BR-014) take them, by the same answer the Upload Plan gives ([SentRecords.unknownSendCounts]),
+     * from stored data only; read by the import status ([ImportStatus]).
+     */
+    suspend fun unknownSendCounts(): List<UnknownSendCount> {
+        val budgets = connections.budgets()
+        if (budgets.isEmpty()) return emptyList()
+        val profile = plugins.budgetApp.profile
+        return SentRecords.unknownSendCounts(
+            comparison.storedDataOf(budgets.map { it.id }.toSet()),
+            profile.refusesReusedImportIdentifier,
+            notListed(),
+            profile.supportsLinkedTransfers,
+            uploads.linkedSends(),
+        )
     }
 
     /** O-6 of [budget] with the terms of now; null when what it reads could not be read. */

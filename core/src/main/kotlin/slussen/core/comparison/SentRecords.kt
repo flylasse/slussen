@@ -13,6 +13,7 @@ import slussen.core.port.StoredBudget
 import slussen.core.port.StoredBudgetAppTransaction
 import slussen.core.port.StoredReviewDecision
 import slussen.core.port.StoredSentRecord
+import slussen.core.port.TransactionStatus
 import slussen.core.port.StoredTransferCounterpart
 import slussen.core.port.TransferCounterpartState
 import slussen.core.transfer.CounterpartStanding
@@ -300,8 +301,49 @@ class SentGround(val data: ComparisonData) {
     }
 }
 
+/**
+ * One Bank Transaction that is Outcome Unknown as the counts of UC-008 BR-003 take it: counted in the Budget of its Sent
+ * Record's Budget Account ([budgetId]), as an Eligible Transaction ([eligible]) or as one waiting for a decision.
+ */
+data class UnknownSendCount(val bankAccountId: Long, val storedBankTransaction: Long, val budgetId: Long, val eligible: Boolean)
+
 /** The rules of the Sent Records that the Uploads and the screens ask of stored data (UC-003, UC-004, UC-006). Pure. */
 object SentRecords {
+    // UC-008 BR-003: A Bank Transaction that is Outcome Unknown is counted in the Budget of its Sent Record's Budget Account, where alone it can be sent again (UC-006 BR-007), not in the Budget its Bank Account is now mapped into.
+    /**
+     * The Bank Transactions of [data] that are Outcome Unknown, each counted as the Upload Plan would take it (UC-003
+     * BR-014, BR-017; UC-001 BR-014): eligible when it is retried on its own, or when it waits for a decision and the
+     * Operator's Import Anyway was decided after the send (UC-004 BR-008, S-B-106); waiting for a decision when it waits
+     * for one and has none, or one used up by a later send; not counted when it cannot be retried (UC-004 A13, which is no
+     * Review Decision) or the Operator chose Defer (held back, UC-003 BR-010). The same answer the Upload Plan's retry gives
+     * ([SentGround.retry]), from the same [notListed], [linkedTransfers] and [linkedTo].
+     */
+    fun unknownSendCounts(
+        data: ComparisonData,
+        refusesReusedImportIdentifier: Boolean,
+        notListed: Set<Long>,
+        linkedTransfers: Boolean,
+        linkedTo: Map<Long, Long>?,
+    ): List<UnknownSendCount> {
+        val ground = SentGround(data)
+        val decisions = data.reviewDecisions.associateBy { it.storedBankTransaction }
+        return data.bankTransactions.filter { it.status == TransactionStatus.OutcomeUnknown }.mapNotNull { transaction ->
+            val send = ground.unknownSendOf(transaction.id) ?: return@mapNotNull null
+            val budget = ground.budgetOf(send.budgetAccountId) ?: return@mapNotNull null
+            val decision = decisions[transaction.id]
+            val eligible = when (ground.retry(send, refusesReusedImportIdentifier, notListed, linkedTransfers, linkedTo)) {
+                UnknownRetry.Retried -> true
+                UnknownRetry.CannotBeRetried -> return@mapNotNull null
+                UnknownRetry.WaitsForDecision -> when (decision?.choice) {
+                    ReviewChoice.Defer -> return@mapNotNull null
+                    ReviewChoice.ImportAnyway -> send.sentAt != null && decision.decidedAt.isAfter(send.sentAt)
+                    else -> false
+                }
+            }
+            UnknownSendCount(transaction.bankAccountId, transaction.id, budget.id, eligible)
+        }
+    }
+
     // UC-003 BR-017: A Budget is read at every Comparison while a send not yet known or unknown names one of its Budget Accounts, mapped or not, served or not.
     /**
      * Step 1: the Budgets among [budgets] that a Comparison reads because of [records]: one of whose Budget Accounts a
