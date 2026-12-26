@@ -54,8 +54,7 @@ object TransferCounterparts {
     // UC-005 BR-010: The side of a linked send that is Written or Already Present is no longer a side not settled once its Transfer Counterpart is gone: changed as BR-009 says, with no transaction present for it any more, and the copy shows it.
     /**
      * The sides, of the Transfers [kept], whose Transfer Counterpart is gone (S-B-124), each with the Transfer Leg that
-     * was sent. A send the copy never held and that has no recorded counterpart may be in the Budget App under a match, so
-     * its side is none of these (G-55). A side with a Transfer Leg of its own follows its Transfer and is none of these.
+     * was sent. A send with no recorded counterpart that the Budget App may have matched is none of these (S-B-127, G-55). A side with a Transfer Leg of its own follows its Transfer and is none of these.
      */
     fun goneSides(ground: SentGround, kept: TransfersKept): List<GoneSide> = kept.kept.mapNotNull { keeps ->
         val (leg, record) = linkedSendOf(ground, keeps.legs) ?: return@mapNotNull null
@@ -63,7 +62,9 @@ object TransferCounterparts {
         val side = sideAcross(keeps.transfer, leg) ?: return@mapNotNull null
         if (keeps.legs.any { it.id != leg.id && TransferRules.sideOf(keeps.transfer, it) == side }) return@mapNotNull null
         if (standingOf(ground, keeps.transfer, keeps.legs) != CounterpartStanding.ChangedInBudgetApp) return@mapNotNull null
-        if (ground.sentAs(record) == null && ground.counterpartOf(record) == null) return@mapNotNull null
+        // UC-005 BR-010: It stays unsettled when no Transfer Counterpart was ever recorded and the copy never held the send, or holds a transfer typed by hand between the two Budget Accounts, to which the Budget App may have matched it.
+        val mayBeMatched = ground.sentAs(record) == null || ground.typedTransfers(record.budgetAccountId, side).isNotEmpty()
+        if (ground.counterpartOf(record) == null && mayBeMatched) return@mapNotNull null
         if (ground.counterpartStanding(record, side).first?.state == BudgetAppTransactionState.Present) return@mapNotNull null
         GoneSide(side, leg)
     }

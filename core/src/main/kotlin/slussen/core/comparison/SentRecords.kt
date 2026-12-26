@@ -210,9 +210,15 @@ class SentGround(val data: ComparisonData, private val windows: ComparisonWindow
     /** The stored Transfer Counterpart of [record], or null when none is recorded. */
     fun counterpartOf(record: StoredSentRecord): StoredTransferCounterpart? = data.transferCounterparts.firstOrNull { it.sentRecordId == record.id && record.id != 0L }
 
-    /** The Budget App Transaction [record] was sent as, in its Budget Account, as the copy holds it. */
+    /**
+     * The Budget App Transaction [record] was sent as, in its Budget Account, as the copy holds it; of two present ones, as
+     * after a match was approved, the one that holds a link (S-B-127).
+     */
     fun sentAs(record: StoredSentRecord): StoredBudgetAppTransaction? =
-        identifierOf(record)?.let { identifier -> holding(identifier).firstOrNull { it.budgetAccountId == record.budgetAccountId } }
+        identifierOf(record)?.let { identifier ->
+            val own = holding(identifier).filter { it.budgetAccountId == record.budgetAccountId }
+            own.firstOrNull { it.state == BudgetAppTransactionState.Present && it.transferLinkReference != null } ?: own.firstOrNull()
+        }
 
     // UC-005 BR-009: The Transfer Counterpart is Changed In Budget App when the link is gone, the other side is deleted, its amount is no longer the opposite of the leg's, or it is in another Budget Account (ADR-001 §4.2.3).
     /** The counterpart the linked send [record] created, as the copy holds it, and where it stands; [side] is the Budget Account its Transfer names for that side. */
@@ -244,11 +250,13 @@ class SentGround(val data: ComparisonData, private val windows: ComparisonWindow
     /** Whether the copy holds a transfer typed by hand of the amount of [sent], within the Matching Date Window, whose other side lies in [side] (S-B-127). */
     private fun mayBeMatchedToATypedTransfer(sent: StoredBudgetAppTransaction, side: Long?): Boolean {
         val days = requireNotNull(windows) { "Transfer Counterparts are judged with the windows of a conclusion." }.matchingDateWindowDays
-        return copyOf(sent.budgetAccountId).any { typed ->
-            typed.state == BudgetAppTransactionState.Present && typed.enteredBy == EnteredBy.TypedEntry && typed.importIdentifier == null &&
-                typed.amount == sent.amount && abs(ChronoUnit.DAYS.between(typed.transactionDate, sent.transactionDate)) <= days &&
-                byReference(typed.transferLinkReference)?.let { it.state == BudgetAppTransactionState.Present && (side == null || it.budgetAccountId == side) } == true
-        }
+        return typedTransfers(sent.budgetAccountId, side).any { it.amount == sent.amount && abs(ChronoUnit.DAYS.between(it.transactionDate, sent.transactionDate)) <= days }
+    }
+
+    /** The present sides in [budgetAccountId] of the transfers typed by hand whose other side is present in [side], or in any Budget Account when null. */
+    fun typedTransfers(budgetAccountId: Long, side: Long?): List<StoredBudgetAppTransaction> = copyOf(budgetAccountId).filter { typed ->
+        typed.state == BudgetAppTransactionState.Present && typed.enteredBy == EnteredBy.TypedEntry && typed.importIdentifier == null &&
+            byReference(typed.transferLinkReference)?.let { it.state == BudgetAppTransactionState.Present && (side == null || it.budgetAccountId == side) } == true
     }
 
     /**

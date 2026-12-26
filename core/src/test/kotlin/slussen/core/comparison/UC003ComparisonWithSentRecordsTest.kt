@@ -1617,7 +1617,7 @@ class UC003ComparisonWithSentRecordsTest {
 
     @Test
     @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-001"])
-    @DisplayName("UC-005 BR-009, BR-010 (S-B-127): the late side of a linked send matched to a transfer typed by hand stays Needs Review, never eligible; a typed transfer beyond the Matching Date Window says nothing of the send, whose side is then judged like any other")
+    @DisplayName("UC-005 BR-009, BR-010 (S-B-127): the late side of a linked send matched to a transfer typed by hand stays Needs Review, never eligible, also after the Operator moved the typed transfer beyond the Matching Date Window, changed its amount, or deleted the import and kept the typed one; without the typed one it is judged like any other")
     fun aLateSideOfASendMatchedToATypedTransferStaysNeedsReview() = runTest {
         uploadedLonelyTransfer(counterpartRead = false)
         val reserve = slice.connectionStore.bankAccountList.single { it.name == "Kestrel Reserve" }.id
@@ -1628,9 +1628,43 @@ class UC003ComparisonWithSentRecordsTest {
         assertEquals(TransactionStatus.NeedsReview, status(late))
         assertEquals(0, eligible(reserve))
 
-        household(*matchedToATypedTransfer(typedOn = LocalDate.of(2026, 10, 1)))
+        val matched = matchedToATypedTransfer()
+        val later = mapOf(
+            "moved" to matchedToATypedTransfer(typedOn = LocalDate.of(2026, 10, 1)),
+            "another amount" to arrayOf(matched[0], matched[1].copy(amount = amount(-510)), matched[2].copy(amount = amount(510))),
+            "the import deleted" to arrayOf(matched[0].copy(state = ReadState.Deleted), matched[1], matched[2]),
+        )
+        later.forEach { (how, answers) ->
+            household(*answers)
+            compare()
+            assertEquals(TransactionStatus.NeedsReview, status(late), how)
+            assertEquals(0, eligible(reserve), how)
+        }
+
+        household(matched[0], matched[1].copy(state = ReadState.Deleted), matched[2].copy(state = ReadState.Deleted))
         compare()
         assertEquals(TransactionStatus.New, status(late))
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-001", "BR-003"])
+    @DisplayName("UC-005 BR-009 (S-B-127): when the import and the typed leg that took its Import Identifier are both present, the linked one stands for the send: its other side is Arrived As Transfer Counterpart, not unlinked")
+    fun theLinkedHolderOfTheImportIdentifierStandsForTheSend() = runTest {
+        ready()
+        val checking = checking()
+        val reserve = reserve()
+        val paid = stored(checking, "TX-1", oct12, amount(-500), payee = "ONLINE TRANSFER TO RESERVE")
+        val received = stored(reserve, "TX-2", oct13, amount(500), payee = "ONLINE TRANSFER FROM CHECKING")
+        compare()
+        sent(paid, "Checking", SentRecordOutcome.Written, sentAt = slice.clock.instant(), asTransfer = true)
+        slice.clock.advance(Duration.ofMinutes(1))
+        val matched = matchedToATypedTransfer()
+        household(matched[0], matched[1].copy(importIdentifier = identifier("TX-1")), matched[2])
+
+        compare()
+
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, status(paid))
+        assertEquals(TransactionStatus.ArrivedAsTransferCounterpart, status(received))
     }
 
     /** The answers after the uploaded Lonely Transfer of [uploadedLonelyTransfer] was unlinked, or deleted, in the Budget App. */
