@@ -2,7 +2,7 @@
 
 For the merge of draft PR #37 (branch `build-out`). Drawn from `docs/build_out_plan.md` §0, §6 and §7 and from the reviews in `docs/reviews/build_out_reviews/`, as of 2026-12-11 (commit 73cf3da, before Wave 7's closing).
 
-**Answered on 2026-12-11:** every S-B row approved as amended (S-B-63 and S-B-85 subject to §7 A1's audit); the answers to the questions are in the plan's §0 (2026-12-11). New rows from those answers, S-B-112 to S-B-116, are in group L, approved the same day. S-B-117 and S-B-118, from live cases 13 and 8, are in group M, proposed.
+**Answered on 2026-12-11:** every S-B row approved as amended (S-B-63 and S-B-85 subject to §7 A1's audit); the answers to the questions are in the plan's §0 (2026-12-11). New rows from those answers, S-B-112 to S-B-116, are in group L, approved the same day. S-B-117 and S-B-118, from live cases 13 and 8, are in group M, proposed; S-B-119, from case 28, is proposed and not built.
 
 ## 1. How to use this list
 
@@ -200,6 +200,7 @@ All 111 rows of plan §6 (S-B-01 to S-B-111). "Status" says whether you have alr
 |---|---|---|---|
 | S-B-117 | YNAB accepts a new transaction into a closed Budget Account (live case 13, 2026-12-21), so Slussen's YNAB writer refuses it itself: such a transaction is not sent and shows "Its Budget Account is closed in YNAB, so the transaction was not sent." It stays available for Upload and is tried again by a later Upload Plan (reopen the Budget Account in YNAB, or change the Account Mapping). | ADR-001 §4.2.5, ADR-005 §7 | Proposed |
 | S-B-118 | Live case 8 found that when you approve a match in YNAB, YNAB gives your typed entry Slussen's Import Identifier and keeps the imported copy hidden (it still comes back in Slussen's reads by cursor, never as removed). So Slussen counts the transaction as already in YNAB because the typed entry holds its Import Identifier, and never sends it twice. The test now checks exactly that and prints what YNAB reports. Nothing Slussen does changes. | ADR-001 §4.2.5, ADR-005 §7 | Proposed |
+| S-B-119 | Live case 28: when Slussen marks a transfer's other side cleared in YNAB and you had reconciled it, YNAB takes it back to cleared (you lose the reconciled mark on that one transaction; no money moves). Slussen already never clears one its last read shows cleared or reconciled, and a change before writing stops the Upload; only a reconciliation in the last seconds before the send can be lost. Proposal: read it right before marking it and skip it when it is already cleared or reconciled (one extra read per clearing). Approve, or accept the few seconds' risk? | UC-006, ADR-001 §4.2.5, ADR-007 §6 | Proposed, not built |
 
 ### Rows amended by later rows
 
