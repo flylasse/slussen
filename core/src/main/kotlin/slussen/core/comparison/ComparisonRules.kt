@@ -151,7 +151,7 @@ object ComparisonRules {
      * longer valid (UC-005 BR-015).
      */
     fun conclude(data: ComparisonData, windows: ComparisonWindows): ComparisonConclusions {
-        val ground = SentGround(data)
+        val ground = SentGround(data, windows)
         val all = concludeAll(data, ground, windows)
         return ComparisonConclusions(
             statuses = all.statuses,
@@ -169,7 +169,7 @@ object ComparisonRules {
      * them (UC-005 step 1); nothing is stored. Empty when the Budget has not been read yet.
      */
     fun transfersOf(budgetId: Long, data: ComparisonData, windows: ComparisonWindows): TransfersDetected =
-        concludeAll(data, SentGround(data), windows).detected[budgetId] ?: TransfersDetected()
+        concludeAll(data, SentGround(data, windows), windows).detected[budgetId] ?: TransfersDetected()
 
     /**
      * UC-003 BR-001, UC-004 BR-001 (S-B-89): for each Bank Transaction of [data] that reasons that say never New hold, those
@@ -177,7 +177,7 @@ object ComparisonRules {
      * same rules as [conclude], on the same stored data, whatever its Review Decision.
      */
     fun neverNewOf(data: ComparisonData, windows: ComparisonWindows): Map<Long, NeverNewFor> =
-        concludeAll(data, SentGround(data), windows).neverNew
+        concludeAll(data, SentGround(data, windows), windows).neverNew
 
     /** The Bank Transactions one Budget compares, as Transfer candidates, with what the late side of BR-010 needs of them. */
     private class Compared(

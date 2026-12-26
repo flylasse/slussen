@@ -227,7 +227,7 @@ class YnabBudgetAppLiveTest {
      */
     @Test
     @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-004", "BR-016"])
-    @DisplayName("E-10 (31), S-B-122: in a read without a cursor the returned Typed Entry names the import matched to it, which the read leaves out, while the match is pending and after it was approved through YNAB's public interface; the same for a linked transfer")
+    @DisplayName("E-10 (31), S-B-122, S-B-127: in a read without a cursor the returned Typed Entry names the import matched to it, which the read leaves out, while the match is pending and after it was approved through YNAB's public interface; the same for a linked transfer matched to one typed by hand, whose import holds no link")
     fun theReturnedTypedEntryNamesTheImportLeftOut() {
         val accounts = live.openAccounts()
         val date = live.today.minusDays(4)
@@ -239,9 +239,14 @@ class YnabBudgetAppLiveTest {
         val typedLeg = live.typedEntry(accounts.first, transferAmount, date, "E10 ${live.run} case 31 typed transfer", payeeId = live.transferPayeeOf(accounts.second))
         val typedSide = present(live.lookup(typedLeg)?.transferLink, "the typed transfer carries no link").transactionReference
         val linked = live.item(accounts.first, 31, 3, transferAmount, date = date, other = accounts.second)
+        val before = live.changes(null).next
         val leg = created(live.create(linked).single())
-        val side = present(live.lookup(leg)?.transferLink, "the sent leg carries no link").transactionReference
-        val names = mapOf(typed to "the typed entry", imported to "the import", typedLeg to "the typed leg", typedSide to "the typed other side", leg to "the sent leg", side to "the sent leg's other side")
+        // S-B-127: matched to the typed transfer, the sent leg has no link, and the typed one keeps both sides. Only a read by cursor returns it; YNAB does not find it by its reference.
+        val sentLeg = present(live.changes(before).transactions.firstOrNull { it.reference == leg }, "the sent leg is not in the read by cursor")
+        assertTrue(sentLeg.transferLink == null, "the sent leg, matched to a typed transfer, holds a link of its own")
+        assertTrue(sentLeg.matchedReference == typedLeg, "the sent leg does not name the typed transfer")
+        println("E-10 (31): read by its reference, the sent leg is " + if (live.lookup(leg) == null) "not found" else "found")
+        val names = mapOf(typed to "the typed entry", imported to "the import", typedLeg to "the typed leg", typedSide to "the typed other side", leg to "the sent leg")
 
         fun check(state: String) {
             val read = live.changes(null).transactions.associateBy { it.reference }
@@ -254,6 +259,7 @@ class YnabBudgetAppLiveTest {
                 assertTrue(keeper.matchedReference == sent || keeper.importIdentifier == sentItem.importIdentifier || read[sent] != null, "$state: ${names[sent]} is left out and nothing names it")
                 assertTrue(keeper.matchedReference != null, "$state: YNAB did not match ${names[sent]}")
             }
+            assertTrue(read[typedLeg]?.transferLink?.transactionReference == typedSide && read[typedSide]?.state == ReadState.Present, "$state: the typed transfer lost a side")
             assertTrue(read[imported] == null || read[imported]!!.state == ReadState.Present, "$state: the import reads ${read[imported]?.state}")
         }
 

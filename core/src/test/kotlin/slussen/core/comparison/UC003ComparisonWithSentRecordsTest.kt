@@ -1582,6 +1582,57 @@ class UC003ComparisonWithSentRecordsTest {
         assertEquals(1, eligible(reserve))
     }
 
+    /** What YNAB holds of a linked send it matched to a transfer typed by hand (E-10 (31)): the import has no link, the typed one keeps both sides. */
+    private fun matchedToATypedTransfer(typedOn: LocalDate = oct12) = arrayOf(
+        read("ynab-l", oct12, amount(-500), importIdentifier = identifier("TX-1"), matched = "ynab-tp"),
+        read("ynab-tp", typedOn, amount(-500), entry = EntryKind.TransferSide, link = TransferLink("ynab-tr", "ba-reserve"), matched = "ynab-l"),
+        read("ynab-tr", typedOn, amount(500), account = "ba-reserve", entry = EntryKind.TransferSide, link = TransferLink("ynab-tp", "ba-checking")),
+    )
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-001"])
+    @DisplayName("UC-005 BR-009 (S-B-127): a linked send matched to a transfer typed by hand has no link of its own and is not taken as unlinked: its other side stays Arrived As Transfer Counterpart and is never offered for Upload, after a read by cursor and after a first read")
+    fun aLinkedSendMatchedToATypedTransferIsNotUnlinked() = runTest {
+        ready()
+        val checking = checking()
+        val reserve = reserve()
+        val paid = stored(checking, "TX-1", oct12, amount(-500), payee = "ONLINE TRANSFER TO RESERVE")
+        val received = stored(reserve, "TX-2", oct13, amount(500), payee = "ONLINE TRANSFER FROM CHECKING")
+        compare()
+        sent(paid, "Checking", SentRecordOutcome.Written, sentAt = slice.clock.instant(), asTransfer = true)
+        slice.clock.advance(Duration.ofMinutes(1))
+        household(*matchedToATypedTransfer())
+        compare()
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, status(paid))
+        assertEquals(TransactionStatus.ArrivedAsTransferCounterpart, status(received))
+
+        household(*matchedToATypedTransfer().drop(1).toTypedArray())
+        nextReadIsAFirstRead()
+        compare()
+
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, status(paid))
+        assertEquals(TransactionStatus.ArrivedAsTransferCounterpart, status(received))
+        assertEquals(0, eligible(reserve))
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-001"])
+    @DisplayName("UC-005 BR-009, BR-010 (S-B-127): the late side of a linked send matched to a transfer typed by hand stays Needs Review, never eligible; a typed transfer beyond the Matching Date Window says nothing of the send, whose side is then judged like any other")
+    fun aLateSideOfASendMatchedToATypedTransferStaysNeedsReview() = runTest {
+        uploadedLonelyTransfer(counterpartRead = false)
+        val reserve = slice.connectionStore.bankAccountList.single { it.name == "Kestrel Reserve" }.id
+        slice.clock.advance(Duration.ofDays(5))
+        household(*matchedToATypedTransfer())
+        val late = stored(reserve, "TX-2", LocalDate.of(2026, 10, 19), amount(500), firstSeenAt = slice.clock.instant())
+        compare()
+        assertEquals(TransactionStatus.NeedsReview, status(late))
+        assertEquals(0, eligible(reserve))
+
+        household(*matchedToATypedTransfer(typedOn = LocalDate.of(2026, 10, 1)))
+        compare()
+        assertEquals(TransactionStatus.New, status(late))
+    }
+
     /** The answers after the uploaded Lonely Transfer of [uploadedLonelyTransfer] was unlinked, or deleted, in the Budget App. */
     private fun counterpartGone(how: String) = when (how) {
         "unlinked" -> household(

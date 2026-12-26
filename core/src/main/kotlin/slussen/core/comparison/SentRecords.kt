@@ -4,6 +4,7 @@ import slussen.core.identity.ImportIdentifierInput
 import slussen.core.identity.ImportIdentifierProtocol
 import slussen.core.port.BudgetAppTransactionState
 import slussen.core.port.ComparisonData
+import slussen.core.port.EnteredBy
 import slussen.core.port.ReviewChoice
 import slussen.core.port.SentRecordOutcome
 import slussen.core.port.SentRecordSettled
@@ -18,6 +19,8 @@ import slussen.core.port.StoredTransferCounterpart
 import slussen.core.port.TransferCounterpartState
 import slussen.core.transfer.CounterpartStanding
 import java.time.Instant
+import java.time.temporal.ChronoUnit
+import kotlin.math.abs
 
 /** The reasons that say a Bank Transaction is never New (UC-003 BR-001, UC-004 BR-006; S-B-89), each shown as the reason. */
 enum class NeverNewKind {
@@ -61,9 +64,10 @@ enum class UnknownRetry {
 /**
  * The stored data the rules of the Sent Records read in one conclusion (UC-003 BR-001, BR-003, BR-004, BR-017, BR-021):
  * every stored Budget with the time of its last read, the stored copy of every Budget, and the Sent Records as the stored
- * copy settles them ([settled], BR-017), each Bank Transaction's own. Built once from [data]; pure.
+ * copy settles them ([settled], BR-017), each Bank Transaction's own. Built once from [data]; pure. Where Transfer
+ * Counterparts are judged, [windows] are those of the conclusion ([counterpartStanding]).
  */
-class SentGround(val data: ComparisonData) {
+class SentGround(val data: ComparisonData, private val windows: ComparisonWindows? = null) {
     /** Every stored Budget, the compared ones and the others. */
     val budgets: List<StoredBudget> = (data.budgets + data.elsewhere).distinctBy { it.id }
     private val budgetOfAccount: Map<Long, StoredBudget> = budgets.flatMap { budget -> budget.budgetAccounts.map { it.id to budget } }.toMap()
@@ -218,7 +222,8 @@ class SentGround(val data: ComparisonData) {
         val other = byReference(sent?.transferLinkReference) ?: byReference(recorded?.budgetAppReference)
         // UC-005 BR-009: So it is when the Budget App holds the sent transaction without a link in a read made after the send, whether or not a Transfer Counterpart was ever recorded.
         val unlinked = (record.outcome == SentRecordOutcome.Written || record.outcome == SentRecordOutcome.AlreadyPresent) &&
-            sent != null && sent.state == BudgetAppTransactionState.Present && sent.transferLinkReference == null && readAfter(record)
+            sent != null && sent.state == BudgetAppTransactionState.Present && sent.transferLinkReference == null && readAfter(record) &&
+            !mayBeMatchedToATypedTransfer(sent, side)
         val changed = when {
             recorded?.state == TransferCounterpartState.ChangedInBudgetApp || unlinked -> true
             sent == null || other == null -> recorded != null && sent != null && sent.transferLinkReference != recorded.budgetAppReference
@@ -232,6 +237,17 @@ class SentGround(val data: ComparisonData) {
             changed -> CounterpartStanding.ChangedInBudgetApp
             other == null -> CounterpartStanding.NotKnown
             else -> CounterpartStanding.Unchanged
+        }
+    }
+
+    // UC-005 BR-009: It is not so while the Budget App may have matched the send to a transfer typed by hand, which leaves the sent transaction without a link and keeps both sides of the typed one.
+    /** Whether the copy holds a transfer typed by hand of the amount of [sent], within the Matching Date Window, whose other side lies in [side] (S-B-127). */
+    private fun mayBeMatchedToATypedTransfer(sent: StoredBudgetAppTransaction, side: Long?): Boolean {
+        val days = requireNotNull(windows) { "Transfer Counterparts are judged with the windows of a conclusion." }.matchingDateWindowDays
+        return copyOf(sent.budgetAccountId).any { typed ->
+            typed.state == BudgetAppTransactionState.Present && typed.enteredBy == EnteredBy.TypedEntry && typed.importIdentifier == null &&
+                typed.amount == sent.amount && abs(ChronoUnit.DAYS.between(typed.transactionDate, sent.transactionDate)) <= days &&
+                byReference(typed.transferLinkReference)?.let { it.state == BudgetAppTransactionState.Present && (side == null || it.budgetAccountId == side) } == true
         }
     }
 

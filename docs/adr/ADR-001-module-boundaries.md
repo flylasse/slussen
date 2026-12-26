@@ -696,7 +696,9 @@ data class BudgetAppTransactionRead(
   two Transfers with the same amount, dates and Budget Accounts. The Transfer Counterpart is Changed In Budget App
   when the link is gone, the other side is deleted, its amount is no longer the opposite of the leg's, or it is in
   another Budget Account (UC-005 BR-009). The link is gone, too, when no Transfer Counterpart was ever recorded and a
-  read made after the send holds the sent transaction present without a link (S-B-123). `Created` carries no counterpart reference; the core never relies on one.
+  read made after the send holds the sent transaction present without a link (S-B-123), unless a transfer typed by hand of the same amount stands
+  in the copy between the same Budget Accounts within the Matching Date Window: YNAB matches a linked create to such a
+  transfer and then keeps the import without a link and without another side of its own (E-10 (31), S-B-127). `Created` carries no counterpart reference; the core never relies on one.
 
 ##### 4.2.4 Writing
 
