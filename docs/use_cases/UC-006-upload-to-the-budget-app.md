@@ -99,7 +99,7 @@
 **Trigger:** The Budget App does not answer within the time limit of NFR-016 or the connection is lost before it reports the outcome (step 8)  
 **Flow:**
 
-1. Slussen records the outcome Unknown in the Sent Record for the transactions concerned, also for one no request was sent for after the Upload stopped (ADR-007 §6 step 7), and shows them as not confirmed, never as written: whether each reached the Budget App is not known, or it was not sent; it is checked at the next read of the Budget App and sent to no other Budget Account before.
+1. Slussen records the outcome Unknown in the Sent Record for the transactions concerned and shows them as not confirmed, never as written: whether each reached the Budget App is not known; it is checked at the next read of the Budget App and sent to no other Budget Account before. A transaction that was certainly in no request, because the Upload stopped before it was sent, is not Unknown: Slussen shows it as not sent, and its Sent Record has again the outcome it had before the Upload Plan was confirmed, or is removed when there was none before (ADR-007 §6 step 7), so that it is available for Upload as before.
 2. Slussen keeps these transactions available for Upload under the same Import Identifiers, for the same Budget Accounts and in Upload Plans of their Budgets only, when the Budget App refuses a reused Import Identifier, and otherwise holds them for the Operator's Review Decision (BR-007).
 3. Use case continues at step 11.
 

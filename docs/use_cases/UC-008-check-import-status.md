@@ -138,7 +138,7 @@ Every opening of Slussen shows each Bank Consent whose reported expiry date lies
 
 ### BR-003: Health and Freshness Are Separate
 
-Source Health shows only the outcome of the last Fetch, or of the last Transaction File import for a file-imported Bank Account (UC-002 BR-006). Freshness shows only how old the data is. Old data never changes the Source Health. Next to both, Slussen shows how many Bank Transactions of the Source or Bank Account are not yet uploaded: Eligible Transactions and those waiting for a decision. A Bank Transaction that is Outcome Unknown is counted in the Budget of its Sent Record's Budget Account, where alone it can be sent again (UC-006 BR-007), not in the Budget its Bank Account is now mapped into.
+Source Health shows only the outcome of the last Fetch, or of the last Transaction File import for a file-imported Bank Account (UC-002 BR-006). Freshness shows only how old the data is. Old data never changes the Source Health. Next to both, Slussen shows how many Bank Transactions of the Source or Bank Account are not yet uploaded: Eligible Transactions and those waiting for a decision. A Bank Transaction that is Outcome Unknown is counted in the Budget of its Sent Record's Budget Account, where alone it can be sent again (UC-006 BR-007), not in the Budget its Bank Account is now mapped into. When its Bank Account is no longer mapped into that Budget, that Budget shows the count on a line of its own, which names the Bank Account and the Budget it is now mapped into, or says that it is mapped into none, so that the count of the Budget equals the sum of its lines.
 
 ### BR-004: Outdated Balances
 

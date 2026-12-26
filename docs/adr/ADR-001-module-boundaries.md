@@ -664,13 +664,18 @@ data class BudgetAppTransactionRead(
     val transferLink: TransferLink?,   // the other side's transaction reference and Budget Account reference, for both sides of a linked transfer
     val state: ReadState,              // Present, Deleted, Merged(intoReference)
     val cleared: Boolean, val approved: Boolean,
+    val matchedReference: String?,     // the transaction the Budget App matched this one to, whether or not the match is approved; not stored
 )
 ```
 
-- **Every field is stored (S-12, B-03).** O-4 stores each read transaction as one `BUDGET_APP_TRANSACTION` record:
+- **Every field but `matchedReference` is stored (S-12, B-03).** O-4 stores each read transaction as one `BUDGET_APP_TRANSACTION` record:
   `transferLink` as `transfer_link_reference`, `Merged(intoReference)` as `state` Merged with
   `merged_into_reference`, `cleared` and `approved` as themselves, together with the next cursor in one transaction
   (UC-003 BR-020). Every later step works from that stored copy, never from a read that was not stored.
+- **`matchedReference` serves only a first read (S-B-122, UC-003 BR-004).** A read without a cursor can leave out an
+  import that is matched to a transaction it returns. O-4 therefore keeps a stored transaction the first read left out
+  while a returned, not deleted transaction names it, and the other side linked to it, unless the returned one holds
+  its Import Identifier itself. The same answer decides it, so nothing of it is stored.
 - What the plug-in decides, because it depends on the Budget App's behaviour: `entry`, `transferLink`, `state` (a
   deletion or a merge), `cleared`, `approved`, and that a refusal of a held Import Identifier is `AlreadyPresent`.
 - What the core decides from that (UC-003 BR-001, BR-008, `BUDGET_APP_TRANSACTION.entered_by`, S-14): an `Imported`
@@ -690,7 +695,8 @@ data class BudgetAppTransactionRead(
   `cleared` (ADR-002 §3 O-5). This works also after `Unknown` or `AlreadyPresent`, and tells apart
   two Transfers with the same amount, dates and Budget Accounts. The Transfer Counterpart is Changed In Budget App
   when the link is gone, the other side is deleted, its amount is no longer the opposite of the leg's, or it is in
-  another Budget Account (UC-005 BR-009). `Created` carries no counterpart reference; the core never relies on one.
+  another Budget Account (UC-005 BR-009). The link is gone, too, when no Transfer Counterpart was ever recorded and a
+  read made after the send holds the sent transaction present without a link (S-B-123). `Created` carries no counterpart reference; the core never relies on one.
 
 ##### 4.2.4 Writing
 
@@ -705,9 +711,11 @@ data class BudgetAppTransactionRead(
   the plug-in cannot settle is `Unknown`. `NotSent(reason)` is answered only for an item that was in no request the plug-in sent, because a check the
   plug-in makes before sending refused it (§4.2.5); the core then knows that the Budget App cannot hold it. An item the
   Budget App refuses because its Budget Account is not in the Budget the call names is `Unknown`, never `Rejected`, so that it never follows a moved Account Mapping into another Budget; the core plans
-  no such item (UC-006 BR-007), so the case cannot arise from a plan. `CredentialsRefused` and `StoppedByGate` are answered only when nothing of
-  the call was written; once one item of the call was sent, a later refusal makes every item not answered yet
-  `Unknown`. The plug-in never sends an item again after an answer that leaves it `Unknown`.
+  no such item (UC-006 BR-007), so the case cannot arise from a plan. `CredentialsRefused` and `StoppedByGate` are answered only when no item of
+  the call was in a request, so that the core records each as not sent (S-B-125, ADR-007 §6 step 7). A refusal of the
+  credentials to a request that held items is `CredentialsRefusedOnSending(outcomes)`, one outcome per item: `Unknown` for each that was in the
+  request, `NotSent` for each that was in none; once one item of the call was sent, a later refusal makes every item not answered yet
+  `Unknown`. A call cancelled before its first request that holds items answers `NotSent` for every item. The plug-in never sends an item again after an answer that leaves it `Unknown`.
 - **Shortening (UC-006 BR-015).** The core shortens a payee or memo longer than `payeeMaxLength` or `memoMaxLength`
   by cutting it at a code point boundary, never inside a surrogate pair, so that it holds at most the declared number
   of UTF-16 code units, which is also at most that many code points. The stored Bank Transaction keeps the full text,
@@ -783,8 +791,8 @@ a YNAB plan, a Budget Account a YNAB `Account` (OpenAPI); amounts are YNAB's mil
   connection or a cancellation) or a refusal by the gate ends the sending: that item and every item not sent yet are
   `Unknown`. The sending is bounded by the items: at most one list request and one single request per item of the
   call, never a second request for the same item.
-- **Every other answer to a list.** A refusal of the token is `CredentialsRefused` when nothing of the call was
-  written, `429` ("too many requests"), a status of the 500s, a
+- **Every other answer to a list.** A refusal of the token is `CredentialsRefusedOnSending` with every item of the
+  request `Unknown`, `429` ("too many requests"), a status of the 500s, a
   timeout, a lost connection and a cancellation make every item of the request `Unknown` (§4.0), and the part sends
   none of them again.
 - **Dates.** YNAB refuses a future date ("Future dates (scheduled transactions) are not permitted") and gives every
@@ -803,7 +811,9 @@ a YNAB plan, a Budget Account a YNAB `Account` (OpenAPI); amounts are YNAB's mil
   each for E-10: that a deleted transaction keeps its `import_id` refused; what YNAB creates on the other side of a
   transfer (no `import_id`, its `cleared` and `approved`); how a match and the merge that follows it are reported in a
   read by `last_knowledge_of_server` (the reader takes a deleted transaction named by another's
-  `matched_transaction_id` in the same answer as merged into it, and otherwise as deleted; E-10 (8) found on 2026-12-25
+  `matched_transaction_id` in the same answer as merged into it, and otherwise as deleted, and hands on every
+  `matched_transaction_id` as `matchedReference`, since a read by `since_date` leaves out an import matched to a
+  transaction entered by hand, pending or approved, and returns only the latter, which names it (E-10 (31)); E-10 (8) found on 2026-12-25
   that after the Operator approves a match YNAB gives the remaining transaction the import's `import_id` and keeps the
   import itself, `deleted` false and `approved` false, in reads by `last_knowledge_of_server`, with no removal reported,
   while a read by `since_date` leaves it out, each of the two naming the other by `matched_transaction_id`; so the
@@ -1430,3 +1440,6 @@ or the Budget App, or writes, runs through the coordinator in `:core` `operation
   to cleared; the core reads first; the cost of a later clearing).
 - Build-out, the Operator's decision on G-53 (2026-12-26): S-B-120: §4.2.5 (the matched import YNAB keeps after a
   match's approval is read as merged into the approved transaction that took its `import_id`).
+- Build-out, the fixes of the audit A1 (2026-12-26), the Operator's approval: S-B-122: §4.2.3, §4.2.5
+  (`matchedReference`); S-B-123: §4.2.3 (a sent transaction present without its link); S-B-125: §4.2.4, §4.2.5
+  (`CredentialsRefusedOnSending`; a call cancelled before its first request is `NotSent`).

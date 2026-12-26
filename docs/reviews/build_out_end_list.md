@@ -203,6 +203,11 @@ All 111 rows of plan §6 (S-B-01 to S-B-111). "Status" says whether you have alr
 | S-B-119 | Live case 28: when Slussen marks a transfer's other side cleared in YNAB and you had reconciled it, YNAB takes it back to cleared (you lose the reconciled mark on that one transaction; no money moves). Slussen already never clears one its last read shows cleared or reconciled, and a change before writing stops the Upload; only a reconciliation in the last seconds before the send can be lost. Proposal: read it right before marking it and skip it when it is already cleared or reconciled (one extra read per clearing). Approve, or accept the few seconds' risk? | UC-006, ADR-001 §4.2.5, ADR-007 §6 | Approved 2026-12-26 ("Make both"); built: one already cleared or reconciled gets no write; a reconciliation in the second between that read and the write can still be lost |
 | S-B-120 | G-53, decided: Slussen's YNAB reader recognises the hidden copy YNAB keeps after you approve a match and reads it as merged into your typed entry. So reason lines name your typed entry, doubt sheets don't list the hidden copy, and no choice rests on it. | ADR-001 §4.2.5 | Approved 2026-12-26 ("Make both"); built |
 | S-B-121 | From checklist row D3: if Slussen is ended in the middle of an Upload, the outcome screen says "Outcome Unknown" at the next opening, but the lists still show those transactions as New until YNAB is read again. Nothing is sent twice. Proposal: the opening recalculates the statuses at once, so the lists say Outcome Unknown too. Approve? | ADR-007 §8 | Approved 2026-12-26 ("Yes, build S-B-121"); built |
+| S-B-122 | Audit A1, finding 1: YNAB leaves an imported transaction out of a full read while it is matched to one you typed. Slussen took it as deleted and offered Re-upload. Now the typed one, which names it, keeps it (and the other side of its transfer) as it was. | UC-003 BR-004, ADR-001 §4.2.3 | Approved 2026-12-26 ("I approve these five") |
+| S-B-123 | Finding 2: a transfer you unlink in YNAB before Slussen saw its link is now recognised, so its received side is shown for your decision instead of being hidden for good. | UC-005 BR-009 | Approved 2026-12-26 ("I approve these five") |
+| S-B-124 | Finding 3: when a transfer's other side is gone in YNAB, a bank transaction that arrives for it late is treated like any other and can be uploaded. It is not proposed as a transfer back to the side already sent, which would write that side twice (added while building). | UC-005 BR-005, BR-010 | Approved 2026-12-26 ("I approve these five") |
+| S-B-125 | Finding 4: a transaction Slussen certainly never sent is shown as not sent and stays available, never as Outcome Unknown. One that was in a request YNAB did not settle stays Outcome Unknown. | UC-006 A8, ADR-007 §6 | Approved 2026-12-26 ("I approve these five") |
+| S-B-126 | G-54: a send with an unknown outcome is counted only in the Budget it was sent to; when you mapped its Bank Account elsewhere, that Budget shows it on its own line, with the Bank Account and its new Budget. | UC-008 BR-003 | Approved 2026-12-26 ("I approve these five") |
 
 ### Rows amended by later rows
 
@@ -224,6 +229,7 @@ When you approve an earlier row, approve it as the later rows change it.
 - S-B-46 is changed by S-B-53 and S-B-56.
 - S-B-47 is changed by S-B-55.
 - S-B-62 is changed by S-B-79, S-B-85 (NotSent) and S-B-86.
+- S-B-63 is changed by S-B-125 (what was in no request is not sent, not Unknown).
 - S-B-64 is narrowed by S-B-91, S-B-92 and S-B-93.
 - S-B-66 is narrowed by S-B-90.
 - S-B-67 is ranked by S-B-89 and widened by S-B-100 (during a First Upload Matching it looks in every Budget Account).
@@ -232,7 +238,7 @@ When you approve an earlier row, approve it as the later rows change it.
 - S-B-78 and S-B-79 are changed by S-B-85 (NotSent).
 - S-B-80 is extended by S-B-96.
 - S-B-84 is ranked by S-B-89.
-- S-B-85 is widened by S-B-108 (when the choice for an unknown outcome is offered). G-50 asks about one of its effects.
+- S-B-85 is widened by S-B-108 (when the choice for an unknown outcome is offered). G-50 asks about one of its effects. S-B-125 widens it to what the Upload stopped before sending.
 - S-B-88 is filled in by S-B-89 (which replaces C3's rule based on time), S-B-91, S-B-92 and S-B-95.
 - S-B-100 and S-B-101 were amended together after the review of G-47 (the `B:` key).
 
@@ -283,7 +289,7 @@ The plan's G table has no column of its own for a question. Each row records a g
 | G-40 | Enable Banking edge cases: an answer of any size is read; a device clock far off looks like refused credentials; two registration codes have no text of their own; changing only the return address means entering the key again; a Bank can offer more Bank Accounts than the stored session can hold. Accept? | As described. | Texts for the two codes, a way to change one credential field, a longer session column (a schema version). |
 | G-41 | If the process ended while you were at the Bank, an answer that was used up while no Bank Consent was stored is not mentioned at the next start. Accept? | A Consent Request that timed out is mentioned once. | No: store the outcome of a used-up answer (`device.db` schema version). |
 | G-53 | YNAB keeps the hidden copy of a matched import (live case 8). Slussen's stored copy can then hold it beside your typed entry. Nothing is sent twice, but a reason line may name the hidden copy's payee and date, a doubt sheet of another payment of the same amount may list both, and an Already Present choice made on the hidden copy can later need choosing again. Accept? | As described. | No: the YNAB reader leaves out such a hidden copy, which it can tell apart because the two name each other in YNAB's answer (one line of ADR-001 and the reader, with tests). **Decided 2026-12-26: the reader change (S-B-120), built.** |
-| G-54 | When a transaction's send has an unknown outcome and you later map its Bank Account into another Budget, Slussen counts it in the old Budget (where alone it can be sent again), in that Budget's total but on no Bank Account line there, and not on the Bank Account's line in its new Budget. So the old Budget's total can be higher than the sum of its lines. Accept? | As built. | Or also show it on the Bank Account's line in the new Budget, marked as counted in the old one. |
+| G-54 | When a transaction's send has an unknown outcome and you later map its Bank Account into another Budget, Slussen counts it in the old Budget (where alone it can be sent again), in that Budget's total but on no Bank Account line there, and not on the Bank Account's line in its new Budget. So the old Budget's total can be higher than the sum of its lines. Accept? | As built. | Or also show it on the Bank Account's line in the new Budget, marked as counted in the old one. **Decided 2026-12-26: a line of its own in the old Budget (S-B-126).** |
 
 ### Wording and layout only
 

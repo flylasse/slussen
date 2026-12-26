@@ -303,14 +303,19 @@ Confirmation runs as one operation in this order; any failure before step 6 writ
    Budget Account (UC-006 BR-012), through the write permit of §7. Each reported result is stored per Budget Account
    (O-8): Created and Already Present become Written and Already Present with the Budget App reference; Rejected keeps
    the transaction available for a retry, which goes to its current Account Mapping (A9, BR-020); a timeout, a lost connection or a cancelled request becomes Unknown (A8,
-   NFR-016). An item answered `NotSent` was certainly not sent: its Sent Record gets back the outcome its item kept from the plan's preparation (`reused_outcome`) and the item's Budget Account, and nothing more (a new send's Sent Record, which had none before, is deleted, so that it is eligible again as a first send), and the reason is shown with the outcome (O-8).
+   NFR-016). An item answered `NotSent` was certainly not sent: its Sent Record gets back the outcome its item kept from the plan's preparation (`reused_outcome`) and the item's Budget Account, and nothing more (a new send's Sent Record, which had none before, is deleted, so that it is eligible again as a first send), and the reason is shown with the outcome (O-8). The core records as not sent, in the same way, every item that was certainly in no request because the Upload stopped first (S-B-125).
 
    A retry of a send that was not settled that the Budget App refuses is recorded Unknown with the reason shown, never
    Rejected, since its earlier request may have been stored (UC-006 BR-020). When a call answers `CredentialsRefused`
-   or `StoppedByGate`, every item of that call is recorded Unknown
-   (never Rejected, which would let it follow a moved Account Mapping), a refusal of the credentials is recorded as
-   UC-014 BR-005 says, and nothing more is sent in this Upload: the items of the Budget Accounts not sent yet are
-   recorded Unknown too, step 8 sends nothing, and the Comparison of step 9 is UC-006 A12 when it cannot read. Each
+   or `StoppedByGate`, no item of it was in a request (ADR-001 §4.2.4) and each is recorded as not sent; when it answers
+   `CredentialsRefusedOnSending`, each item is recorded by its own outcome, Unknown for one that was in the refused
+   request. A refusal of the credentials is recorded as
+   UC-014 BR-005 says, and nothing more is sent in this Upload: the items of the Budget Accounts not sent yet, and those
+   of a call the write permit refused (§7), were in no request and are
+   recorded as not sent too, step 8 sends nothing, and the Comparison of step 9 is UC-006 A12 when it cannot read.
+   Unknown stays for an item whose request may have arrived: no answer or one that settles nothing, a call that failed in
+   a way its contract does not name, an item of a refused list whose sending one by one stopped, and every item of a
+   process that ended (§8). Each
    such item keeps its Budget Account and is resent only under its Import Identifier (§4).
 8. **Clear (UC-006 step 10, BR-009, BR-010, A11; B-01, B-02).** Only what the confirmed plan states is cleared:
    - For each `LinkedTransfer` item whose `clear_counterpart` is true and whose result in step 7 was Created, the
@@ -515,3 +520,5 @@ is listed in ADR-005 §7.
   marked; one cleared or reconciled already is recorded Cleared without a write).
 - Build-out, §7 D3 (2026-12-26), the Operator's approval: S-B-121: §8 (the restart in Uploading sets the Comparison
   marker in its own commit).
+- Build-out, the fixes of the audit A1 (2026-12-26), the Operator's approval: S-B-125: §6 step 7 (an item
+  that was certainly in no request is recorded as not sent, never Unknown).
