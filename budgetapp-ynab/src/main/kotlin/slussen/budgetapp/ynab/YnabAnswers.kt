@@ -95,6 +95,7 @@ internal fun JsonObject.whole(key: String): Long = requireNotNull(getValue(key).
  *   into (another transaction of the same answer names it as its `matched_transaction_id`): then it is Merged; one not
  *   deleted is Present, unless [kept] names the approved transaction that took its `import_id` when the Operator approved
  *   their match (S-B-120): then it is Merged into that one;
+ * - `matchedReference`: YNAB's `matched_transaction_id`; a read by `since_date` leaves out the import it names (S-B-122);
  * - `cleared`: YNAB's `cleared` and `reconciled` are Cleared, `uncleared` is not; `approved` as YNAB reports it.
  */
 internal fun transactionOf(transaction: JsonObject, mergedInto: Map<String, String> = emptyMap(), kept: Map<String, String> = emptyMap()): BudgetAppTransactionRead {
@@ -124,6 +125,7 @@ internal fun transactionOf(transaction: JsonObject, mergedInto: Map<String, Stri
         },
         cleared = transaction.text("cleared") != "uncleared",
         approved = requireNotNull(transaction.getValue("approved").jsonPrimitive.booleanOrNull),
+        matchedReference = transaction.textOrNull("matched_transaction_id"),
     )
 }
 

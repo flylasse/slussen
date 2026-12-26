@@ -59,8 +59,14 @@ class ScriptedBudgetAppWriter : BudgetAppWriter {
         data object NotReceived : ClearScript
     }
 
-    /** A refusal of a whole call, answered to the read before anything is written. */
-    enum class CallRefusal { CredentialsRefused, StoppedByGate }
+    /** A refusal of a whole call; nothing of it is written. */
+    enum class CallRefusal {
+        CredentialsRefused,
+        StoppedByGate,
+
+        /** The credentials are refused to the request that holds the items: `Unknown` for each in it (S-B-125). */
+        CredentialsRefusedOnSending,
+    }
 
     val createCalls: MutableList<CreateCall> = CopyOnWriteArrayList()
     val clearCalls: MutableList<ClearCall> = CopyOnWriteArrayList()
@@ -116,13 +122,13 @@ class ScriptedBudgetAppWriter : BudgetAppWriter {
         val outcomes = arrayOfNulls<ItemOutcome>(items.size)
         when (val read = admit(context, RequestKind.BudgetAppRead)) {
             is Admitted.Refused -> return CreateResult.StoppedByGate(read.reason)
-            Admitted.Cancelled -> return answered(outcomes)
+            Admitted.Cancelled -> return notSent(outcomes)
             Admitted.Yes -> Unit
         }
         when (callRefusal) {
             CallRefusal.CredentialsRefused -> return CreateResult.CredentialsRefused
             CallRefusal.StoppedByGate -> return CreateResult.StoppedByGate(RefusalReason.OperationEnded)
-            null -> Unit
+            CallRefusal.CredentialsRefusedOnSending, null -> Unit
         }
         items.forEachIndexed { index, item ->
             val scripted = script(item)
@@ -138,11 +144,12 @@ class ScriptedBudgetAppWriter : BudgetAppWriter {
 
         when (val list = admit(context, RequestKind.BudgetAppWrite)) {
             is Admitted.Refused -> return CreateResult.StoppedByGate(list.reason)
-            Admitted.Cancelled -> return answered(outcomes)
+            Admitted.Cancelled -> return notSent(outcomes)
             Admitted.Yes -> Unit
         }
         if (!held(beforeWrite, context)) return answered(outcomes)
         sent += toSend.map { items[it] }
+        if (callRefusal == CallRefusal.CredentialsRefusedOnSending) return CreateResult.CredentialsRefusedOnSending(answered(outcomes).outcomes)
         if (listRefused) {
             sendOneByOne(items, toSend, outcomes, context)
             return answered(outcomes)
@@ -152,6 +159,9 @@ class ScriptedBudgetAppWriter : BudgetAppWriter {
         answers.forEach { (index, outcome) -> outcomes[index] = outcome }
         return answered(outcomes)
     }
+
+    /** S-B-125: cancelled before a request that held items: each is `NotSent`. */
+    private fun notSent(outcomes: Array<ItemOutcome?>) = CreateResult.Answered(outcomes.map { it ?: ItemOutcome.NotSent("The Upload was stopped before the transaction was sent.") })
 
     /** Q-08: each item alone, in order, each through the gate; the first that gets no answer ends the sending. */
     private suspend fun sendOneByOne(items: List<CreateItem>, toSend: List<Int>, outcomes: Array<ItemOutcome?>, context: RequestContext) {

@@ -630,21 +630,16 @@ class UploadViewModel(private val services: UiServices) : ViewModel() {
                 ItemResult.Written -> error("told above")
                 ItemResult.AlreadyPresent -> "Already in $app" to null
                 is ItemResult.Rejected -> "Not written" to UploadTexts.rejected(app, result.reason)
-                is ItemResult.Unknown -> if (result.left) {
-                    "Outcome Unknown" to result.reason?.let { UploadTexts.retryRefused(app, it) }
-                } else {
-                    "Outcome Unknown · not sent" to null
-                }
-                is ItemResult.NotSent -> "Not sent" to UploadTexts.bounded(result.reason)
+                is ItemResult.Unknown -> "Outcome Unknown" to result.reason?.let { UploadTexts.retryRefused(app, it) }
+                // S-B-125: the part's reason, or Slussen's own when the Upload stopped before it.
+                is ItemResult.NotSent -> "Not sent" to (result.reason?.let(UploadTexts::bounded) ?: UploadTexts.notSent(done.item.reusedOutcome))
             }
             val stored = if (done.stored) reason else listOfNotNull(reason, UploadTexts.notStored(app)).joinToString(" ")
             Told(done.item, tally, stored, written = false)
         }
-        val unknownLeft = written.items.count { (it.result as? ItemResult.Unknown)?.left == true }
-        val notLeft = written.items.count { (it.result as? ItemResult.Unknown)?.left == false }
+        val unknown = written.items.count { it.result is ItemResult.Unknown }
         val notes = buildList {
-            if (unknownLeft > 0) add(UploadTexts.unknown(app, unknownLeft, refuses))
-            if (notLeft > 0) add(UploadTexts.notLeft(notLeft, app, refuses))
+            if (unknown > 0) add(UploadTexts.unknown(app, unknown, refuses))
             written.stopped?.let { add(UploadTexts.stopped(app, credentials = it == UploadStop.CredentialsRefused)) }
             if (!written.compared) add(UploadTexts.NOT_COMPARED)
             if (!written.finished) add(UploadTexts.NOT_FINISHED)
@@ -745,9 +740,8 @@ class UploadViewModel(private val services: UiServices) : ViewModel() {
             result.startsWith("Already in") -> 1
             result == "Not written" -> 2
             result == "Outcome Unknown" -> 3
-            result == "Outcome Unknown · not sent" -> 4
-            result == "Not sent" -> 5
-            else -> 6
+            result == "Not sent" -> 4
+            else -> 5
         }
     }
 }

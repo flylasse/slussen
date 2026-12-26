@@ -11,6 +11,7 @@ import slussen.core.port.StoredBankTransaction
 import slussen.core.port.StoredReviewDecision
 import slussen.core.port.TransactionStatus
 import slussen.core.status.NotYetUploaded
+import slussen.core.status.SentBeforeTheMove
 import slussen.pluginapi.testfixtures.UseCase
 import slussen.testing.FakeBudgetApp
 
@@ -41,6 +42,14 @@ abstract class OutcomeUnknownCountsFixture(refuses: Boolean) :
 
     protected suspend fun lineCounts(budget: String, bankAccountId: Long): NotYetUploaded? =
         slice.status.workspace(budget(budget).id).bankAccounts.firstOrNull { it.bankAccountId == bankAccountId }?.notYetUploaded
+
+    protected suspend fun beforeTheMove(budget: String): List<SentBeforeTheMove> = slice.status.workspace(budget(budget).id).sentBeforeTheMove
+
+    protected suspend fun assertTotalIsTheSumOfItsLines(budget: String) {
+        val workspace = slice.status.workspace(budget(budget).id)
+        val lines = workspace.bankAccounts.map { it.notYetUploaded } + workspace.sentBeforeTheMove.map { it.notYetUploaded }
+        assertEquals(workspace.summary.notYetUploaded, NotYetUploaded(lines.sumOf { it.eligible }, lines.sumOf { it.waitingForDecision }), budget)
+    }
 }
 
 class UC008OutcomeUnknownCountsTest : OutcomeUnknownCountsFixture(refuses = true) {
@@ -69,7 +78,7 @@ class UC008OutcomeUnknownCountsTest : OutcomeUnknownCountsFixture(refuses = true
 
     @Test
     @UseCase(id = "UC-008", scenario = "Main Success Scenario", businessRules = ["BR-003"])
-    @DisplayName("UC-008 BR-003, G-54: after its Bank Account is mapped into another Budget, an Outcome Unknown send stays counted in its Sent Record's Budget, in that Budget's total but on no Bank Account line there, and not in the Budget its Bank Account is now mapped into")
+    @DisplayName("UC-008 BR-003, G-54: after its Bank Account is mapped into another Budget, an Outcome Unknown send stays counted only in its Sent Record's Budget, on a line of its own there that names the Bank Account and the Budget it is now mapped into, so that the total equals the sum of the lines (S-B-126)")
     fun countedInItsSentRecordsBudget() = runTest {
         val grocer = unknownSend()
         val elsewhere = budgetAccountId("Health Savings")
@@ -80,6 +89,27 @@ class UC008OutcomeUnknownCountsTest : OutcomeUnknownCountsFixture(refuses = true
         assertEquals(NotYetUploaded(0, 0), budgetCounts("Care Fund"))
         assertEquals(NotYetUploaded(0, 0), lineCounts("Care Fund", grocer.bankAccountId))
         assertEquals(1, slice.status.newTransactionNumber())
+        assertEquals(listOf(SentBeforeTheMove(grocer.bankAccountId, "Kestrel Checking", "Care Fund", NotYetUploaded(1, 0))), beforeTheMove("Household"))
+        assertEquals(emptyList<SentBeforeTheMove>(), beforeTheMove("Care Fund"))
+        listOf("Household", "Care Fund").forEach { assertTotalIsTheSumOfItsLines(it) }
+    }
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "Main Success Scenario", businessRules = ["BR-003"])
+    @DisplayName("UC-008 BR-003 (S-B-126): the line of its own names a Budget that is not served, and none when the Bank Account is mapped into none; while the Bank Account is still mapped into the Budget there is no such line")
+    fun theLineNamesWhereTheBankAccountIsNow() = runTest {
+        val grocer = unknownSend()
+        assertEquals(emptyList<SentBeforeTheMove>(), beforeTheMove("Household"))
+        val elsewhere = budgetAccountId("Health Savings")
+        slice.connectionStore.bankAccountList.replaceAll { if (it.id == grocer.bankAccountId) it.copy(mapping = it.mapping?.copy(budgetAccountId = elsewhere)) else it }
+        slice.connectionStore.budgetList.replaceAll { if (it.name == "Care Fund") it.copy(served = false) else it }
+        assertEquals("Care Fund", beforeTheMove("Household").single().mappedInto)
+        assertTotalIsTheSumOfItsLines("Household")
+
+        slice.connectionStore.bankAccountList.replaceAll { if (it.id == grocer.bankAccountId) it.copy(mapping = null) else it }
+
+        assertEquals(listOf(SentBeforeTheMove(grocer.bankAccountId, "Kestrel Checking", null, NotYetUploaded(1, 0))), beforeTheMove("Household"))
+        assertTotalIsTheSumOfItsLines("Household")
     }
 }
 

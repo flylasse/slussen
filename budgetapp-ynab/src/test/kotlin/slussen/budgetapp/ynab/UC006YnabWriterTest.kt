@@ -263,12 +263,15 @@ class UC006YnabWriterTest {
 
     @Test
     @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown")
-    @DisplayName("ADR-001 §4.2.5 Refusals: a 401 and a 403 with code 403.3 to a list of which nothing was written are CredentialsRefused, and nothing more is sent")
+    @DisplayName("ADR-001 §4.2.5 Refusals: a 401 and a 403 with code 403.3 to a list are CredentialsRefusedOnSending: every item of the list Unknown, one the writer's own check held back NotSent, and nothing more is sent (S-B-125)")
     fun refusedTokenToTheListIsCredentialsRefused() {
         listOf(status(401, """{"error":{"id":"401","name":"not_authorized","detail":"x"}}"""), status(401), error(403, "403.3", "unauthorized_scope")).forEach { answer ->
             enqueue(answer)
             val before = writesSent()
-            assertEquals(CreateResult.CredentialsRefused, create(listOf(ITEM_A, ITEM_B)))
+            val tooLarge = ITEM_C.copy(amount = Amount(9_007_199_254_740_992))
+            val refused = create(listOf(ITEM_A, tooLarge, ITEM_B)) as CreateResult.CredentialsRefusedOnSending
+            assertEquals(listOf(Unknown, Unknown), listOf(refused.outcomes[0], refused.outcomes[2]))
+            assertTrue(refused.outcomes[1] is NotSent, refused.outcomes.toString())
             assertEquals(before + 1, writesSent())
         }
     }
@@ -684,10 +687,13 @@ class UC006YnabWriterTest {
 
     @Test
     @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown")
-    @DisplayName("ADR-001 §4.0: a list cancelled while it waits for the gate sends nothing; one cancelled after it left is Unknown and not sent again")
+    @DisplayName("ADR-001 §4.0: a list cancelled while it, or the read of the Budget Accounts before it, waits for the gate is in no request: NotSent (S-B-125); one cancelled after it left is Unknown and not sent again")
     fun cancelledList() {
-        val gate = HoldingFrom(2)
-        assertEquals(answered(Unknown, Unknown), cancelledWhen({ gate.holding }) { writer().create(BUDGET, listOf(ITEM_A, ITEM_B), context(gate)) })
+        listOf(1, 2).forEach { request ->
+            val gate = HoldingFrom(request)
+            val result = cancelledWhen({ gate.holding }) { writer().create(BUDGET, listOf(ITEM_A, ITEM_B), context(gate)) } as CreateResult.Answered
+            assertEquals(2, result.outcomes.count { it is NotSent }, "request $request: ${result.outcomes}")
+        }
         assertEquals(0, writesSent())
         enqueue(never)
         assertEquals(answered(Unknown), cancelledWhen({ writesSent() >= 1 }) { writer().create(BUDGET, listOf(ITEM_A), context(timeout = Duration.ofSeconds(30))) })

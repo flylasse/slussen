@@ -21,6 +21,7 @@ import org.junit.jupiter.api.extension.RegisterExtension
 import slussen.app.ui.budget.BlockedLine
 import slussen.app.ui.budget.BudgetScreen
 import slussen.app.ui.budget.BudgetUi
+import slussen.app.ui.budget.SentBeforeTheMoveCard
 import slussen.app.ui.budget.RemedyAction
 import slussen.app.ui.budget.SourceCard
 import slussen.app.ui.overview.OverviewScreen
@@ -154,6 +155,25 @@ class UC008CheckImportStatusScreenIT {
         onNodeWithText("Fetch all Data Providers").assertDoesNotExist()
         onNodeWithText("Open Settings").performClick()
         org.junit.jupiter.api.Assertions.assertTrue(settingsOpened)
+    }
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "Main Success Scenario", businessRules = ["BR-003"])
+    @DisplayName("BR-003 (S-B-126, budget.html#sent-before-the-move): a send counted in this Budget whose Bank Account is mapped elsewhere now stands on a card of its own naming both")
+    fun aSendCountedAfterTheMoveIsShown() = compose.use {
+        val ui = BudgetUi(
+            title = "Household",
+            subtitle = "Budget · USD · from stored data",
+            counts = "Eligible 1 · waiting for a decision 0",
+            sources = emptyList(),
+            bankAccounts = emptyList(),
+            sentBeforeTheMove = listOf(SentBeforeTheMoveCard(1, "Kestrel Checking", "Now mapped into Summer House", "Eligible 1 · waiting for a decision 0", "Sent to Household before.")),
+        )
+        setContent { SlussenTheme { BudgetScreen(ui, onRemedy = {}, onStartFirstUploadMatching = {}) } }
+
+        onNodeWithText("Kestrel Checking").assertExists()
+        onNodeWithText("Now mapped into Summer House · Eligible 1 · waiting for a decision 0").assertExists()
+        onNodeWithText("Sent to Household before.").assertExists()
     }
 
     @Test

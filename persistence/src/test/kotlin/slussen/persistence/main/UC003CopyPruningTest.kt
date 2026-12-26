@@ -62,4 +62,21 @@ class UC003CopyPruningTest {
             copy.held.map { it.state },
         )
     }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-004"])
+    @DisplayName("BR-004 (S-B-122): O-4 keeps Present what a returned transaction names as its match, and the other side linked to it")
+    fun aFirstReadKeepsWhatAReturnedTransactionNamesAsItsMatch() = runTest {
+        val copy = ListedCopy(
+            mutableListOf(
+                stored(1, "ynab-import", from.plusDays(10)).copy(transferLinkReference = "ynab-side"),
+                stored(2, "ynab-side", from.plusDays(10)).copy(transferLinkReference = "ynab-import"),
+                stored(3, "ynab-gone", from.plusDays(10)),
+            ),
+        )
+
+        assertEquals(1, copy.pruneAfterAFirstRead(1, listOf(read("ynab-typed", from.plusDays(10)).copy(matchedReference = "ynab-import")), from))
+
+        assertEquals(listOf("Present", "Present", "Deleted"), copy.held.map { it.state })
+    }
 }

@@ -11,6 +11,7 @@ import slussen.core.port.StoredTransfer
 import slussen.core.port.TransferCounterpartState
 import slussen.core.port.TransferCounterpartToStore
 import slussen.core.transfer.CounterpartStanding
+import slussen.core.transfer.GoneSide
 import slussen.core.transfer.KeptTransfer
 import slussen.core.transfer.TransferRules
 import slussen.core.transfer.TransfersDetected
@@ -50,6 +51,21 @@ object TransferCounterparts {
         return standing
     }
 
+    // UC-005 BR-010: The side of a linked send that is Written or Already Present is no longer a side not settled once its Transfer Counterpart is gone: changed as BR-009 says, with no transaction present for it any more.
+    /**
+     * The sides, of the Transfers [kept], whose Transfer Counterpart is gone (S-B-124), each with the Transfer Leg that
+     * was sent. A side with a Transfer Leg of its own follows its Transfer and is none of these.
+     */
+    fun goneSides(ground: SentGround, kept: TransfersKept): List<GoneSide> = kept.kept.mapNotNull { keeps ->
+        val (leg, record) = linkedSendOf(ground, keeps.legs) ?: return@mapNotNull null
+        if (record.outcome != SentRecordOutcome.Written && record.outcome != SentRecordOutcome.AlreadyPresent) return@mapNotNull null
+        val side = sideAcross(keeps.transfer, leg) ?: return@mapNotNull null
+        if (keeps.legs.any { it.id != leg.id && TransferRules.sideOf(keeps.transfer, it) == side }) return@mapNotNull null
+        if (standingOf(ground, keeps.transfer, keeps.legs) != CounterpartStanding.ChangedInBudgetApp) return@mapNotNull null
+        if (ground.counterpartStanding(record, side).first?.state == BudgetAppTransactionState.Present) return@mapNotNull null
+        GoneSide(side, leg)
+    }
+
     /** Whether one of [decisions] is an Already Present decision that holds and names the Budget App Transaction [reference] (UC-004 BR-001). */
     private fun namedByADecision(ground: SentGround, decisions: Map<Long, StoredReviewDecision>, reference: String?): StoredReviewDecision? =
         reference?.let { named ->
@@ -61,7 +77,8 @@ object TransferCounterparts {
      * The sides in [accountIds], one Budget's Budget Accounts, that are not settled: the side across from a Transfer Leg
      * sent as a linked transfer and not rejected, whether or not its Transfer Counterpart is recorded, while its Transfer
      * has no Transfer Leg on that side; and each present Budget App Transaction entered as a Transfer Counterpart, with or
-     * without a Sent Record, that no Transfer Leg settles. [kept] and [detected] are the Transfers of this conclusion.
+     * without a Sent Record, that no Transfer Leg settles. [kept] and [detected] are the Transfers of this conclusion;
+     * the sides [gone] are none of these.
      */
     fun unsettledSides(
         ground: SentGround,
@@ -69,7 +86,7 @@ object TransferCounterparts {
         detected: TransfersDetected,
         accountIds: Set<Long>,
         decisions: Map<Long, StoredReviewDecision>,
-        bankTransactions: List<StoredBankTransaction>,
+        gone: List<GoneSide>,
     ): List<UnsettledSide> {
         val sides = mutableListOf<UnsettledSide>()
         val ofSentTransfers = mutableSetOf<String>()
@@ -80,7 +97,7 @@ object TransferCounterparts {
             val side = sideAcross(keeps.transfer, leg) ?: return@forEach
             val counterpart = ground.counterpartStanding(record, side).first
             counterpart?.let { ofSentTransfers += it.budgetAppReference }
-            if (side !in accountIds) return@forEach
+            if (side !in accountIds || gone.any { it.sentLeg.id == leg.id }) return@forEach
             val settled = keeps.legs.any { it.id != leg.id && TransferRules.sideOf(keeps.transfer, it) == side } ||
                 namedByADecision(ground, decisions, counterpart?.budgetAppReference) != null
             val unsettledSend = record.outcome == SentRecordOutcome.NotYetKnown || record.outcome == SentRecordOutcome.Unknown

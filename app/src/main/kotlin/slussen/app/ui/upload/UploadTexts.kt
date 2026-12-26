@@ -2,6 +2,7 @@ package slussen.app.ui.upload
 
 import slussen.app.ui.Formats
 import slussen.app.ui.Texts
+import slussen.core.port.SentRecordOutcome
 import slussen.core.upload.NotWrittenReason
 import slussen.core.upload.PreparationRefusal
 import java.time.Instant
@@ -165,10 +166,12 @@ object UploadTexts {
         "$app does not refuse an Import Identifier sent again, so nothing is sent again before your decision on its Bank Transaction."
     }
 
-    /** UC-014 BR-005, S-B-85: the Upload stopped before a request left for these; never told as ones that may have arrived. */
-    fun notLeft(count: Int, app: String, refuses: Boolean) =
-        "Not sent: the Upload stopped before ${if (count == 1) "this one was" else "these were"} sent. Each stays Outcome Unknown until " +
-            "the next read of $app. ${sentAgain(app, refuses)}"
+    /**
+     * S-B-125: the Upload stopped before it was sent; never told as one that may have arrived. [before] is the outcome its
+     * Sent Record has again: a retry of a send whose outcome is not known stays Outcome Unknown because of that send.
+     */
+    fun notSent(before: SentRecordOutcome?) =
+        if (before == null || before == SentRecordOutcome.Rejected) NOT_SENT_READ_BACK else NOT_SENT_AGAIN
 
     fun retryRefused(app: String, reason: String) = "$app refused the resend: \"${bounded(reason)}\". The earlier send may have arrived."
 
@@ -192,6 +195,7 @@ object UploadTexts {
     const val NOT_FINISHED = "The end of this Upload could not be stored; Slussen ends it at its next start."
     const val NEXT_PLAN = "Next plan"
     const val NOT_SENT_READ_BACK = "It was in no request; it is available for Upload again."
+    const val NOT_SENT_AGAIN = "It was in no request now; its earlier send is still Outcome Unknown."
     const val SETTLED = "You settled its Outcome Unknown since."
     const val SENT_AGAIN = "A later Upload Plan sent it again."
     const val BEING_WRITTEN = "Still being written; its outcome is shown once the Upload ends."

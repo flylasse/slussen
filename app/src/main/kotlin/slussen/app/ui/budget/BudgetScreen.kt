@@ -104,5 +104,13 @@ fun BudgetScreen(
                 account.inTransfers?.let { NavigationLine(it, null, onTransfers) }
             }
         }
+        // UC-008 BR-003: A send counted in this Budget though its Bank Account is mapped elsewhere now stands on a line of its own (`budget.html#sent-before-the-move`).
+        items(ui.sentBeforeTheMove) { moved ->
+            SlussenCard {
+                Text(moved.name, color = SlussenColors.Text, fontWeight = FontWeight.SemiBold)
+                Muted("${moved.mapping} · ${moved.counts}")
+                Muted(moved.why)
+            }
+        }
     }
 }

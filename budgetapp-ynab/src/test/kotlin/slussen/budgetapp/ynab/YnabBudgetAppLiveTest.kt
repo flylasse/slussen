@@ -220,6 +220,49 @@ class YnabBudgetAppLiveTest {
         }
     }
 
+    /**
+     * E-10 (31), S-B-122: what a read without a cursor answers while a match is pending, and after it was approved through
+     * YNAB's public interface. It passes when an import the read leaves out is named by the returned Typed Entry; Slussen's
+     * own rule for such a read is proven in `:core` (UC-003 BR-004). The same for a linked transfer, each side printed.
+     */
+    @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-004", "BR-016"])
+    @DisplayName("E-10 (31), S-B-122: in a read without a cursor the returned Typed Entry names the import matched to it, which the read leaves out, while the match is pending and after it was approved through YNAB's public interface; the same for a linked transfer")
+    fun theReturnedTypedEntryNamesTheImportLeftOut() {
+        val accounts = live.openAccounts()
+        val date = live.today.minusDays(4)
+        val amount = live.runAmount(31, 0)
+        val typed = live.typedEntry(accounts.first, amount, date, "E10 ${live.run} case 31 typed")
+        val item = live.item(accounts.first, 31, 1, amount, date = date)
+        val imported = created(live.create(item).single())
+        val transferAmount = live.runAmount(31, 2)
+        val typedLeg = live.typedEntry(accounts.first, transferAmount, date, "E10 ${live.run} case 31 typed transfer", payeeId = live.transferPayeeOf(accounts.second))
+        val typedSide = present(live.lookup(typedLeg)?.transferLink, "the typed transfer carries no link").transactionReference
+        val linked = live.item(accounts.first, 31, 3, transferAmount, date = date, other = accounts.second)
+        val leg = created(live.create(linked).single())
+        val side = present(live.lookup(leg)?.transferLink, "the sent leg carries no link").transactionReference
+        val names = mapOf(typed to "the typed entry", imported to "the import", typedLeg to "the typed leg", typedSide to "the typed other side", leg to "the sent leg", side to "the sent leg's other side")
+
+        fun check(state: String) {
+            val read = live.changes(null).transactions.associateBy { it.reference }
+            names.forEach { (reference, name) ->
+                val row = read[reference]
+                println("E-10 (31), $state: $name: " + if (row == null) "left out" else "returned, matched to ${row.matchedReference?.let { names[it] ?: "another transaction" } ?: "none"}, Import Identifier ${if (row.importIdentifier == null) "none" else "set"}")
+            }
+            listOf(Triple(imported, typed, item), Triple(leg, typedLeg, linked)).forEach { (sent, byHand, sentItem) ->
+                val keeper = present(read[byHand], "${names[byHand]} is not returned, $state")
+                assertTrue(keeper.matchedReference == sent || keeper.importIdentifier == sentItem.importIdentifier || read[sent] != null, "$state: ${names[sent]} is left out and nothing names it")
+                assertTrue(keeper.matchedReference != null, "$state: YNAB did not match ${names[sent]}")
+            }
+            assertTrue(read[imported] == null || read[imported]!!.state == ReadState.Present, "$state: the import reads ${read[imported]?.state}")
+        }
+
+        check("pending")
+        live.approve(typed)
+        live.approve(typedLeg)
+        check("approved through the public interface")
+    }
+
     @Test
     @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-004", "BR-016"])
     @DisplayName("E-10 (9): a deletion is reported by last_knowledge_of_server and not by since_date")

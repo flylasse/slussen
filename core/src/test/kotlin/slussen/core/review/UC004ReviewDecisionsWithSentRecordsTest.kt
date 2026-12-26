@@ -622,7 +622,7 @@ class UC004ReviewDecisionsWithSentRecordsTest {
         compare()
         sent(leg, "Checking", SentRecordOutcome.Written, asTransfer = true, sentAt = slice.clock.instant())
         slice.clock.advance(Duration.ofDays(30))
-        answers["budget-household"] = listOf(read("ynab-l", oct12, amount(-500), importIdentifier = identifier("TX-1")))
+        answers["budget-household"] = listOf(read("ynab-l", oct12, amount(-500), importIdentifier = identifier("TX-1"), link = TransferLink("ynab-c", "ba-reserve")))
         val late = stored(reserve, null, LocalDate.of(2026, 11, 12), amount(500))
         compare()
 
@@ -631,6 +631,13 @@ class UC004ReviewDecisionsWithSentRecordsTest {
         assertEquals(TransactionStatus.NeedsReview, status(late))
         assertEquals(listOf(slussen.core.comparison.NeverNewKind.SideNotSettled), (shown.why as slussen.core.status.StatusReason.HeldForReview).kinds)
         assertEquals(listOf(ReviewChoice.Defer), shown.choices)
+
+        // S-B-124 (A1 finding 3): once the transfer is unlinked there, the side is gone and only its own reason is left, with Import Anyway.
+        answers["budget-household"] = listOf(read("ynab-l", oct12, amount(-500), importIdentifier = identifier("TX-1")))
+        slice.clock.advance(Duration.ofMinutes(1))
+        compare()
+        assertTrue(sheet(late).why is slussen.core.status.StatusReason.NoStableReference)
+        assertTrue(ReviewChoice.ImportAnyway in sheet(late).choices)
     }
 
     @Test

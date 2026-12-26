@@ -149,6 +149,26 @@ class UC003FirstUploadMatchingReadsPersistenceIT {
     }
 
     @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-004", "BR-016"])
+    @DisplayName("BR-004, O-4 (S-B-122): a first read that left out an import but returned the typed entry that names it as its match keeps the import Present in the copy")
+    fun aFirstReadKeepsTheMatchedImport() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        val household = readOnce(storage).getValue("Household")
+        val typed = BudgetAppTransactionRead(
+            "ynab-typed", "ba-household", LocalDate.of(2026, 10, 13), Amount(-20_000), "PLANTED-PAYEE", null, null,
+            EntryKind.Typed, null, ReadState.Present, cleared = false, approved = false, matchedReference = "ynab-1",
+        )
+        storage.firstUploadMatching.openCheck(FirstUploadMatchingCause.RestoredBackup, now)
+
+        storage.comparisons.applyChangeSet(
+            BudgetReadToStore(household, null, listOf(typed), ChangeCursor("c-household-2"), emptyMap(), now, firstReadFrom = LocalDate.of(2026, 10, 1)),
+        )
+
+        assertEquals(mapOf("ynab-1" to "Present", "ynab-typed" to "Present"), storage.comparisons.budgetAppTransactionsOf(household).associate { it.budgetAppReference to it.state.text })
+        storage.close()
+    }
+
+    @Test
     @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-016", "BR-019"])
     @DisplayName("BR-016, UC-013 step 4 (review C4 item 1): a read of the read period owed while a First Upload Matching is open clears its compared_at in the same transaction; a Budget without a cursor owes none and clears nothing")
     fun aReadOwedDuringTheMatchingClearsComparedAt() = runBlocking {

@@ -9,10 +9,13 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import slussen.core.identity.ImportIdentifierInput
 import slussen.core.identity.ImportIdentifierProtocol
 import slussen.core.port.BankAccountType
 import slussen.core.port.BudgetAccountToStore
+import slussen.core.port.BudgetAppTransactionState
 import slussen.core.port.BudgetToServe
 import slussen.core.port.FirstUploadMatchingCause
 import slussen.core.port.JournalEventKind
@@ -210,7 +213,8 @@ class UC003ComparisonWithSentRecordsTest {
         state: ReadState = ReadState.Present,
         link: TransferLink? = null,
         cleared: Boolean = false,
-    ) = BudgetAppTransactionRead(reference, account, date, amount, "Corner Grocer", null, importIdentifier, entry, link, state, cleared, approved = false)
+        matched: String? = null,
+    ) = BudgetAppTransactionRead(reference, account, date, amount, "Corner Grocer", null, importIdentifier, entry, link, state, cleared, approved = false, matchedReference = matched)
 
     private fun household(vararg transactions: BudgetAppTransactionRead) {
         answers["budget-household"] = transactions.toList()
@@ -1441,5 +1445,211 @@ class UC003ComparisonWithSentRecordsTest {
 
         assertEquals(compared, ids.associate { (id, _) -> id to status(id) })
         assertNotEquals(0, slice.copyStore.sentRecords.size)
+    }
+
+    // ---- The audit A1's findings (S-B-122 to S-B-124) ------------------------------------------------------------------
+
+    private fun copyState(reference: String) = slice.copyStore.copy.single { it.budgetAppReference == reference }.state
+
+    /** The next read of every Budget is a first read (no cursor), as after a longer fetch period or a restored backup. */
+    private fun nextReadIsAFirstRead() {
+        slice.copyStore.cursors.clear()
+        slice.clock.advance(Duration.ofMinutes(1))
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-004"])
+    @DisplayName("BR-004 (S-B-122): a first read that leaves out an import and returns the typed entry that names it as its match, pending or approved, keeps the import: its Bank Transaction stays Already In Budget App and no Re-upload is offered")
+    fun aFirstReadKeepsTheImportAReturnedTransactionNamesAsItsMatch() = runTest {
+        ready()
+        val checking = checking()
+        val bought = stored(checking, "TX-1", oct12, amount(-20))
+        sent(bought, "Checking", SentRecordOutcome.Written)
+        household(
+            read("ynab-1", oct12, amount(-20), importIdentifier = identifier("TX-1"), matched = "ynab-typed"),
+            read("ynab-typed", oct13, amount(-20), matched = "ynab-1"),
+        )
+        compare()
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, status(bought))
+
+        listOf(false, true).forEach { approved ->
+            household(read("ynab-typed", oct13, amount(-20), matched = "ynab-1").copy(approved = approved))
+            nextReadIsAFirstRead()
+
+            compare()
+
+            assertEquals(BudgetAppTransactionState.Present, copyState("ynab-1"), "approved $approved")
+            assertEquals(TransactionStatus.AlreadyInBudgetApp, status(bought), "approved $approved")
+            assertTrue(slice.review.sheet(bought)!!.choices.isEmpty(), "approved $approved")
+        }
+        assertEquals(0, eligible(checking))
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-004"])
+    @DisplayName("BR-004 (S-B-122): a first read that leaves out both sides of a linked transfer matched to a typed one keeps both: neither side can be uploaded again")
+    fun aFirstReadKeepsBothSidesOfAMatchedLinkedTransfer() = runTest {
+        ready()
+        val checking = checking()
+        val reserve = reserve()
+        val paid = stored(checking, "TX-1", oct12, amount(-500), payee = "ONLINE TRANSFER TO RESERVE")
+        val received = stored(reserve, "TX-2", oct13, amount(500), payee = "ONLINE TRANSFER FROM CHECKING")
+        compare()
+        sent(paid, "Checking", SentRecordOutcome.Written, sentAt = slice.clock.instant(), asTransfer = true)
+        slice.clock.advance(Duration.ofMinutes(1))
+        val typedPaid = read("ynab-tp", oct12, amount(-500), entry = EntryKind.TransferSide, link = TransferLink("ynab-tr", "ba-reserve"), matched = "ynab-l")
+        val typedReceived = read("ynab-tr", oct12, amount(500), account = "ba-reserve", entry = EntryKind.TransferSide, link = TransferLink("ynab-tp", "ba-checking"))
+        household(
+            read("ynab-l", oct12, amount(-500), importIdentifier = identifier("TX-1"), link = TransferLink("ynab-c", "ba-reserve")),
+            read("ynab-c", oct12, amount(500), account = "ba-reserve", entry = EntryKind.TransferSide, link = TransferLink("ynab-l", "ba-checking")),
+            typedPaid,
+            typedReceived,
+        )
+        compare()
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, status(paid))
+        assertEquals(TransactionStatus.ArrivedAsTransferCounterpart, status(received))
+
+        household(typedPaid, typedReceived)
+        nextReadIsAFirstRead()
+        compare()
+
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, status(paid))
+        assertEquals(TransactionStatus.ArrivedAsTransferCounterpart, status(received))
+        assertEquals(BudgetAppTransactionState.Present, copyState("ynab-c"))
+        assertEquals(TransferCounterpartState.Uncleared, slice.copyStore.transferCounterparts.single().state)
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-003", "BR-004"])
+    @DisplayName("BR-004 (S-B-122): what a first read leaves out is still taken as deleted when no returned transaction names it, when the one that names it is itself deleted, and, with the send Already In Budget App, when the one that names it holds its Import Identifier")
+    fun aFirstReadStillTakesAsDeletedWhatNothingStandsFor() = runTest {
+        ready()
+        val checking = checking()
+        val alone = stored(checking, "TX-1", oct12, amount(-20))
+        val namedByADeletion = stored(checking, "TX-2", oct12, amount(-30))
+        val takenOver = stored(checking, "TX-3", oct12, amount(-40))
+        listOf(alone, namedByADeletion, takenOver).forEach { sent(it, "Checking", SentRecordOutcome.Written) }
+        household(
+            read("ynab-1", oct12, amount(-20), importIdentifier = identifier("TX-1")),
+            read("ynab-2", oct12, amount(-30), importIdentifier = identifier("TX-2")),
+            read("ynab-3", oct12, amount(-40), importIdentifier = identifier("TX-3")),
+        )
+        compare()
+
+        household(
+            read("ynab-other", oct12, amount(-20)),
+            read("ynab-gone", oct12, amount(-30), state = ReadState.Deleted, matched = "ynab-2"),
+            read("ynab-typed", oct12, amount(-40), importIdentifier = identifier("TX-3"), matched = "ynab-3"),
+        )
+        nextReadIsAFirstRead()
+        compare()
+
+        assertEquals(listOf(BudgetAppTransactionState.Deleted, BudgetAppTransactionState.Deleted, BudgetAppTransactionState.Deleted), listOf("ynab-1", "ynab-2", "ynab-3").map { copyState(it) })
+        assertEquals(TransactionStatus.DeletedInBudgetApp, status(alone))
+        assertEquals(TransactionStatus.DeletedInBudgetApp, status(namedByADeletion))
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, status(takenOver))
+    }
+
+    @ParameterizedTest(name = "the other side {0}")
+    @ValueSource(strings = ["deleted", "not returned"])
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-001"])
+    @DisplayName("UC-005 BR-009 (S-B-123): a linked transfer unlinked in the Budget App before Slussen read its link, so that no Transfer Counterpart was ever recorded: its other side is Transfer Counterpart Changed, which the Operator can decide, never Arrived As Transfer Counterpart")
+    fun aTransferUnlinkedBeforeItsLinkWasReadIsChanged(otherSide: String) = runTest {
+        ready()
+        val checking = checking()
+        val reserve = reserve()
+        val paid = stored(checking, "TX-1", oct12, amount(-500), payee = "ONLINE TRANSFER TO RESERVE")
+        val received = stored(reserve, "TX-2", oct13, amount(500), payee = "ONLINE TRANSFER FROM CHECKING")
+        compare()
+        sent(paid, "Checking", SentRecordOutcome.Written, sentAt = slice.clock.instant(), asTransfer = true)
+        // Statuses given from a copy older than the send conclude nothing yet.
+        givenAgain()
+        assertEquals(TransactionStatus.ArrivedAsTransferCounterpart, status(received))
+        slice.clock.advance(Duration.ofMinutes(1))
+        household(
+            *listOfNotNull(
+                read("ynab-l", oct12, amount(-500), importIdentifier = identifier("TX-1")),
+                read("ynab-c", oct12, amount(500), account = "ba-reserve", state = ReadState.Deleted).takeIf { otherSide == "deleted" },
+            ).toTypedArray(),
+        )
+
+        compare()
+
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, status(paid))
+        assertEquals(TransactionStatus.TransferCounterpartChanged, status(received))
+        assertEquals(listOf(ReviewChoice.ImportAnyway, ReviewChoice.Defer), slice.review.sheet(received)!!.choices)
+        assertEquals(ReviewOutcome.Stored(ReviewChoice.ImportAnyway, TransactionStatus.New), slice.review.decide(received, ReviewChoice.ImportAnyway))
+        assertEquals(1, eligible(reserve))
+    }
+
+    /** The answers after the uploaded Lonely Transfer of [uploadedLonelyTransfer] was unlinked, or deleted, in the Budget App. */
+    private fun counterpartGone(how: String) = when (how) {
+        "unlinked" -> household(
+            read("ynab-l", oct12, amount(-500), importIdentifier = identifier("TX-1")),
+            read("ynab-c", oct12, amount(500), account = "ba-reserve", state = ReadState.Deleted),
+        )
+        "deleted" -> household(
+            read("ynab-l", oct12, amount(-500), importIdentifier = identifier("TX-1"), state = ReadState.Deleted),
+            read("ynab-c", oct12, amount(500), account = "ba-reserve", state = ReadState.Deleted),
+        )
+        else -> household(read("ynab-l", oct12, amount(-500), importIdentifier = identifier("TX-1")))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["unlinked", "deleted", "never recorded"])
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-001"])
+    @DisplayName("UC-005 BR-010 (S-B-124): a Bank Transaction that arrives after the pairing days for a side whose Transfer Counterpart is gone is judged like any other: New and eligible, never Needs Review with only Defer")
+    fun aLateSideOfACounterpartGoneIsJudgedLikeAnyOther(how: String) = runTest {
+        uploadedLonelyTransfer(counterpartRead = how != "never recorded")
+        val reserve = slice.connectionStore.bankAccountList.single { it.name == "Kestrel Reserve" }.id
+        slice.clock.advance(Duration.ofDays(5))
+        counterpartGone(how)
+        compare()
+        val late = stored(reserve, "TX-2", LocalDate.of(2026, 10, 19), amount(500), firstSeenAt = slice.clock.instant())
+
+        compare()
+
+        assertEquals(TransactionStatus.New, status(late))
+        assertEquals(1, eligible(reserve))
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-001"])
+    @DisplayName("UC-005 BR-010 (S-B-124): while a transaction for the side is still present, unlinked, the late side stays Needs Review, with Import Anyway and Defer offered")
+    fun aLateSideWhoseCounterpartIsStillPresentStaysNeedsReview() = runTest {
+        uploadedLonelyTransfer()
+        val reserve = slice.connectionStore.bankAccountList.single { it.name == "Kestrel Reserve" }.id
+        slice.clock.advance(Duration.ofDays(5))
+        household(
+            read("ynab-l", oct12, amount(-500), importIdentifier = identifier("TX-1")),
+            read("ynab-c", oct12, amount(500), account = "ba-reserve", entry = EntryKind.TransferSide),
+        )
+        val late = stored(reserve, "TX-2", LocalDate.of(2026, 10, 19), amount(500), firstSeenAt = slice.clock.instant())
+
+        compare()
+
+        assertEquals(TransactionStatus.NeedsReview, status(late))
+        assertTrue(slice.review.sheet(late)!!.choices.containsAll(listOf(ReviewChoice.ImportAnyway, ReviewChoice.Defer)))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["unlinked", "deleted", "never recorded"])
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-001"])
+    @DisplayName("UC-005 BR-005 (S-B-124): such a late side, dated within the Matching Date Window of the Transfer Leg that was sent, is no Lonely Transfer towards that leg's Budget Account, where a linked transfer would write a second time; one dated later, as the next month's, is a Lonely Transfer as usual")
+    fun aLateSideOfACounterpartGoneIsNoLonelyTransferBack(how: String) = runTest {
+        uploadedLonelyTransfer(counterpartRead = how != "never recorded")
+        val partner = budgetAccountId("Checking")
+        slice.connectionStore.bankAccountList.replaceAll { if (it.name == "Kestrel Reserve") it.copy(transferPartnerBudgetAccountId = partner) else it }
+        val reserve = slice.connectionStore.bankAccountList.single { it.name == "Kestrel Reserve" }.id
+        counterpartGone(how)
+        slice.clock.advance(Duration.ofDays(8))
+        val late = stored(reserve, "TX-2", LocalDate.of(2026, 10, 22), amount(500), payee = "ONLINE TRANSFER FROM CHECKING", firstSeenAt = slice.clock.instant())
+        val next = stored(reserve, "TX-3", LocalDate.of(2026, 10, 23), amount(500), payee = "ONLINE TRANSFER FROM CHECKING", firstSeenAt = slice.clock.instant())
+
+        compare()
+
+        assertEquals(TransactionStatus.New, status(late))
+        assertNull(transaction(late).transferId)
+        assertEquals(TransactionStatus.TransferLeg, status(next))
     }
 }

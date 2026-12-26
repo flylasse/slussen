@@ -132,6 +132,12 @@ internal class YnabLive {
         return data(created("budgets/$budget/transactions", body, expect = 201)).getValue("transaction").jsonObject.text("id")
     }
 
+    /** Approves one transaction of the throwaway Budget through YNAB's public interface, not in its screens. */
+    fun approve(reference: String) {
+        val (status, _) = call(Request.Builder().url(BASE + "budgets/$budget/transactions/$reference").put("""{"transaction":{"approved":true}}""".toRequestBody(JSON)))
+        if (status != 200) fail<Unit>("YNAB answered $status to approving a transaction")
+    }
+
     /** A single create as YNAB's documentation describes it, for the status of its answer alone. */
     fun singleCreateStatus(item: CreateItem): Int = singleCreate(item).first
 

@@ -11,6 +11,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import slussen.app.ui.MainDispatcherExtension
 import slussen.app.ui.UiFixture
 import slussen.app.ui.budget.BudgetViewModel
+import slussen.app.ui.budget.SentBeforeTheMoveCard
 import slussen.app.ui.budget.RemedyAction
 import slussen.app.ui.components.FirstUploadMatchingChip
 import slussen.app.ui.components.FirstUploadMatchingUi
@@ -21,7 +22,12 @@ import slussen.core.port.FetchOutcome
 import slussen.core.port.FetchResultOutcome
 import slussen.core.port.FirstUploadMatchingCause
 import slussen.core.port.StartedBy
+import slussen.core.port.SentRecordOutcome
+import slussen.core.port.StableReferenceKind
 import slussen.core.port.StoredAccountBalance
+import slussen.core.port.StoredBankTransaction
+import slussen.core.port.StoredSentRecord
+import slussen.core.port.TransactionStatus
 import slussen.core.port.StoredBankConsent
 import slussen.core.port.StoredFetch
 import slussen.core.port.StoredFetchResult
@@ -45,6 +51,7 @@ import slussen.testing.TestSlice
 import slussen.testing.ExampleData.USD
 import slussen.testing.ExampleData.amount
 import java.time.Duration
+import java.time.LocalDate
 
 @ExtendWith(MainDispatcherExtension::class)
 @DisplayName("UC-008: Check Import Status, the screens")
@@ -478,6 +485,40 @@ class UC008CheckImportStatusViewModelTest {
         // UC-006 step 1 (`budget.html`): Review Upload Plan replaces the line of the version without Uploads.
         assertEquals("Review Upload Plan · Eligible 0", ui.upload?.text)
         assertEquals("Statuses as of 14:00", ui.statuses)
+    }
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "Main Success Scenario", businessRules = ["BR-003"])
+    @DisplayName("BR-003 (S-B-126, #sent-before-the-move): an Outcome Unknown send whose Bank Account was mapped into another Budget stands on a line of its own on the tab of the Budget it was sent to, naming the Bank Account and its Budget now; the other tab has none")
+    fun aSendCountedAfterTheMoveHasALineOfItsOwn() {
+        val checking = household()
+        val accounts = slice.connectionStore.budgetList.flatMap { it.budgetAccounts }
+        slice.importStatusStore.bankTransactions += StoredBankTransaction(
+            id = 9001, bankAccountId = checking, stableReference = "TX-1", referenceKind = StableReferenceKind.Supplied, occurrenceNumber = 1,
+            importIdentifier = "SLS1-${"a".repeat(26)}", bookedDate = LocalDate.of(2026, 10, 14), amount = amount(-20), currency = USD, payee = "PLANTED-PAYEE",
+            memo = null, firstSeenAt = slice.clock.instant(), status = TransactionStatus.OutcomeUnknown, transferId = null,
+        )
+        slice.copyStore.sentRecords += StoredSentRecord(
+            9001, accounts.single { it.name == "Checking" }.id, sentAsTransfer = false, SentRecordOutcome.Unknown,
+            importIdentifier = "SLS1-${"a".repeat(26)}", occurrence = 0, sentAt = slice.clock.instant(), id = 9002,
+        )
+        val summer = slice.connectionStore.budgetList.single { it.name == "Summer House" }.budgetAccounts.first().id
+        slice.connectionStore.bankAccountList.replaceAll { it.copy(mapping = it.mapping?.copy(budgetAccountId = summer)) }
+
+        val household = BudgetViewModel(fixture.services, budgetId("Household")).also { it.load() }.state.value!!
+
+        assertEquals("Eligible 1 · waiting for a decision 0", household.counts)
+        assertTrue(household.bankAccounts.isEmpty())
+        assertEquals(
+            listOf(
+                SentBeforeTheMoveCard(
+                    checking, "Kestrel Checking", "Now mapped into Summer House", "Eligible 1 · waiting for a decision 0",
+                    "Sent to Household before its Account Mapping changed, outcome not known; it can be sent again only there, so it is counted here.",
+                ),
+            ),
+            household.sentBeforeTheMove,
+        )
+        assertTrue(BudgetViewModel(fixture.services, budgetId("Summer House")).also { it.load() }.state.value!!.sentBeforeTheMove.isEmpty())
     }
 
     @Test

@@ -284,6 +284,12 @@ data class Overview(
 /** A10, BR-011: the only card shown while no Bank Account is added; it leads to Settings and names [next] (UC-013 BR-008). */
 data class FirstRunCard(val next: NextThing?)
 
+/**
+ * BR-003 (`budget.html#sent-before-the-move`): the Outcome Unknown sends counted in this Budget whose Bank Account
+ * [name] is no longer mapped into it, but into the Budget [mappedInto], or into none when it is null.
+ */
+data class SentBeforeTheMove(val bankAccountId: Long, val name: String, val mappedInto: String?, val notYetUploaded: NotYetUploaded)
+
 /** The workspace of one Budget (steps 4-8, BR-007). */
 data class BudgetWorkspace(
     val summary: BudgetSummary,
@@ -292,6 +298,8 @@ data class BudgetWorkspace(
     /** A8, BR-009 (`budget.html#recovery-blocked`): Uploads of this Budget wait for First Upload Matching; null while none is open. */
     val firstUploadMatching: FirstUploadMatchingNotice?,
     val budgetAppName: String,
+    /** BR-003: what is counted in this Budget and on no line of its [bankAccounts]. */
+    val sentBeforeTheMove: List<SentBeforeTheMove> = emptyList(),
 )
 
 /** One Bank Account of a served Budget (steps 5-8), with its Budget's [summary] and the name of its Source. */

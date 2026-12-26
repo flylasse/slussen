@@ -776,7 +776,7 @@ class Uploads(
         ItemResult.Written -> "outcome Written"
         ItemResult.AlreadyPresent -> "outcome Already Present"
         is ItemResult.Rejected -> "outcome Rejected"
-        is ItemResult.Unknown -> if (result.left) "outcome Unknown" else "outcome Unknown, not sent after the Upload stopped"
+        is ItemResult.Unknown -> "outcome Unknown"
         is ItemResult.NotSent -> "not sent; its Sent Record is as it was before this plan"
     } + if (written.stored) "" else " (not stored; Unknown until the next read)"
 

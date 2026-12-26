@@ -192,7 +192,7 @@ class YnabBudgetAppTest : BudgetAppContractTest() {
             ),
             BudgetAppTransactionRead(
                 "tx-0005", "account-0001", LocalDate.of(2026, 10, 12), Amount(-2750), "Harbor Pharmacy", null, null,
-                EntryKind.Typed, null, ReadState.Present, cleared = true, approved = true,
+                EntryKind.Typed, null, ReadState.Present, cleared = true, approved = true, matchedReference = "tx-0004",
             ),
             BudgetAppTransactionRead(
                 "tx-0006", "account-0001", OCT_14, Amount(-150000), "Transfer : Example Card", null, "SLS1-cccccccccccccccccccccccccc",
@@ -392,6 +392,7 @@ class YnabBudgetAppTest : BudgetAppContractTest() {
         assertEquals(EntryKind.Typed, read[0].entry)
         assertEquals(ReadState.Deleted, read[1].state)
         assertEquals(false, read[1].cleared)
+        assertEquals(listOf(null, null), read.map { it.matchedReference })
     }
 
     @Test
@@ -423,6 +424,8 @@ class YnabBudgetAppTest : BudgetAppContractTest() {
         assertEquals(ReadState.Merged("tx-typed"), read.getValue("tx-import").state)
         assertEquals(ReadState.Present, read.getValue("tx-typed").state)
         assertEquals(own, read.getValue("tx-typed").importIdentifier)
+        // S-B-122: every match YNAB names is handed on, pending or approved, whatever is concluded from it.
+        assertEquals(listOf("tx-import", "tx-typed", "tx-pending-typed", null), listOf("tx-typed", "tx-import", "tx-pending-import", "tx-pending-typed").map { read.getValue(it).matchedReference })
         listOf("tx-pending-typed", "tx-pending-import", "tx-other-keeper", "tx-other", "tx-left", "tx-unapproved-keeper", "tx-twin").forEach {
             assertEquals(ReadState.Present, read.getValue(it).state, it)
         }

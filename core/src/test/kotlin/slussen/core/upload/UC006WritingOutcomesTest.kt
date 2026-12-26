@@ -74,11 +74,11 @@ class UC006WritingOutcomesTest : UploadWritingFixture() {
                 assertEquals(SentRecordOutcome.Rejected, record?.outcome)
             }
             "NotReceived" -> {
-                assertEquals(ItemResult.Unknown(left = true), result)
+                assertEquals(ItemResult.Unknown(), result)
                 assertEquals(SentRecordOutcome.Unknown, record?.outcome)
             }
             "WrittenAnswerLost" -> {
-                assertEquals(ItemResult.Unknown(left = true), result)
+                assertEquals(ItemResult.Unknown(), result)
                 assertEquals(1, copiesHeld("ba-checking", grocer.importIdentifier))
                 // UC-006 BR-013 with UC-003 BR-017: the Comparison after finds it in its Budget Account and settles it Written.
                 assertEquals(SentRecordOutcome.Written, record?.outcome)
@@ -124,7 +124,7 @@ class UC006WritingOutcomesTest : UploadWritingFixture() {
             "Created" -> assertEquals(SentRecordOutcome.Written, record.outcome)
             "Rejected" -> {
                 // UC-006 BR-020: its earlier request may have been stored, so the refusal leaves it unknown, with the reason shown.
-                assertEquals(ItemResult.Unknown(left = true, reason = "PLANTED-REASON"), written.items.single().result)
+                assertEquals(ItemResult.Unknown("PLANTED-REASON"), written.items.single().result)
                 assertEquals(SentRecordOutcome.Unknown, record.outcome)
             }
             else -> {
@@ -213,7 +213,7 @@ class UC006WritingOutcomesTest : UploadWritingFixture() {
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = ["CredentialsRefused", "StoppedByGate"])
     @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-012"])
-    @DisplayName("S-B-63: a call refused as a whole records its items Unknown, sends nothing more, and the Budget Accounts not sent yet are Unknown too")
+    @DisplayName("S-B-125: a call refused before it held items sends nothing more, and neither its items nor those of the Budget Accounts not reached were in a request: they are not sent, their Sent Records removed, and they are eligible again")
     fun refusalStopsTheUpload(refusal: String) = runTest {
         serve()
         val checking = bankAccount("Kestrel Checking", "Checking")
@@ -228,13 +228,13 @@ class UC006WritingOutcomesTest : UploadWritingFixture() {
         assertEquals(UploadStop.valueOf(refusal), written.stopped)
         assertEquals(1, writer.createCalls.size)
         assertTrue(writer.written.isEmpty())
-        assertEquals(SentRecordOutcome.Unknown, outcomeOf(first.id))
-        assertEquals(SentRecordOutcome.Unknown, outcomeOf(second.id))
-        assertTrue(written.items.all { it.result == ItemResult.Unknown(left = false) })
+        assertTrue(writer.sent.isEmpty())
+        assertNull(record(first.id))
+        assertNull(record(second.id))
+        assertEquals(listOf(ItemResult.NotSent(null), ItemResult.NotSent(null)), written.items.map { it.result })
         assertEquals(refusal == "CredentialsRefused", slice.refusals.isRefused(ServiceKey.budgetApp))
         assertEquals(CoordinatorMode.Normal, slice.coordinatorStore.mode)
-        // S-B-63: told in words true whether it reached the Budget App or was not sent.
-        assertEquals(listOf(ReadBackOutcome.Unknown, ReadBackOutcome.Unknown), uploads.outcome(household())?.items?.map { it.second })
+        assertEquals(listOf(ReadBackOutcome.NotSent, ReadBackOutcome.NotSent), uploads.outcome(household())?.items?.map { it.second })
     }
 
     @Test
@@ -253,9 +253,9 @@ class UC006WritingOutcomesTest : UploadWritingFixture() {
 
         assertEquals(UploadStop.Failed, written.stopped)
         assertEquals(1, writer.createCalls.size)
-        assertEquals(listOf(ItemResult.Unknown(left = true), ItemResult.Unknown(left = false)), written.items.map { it.result })
+        assertEquals(listOf(ItemResult.Unknown(), ItemResult.NotSent(null)), written.items.map { it.result })
         assertTrue(outcomeOf(first.id) in setOf(SentRecordOutcome.Unknown, SentRecordOutcome.Written))
-        assertEquals(SentRecordOutcome.Unknown, outcomeOf(second.id))
+        assertNull(record(second.id))
         assertEquals(CoordinatorMode.Normal, slice.coordinatorStore.mode)
     }
 
@@ -341,9 +341,9 @@ class UC006WritingOutcomesTest : UploadWritingFixture() {
 
         slice.uploadStore.failsToReadPlans = false
         assertEquals(UploadStop.NotAdmitted, written.stopped)
-        assertEquals(listOf(ItemResult.Unknown(left = false)), written.items.map { it.result })
+        assertEquals(listOf(ItemResult.NotSent(null)), written.items.map { it.result })
         assertEquals(0, writer.calls)
-        assertEquals(SentRecordOutcome.Unknown, outcomeOf(grocer.id))
+        assertNull(record(grocer.id))
         assertEquals(CoordinatorMode.Normal, slice.coordinatorStore.mode)
     }
 
@@ -474,6 +474,60 @@ class UC006WritingOutcomesTest : UploadWritingFixture() {
         )
         preparedNow()
         assertNull(uploads.outcome(household()))
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-007", "BR-012"])
+    @DisplayName("S-B-125: credentials refused to the request that held the items leave them Outcome Unknown; an item the part never put in it, and those of the Budget Accounts not reached, are not sent")
+    fun credentialsRefusedToTheRequestThatHeldTheItems() = runTest {
+        serve()
+        val checking = bankAccount("Kestrel Checking", "Checking")
+        val card = bankAccount("Kestrel Card", "Rewards Card", BankAccountType.CreditCard)
+        val inTheRequest = stored(checking, "first-1", -1_000)
+        val heldBack = stored(checking, "first-2", -1_500)
+        val notReached = stored(card, "second-1", -2_000)
+        val plan = preparedNow().plan
+        writer.callRefusal = CallRefusal.CredentialsRefusedOnSending
+        writer.script = { item ->
+            if (item.importIdentifier == heldBack.importIdentifier) Script.Answers(ItemOutcome.NotSent("PLANTED-NOT-SENT"))
+            else Script.Answers(ItemOutcome.Created("ref-${item.importIdentifier}"))
+        }
+
+        val written = assertInstanceOf(Confirmation.Written::class.java, confirm(plan.id))
+
+        assertEquals(UploadStop.CredentialsRefused, written.stopped)
+        assertTrue(slice.refusals.isRefused(ServiceKey.budgetApp))
+        assertEquals(1, writer.createCalls.size)
+        val results = written.items.associate { it.item.storedBankTransaction to it.result }
+        assertEquals(ItemResult.Unknown(), results[inTheRequest.id])
+        assertEquals(ItemResult.NotSent("PLANTED-NOT-SENT"), results[heldBack.id])
+        assertEquals(ItemResult.NotSent(null), results[notReached.id])
+        assertEquals(SentRecordOutcome.Unknown, outcomeOf(inTheRequest.id))
+        assertNull(record(heldBack.id))
+        assertNull(record(notReached.id))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["Unknown", "Rejected"])
+    @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-007", "BR-020"])
+    @DisplayName("S-B-125: a retry the Upload stopped before sending has its earlier outcome back, Unknown or Rejected, and a second Upload sends it once")
+    fun aRetryTheUploadStoppedBeforeKeepsItsEarlierOutcome(before: String) = runTest {
+        serve()
+        val checking = bankAccount("Kestrel Checking", "Checking")
+        val again = stored(checking, "old-1", -12_000)
+        val earlier = sent(again, budgetAccountId("Checking"), SentRecordOutcome.valueOf(before))
+        val plan = preparedNow().plan
+        writer.callRefusal = CallRefusal.StoppedByGate
+
+        val written = assertInstanceOf(Confirmation.Written::class.java, confirm(plan.id))
+
+        assertEquals(listOf(ItemResult.NotSent(null)), written.items.map { it.result })
+        assertEquals(earlier.id, record(again.id)?.id)
+        assertEquals(SentRecordOutcome.valueOf(before), outcomeOf(again.id))
+        writer.callRefusal = null
+        assertInstanceOf(Confirmation.Written::class.java, confirm(preparedNow().plan.id))
+        assertEquals(SentRecordOutcome.Written, outcomeOf(again.id))
+        assertEquals(1, writer.sent.size)
     }
 }
 

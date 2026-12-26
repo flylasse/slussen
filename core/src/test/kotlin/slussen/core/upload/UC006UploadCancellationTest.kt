@@ -84,22 +84,29 @@ class UC006UploadCancellationTest : UploadWritingFixture() {
                 assertNull(record(first.id))
                 assertEquals(0, writer.calls)
             }
-            "confirmPlan:after", "beforeWrite" -> {
+            // S-B-125: what was certainly in no request keeps no Sent Record: both, or the Budget Account not reached.
+            "confirmPlan:after" -> {
+                assertEquals(0, writer.calls)
+                assertNull(record(first.id))
+                assertNull(record(second.id))
+            }
+            // The request may have left when the cancellation came: Unknown.
+            "beforeWrite" -> {
                 assertTrue(writer.written.isEmpty())
                 assertEquals(SentRecordOutcome.Unknown, outcomeOf(first.id))
-                assertEquals(SentRecordOutcome.Unknown, outcomeOf(second.id))
+                assertNull(record(second.id))
             }
             "afterWrite" -> {
                 // The first call was written and its answer lost; nothing of the second Budget Account was sent.
                 assertEquals(1, writer.written.size)
                 assertEquals(1, writer.createCalls.size)
                 assertEquals(SentRecordOutcome.Unknown, outcomeOf(first.id))
-                assertEquals(SentRecordOutcome.Unknown, outcomeOf(second.id))
+                assertNull(record(second.id))
             }
             "betweenBudgetAccounts", "answeredBeforeO8" -> {
                 assertEquals(1, writer.createCalls.size)
                 assertEquals(SentRecordOutcome.Written, outcomeOf(first.id))
-                assertEquals(SentRecordOutcome.Unknown, outcomeOf(second.id))
+                assertNull(record(second.id))
             }
             else -> {
                 assertEquals(SentRecordOutcome.Written, outcomeOf(first.id))
@@ -111,7 +118,7 @@ class UC006UploadCancellationTest : UploadWritingFixture() {
     @ParameterizedTest(name = "cancelled at {0}")
     @ValueSource(strings = ["confirmPlan:before", "confirmPlan:after"])
     @UseCase(id = "UC-006", scenario = "A7: Sent Record Cannot Be Stored", businessRules = ["BR-006"])
-    @DisplayName("W4-13: a storage that throws on a cancellation around O-7's commit leaves nothing open: before it the plan is Cancelled, after it the Upload is ended Unknown")
+    @DisplayName("W4-13: a storage that throws on a cancellation around O-7's commit leaves nothing open: before it the plan is Cancelled, after it the Upload is ended and the send, in no request, is not sent (S-B-125)")
     fun cancelledAroundTheCommitOfO7(point: String) = runTest {
         serve()
         val grocer = grocer()
@@ -132,7 +139,7 @@ class UC006UploadCancellationTest : UploadWritingFixture() {
             assertNull(record(grocer.id))
         } else {
             assertEquals(UploadPlanState.Confirmed, slice.uploadStore.plan(plan.id)?.state)
-            assertEquals(SentRecordOutcome.Unknown, outcomeOf(grocer.id))
+            assertNull(record(grocer.id))
         }
     }
 

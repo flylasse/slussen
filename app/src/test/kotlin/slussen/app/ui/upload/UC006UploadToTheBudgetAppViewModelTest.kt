@@ -360,7 +360,8 @@ class UC006UploadToTheBudgetAppViewModelTest : UploadScreensFixture() {
 
         val outcome = (viewModel.stage() as UploadStage.Outcome).outcome
         val item = outcome.groups.single().items.single()
-        assertEquals("Outcome Unknown · not sent", item.result)
+        assertEquals(OutcomeItemUi("Corner Grocer", "−42.50", "Not sent", "It was in no request; it is available for Upload again."), item)
+        assertEquals(listOf("Not sent 1"), outcome.groups.single().tallies)
         assertFalse(outcome.notes.any { it.contains("reached") }, outcome.notes.toString())
         assertTrue(UploadAction.EnterCredentials in outcome.actions)
     }

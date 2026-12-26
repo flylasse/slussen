@@ -735,6 +735,13 @@ object Texts {
         "Eligible ${counts.eligible} · waiting for a decision ${counts.waitingForDecision}" +
             if (notComparedYet > 0) " · not compared yet $notComparedYet" else ""
 
+    /** UC-008 BR-003 (`budget.html#sent-before-the-move`): where the Bank Account of a send counted here is mapped now. */
+    fun mappedInto(budget: String?): String = if (budget == null) "Now mapped into no Budget" else "Now mapped into $budget"
+
+    /** UC-008 BR-003: why a send is counted in [budget], the Budget it was sent to, though its Bank Account moved. */
+    fun countedHere(budget: String): String =
+        "Sent to $budget before its Account Mapping changed, outcome not known; it can be sent again only there, so it is counted here."
+
     /** UC-003 A1 step 2, S-T-08 (`budget.html#first-read-failed`): what not compared yet means, or null when none is. */
     fun notComparedYet(count: Int, budgetAppName: String): String? = when (count) {
         0 -> null

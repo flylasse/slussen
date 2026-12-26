@@ -78,6 +78,9 @@ data class BankAccountCard(
     val inTransfers: String? = null,
 )
 
+/** UC-008 BR-003 (`budget.html#sent-before-the-move`): sends counted in this Budget whose Bank Account moved out of it. */
+data class SentBeforeTheMoveCard(val bankAccountId: Long, val name: String, val mapping: String, val counts: String, val why: String)
+
 /** One Budget's workspace (UC-008 steps 4-8, BR-007). */
 data class BudgetUi(
     val title: String,
@@ -85,6 +88,8 @@ data class BudgetUi(
     val counts: String,
     val sources: List<SourceCard>,
     val bankAccounts: List<BankAccountCard>,
+    /** UC-008 BR-003: beside the [bankAccounts], so that the [counts] equal the sum of the lines. */
+    val sentBeforeTheMove: List<SentBeforeTheMoveCard> = emptyList(),
     /** UC-006 step 1 (`budget.html`): Review Upload Plan with the count of Eligible Transactions. */
     val upload: slussen.app.ui.upload.UploadEntryUi? = null,
     /** BR-019: the outcome of the latest confirmed Upload Plan of this Budget, read back; null while none is stored. */
@@ -254,6 +259,10 @@ class BudgetViewModel(private val services: UiServices, private val budgetId: Lo
                         opens = Texts.openBankAccount((account.notYetUploaded.waitingForDecision - (guessedByBankAccount[account.bankAccountId] ?: 0)).coerceAtLeast(0)),
                         inTransfers = Texts.inGuessedTransfers(guessedByBankAccount[account.bankAccountId] ?: 0),
                     )
+                },
+                // UC-008 BR-003: What is counted here though its Bank Account moved on, so that the counts equal the sum of the lines.
+                sentBeforeTheMove = workspace.sentBeforeTheMove.map {
+                    SentBeforeTheMoveCard(it.bankAccountId, it.name, Texts.mappedInto(it.mappedInto), counts(it.notYetUploaded), Texts.countedHere(workspace.summary.name))
                 },
                 upload = slussen.app.ui.upload.UploadEntryUi(
                     slussen.app.ui.upload.UploadTexts.entry(workspace.summary.notYetUploaded.eligible, workspace.firstUploadMatching != null),

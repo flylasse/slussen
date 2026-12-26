@@ -62,7 +62,9 @@ object BudgetAppCopy {
     // UC-003 BR-004: A transaction of the copy dated within the read period that a complete first read no longer returns was deleted; one dated before the period stays as last reported.
     /**
      * O-4 for a first read (no cursor) of one Budget that the Budget App answered completely: of its stored copy [stored],
-     * every Present transaction dated on or after [from] that the [read] did not return, which O-4 sets to Deleted.
+     * every Present transaction dated on or after [from] that the [read] did not return, which O-4 sets to Deleted, but
+     * for those the read shows to be there still (S-B-122): one that a returned transaction names as its match, and the
+     * other side linked to it.
      */
     fun notReturnedByAFirstRead(
         read: List<BudgetAppTransactionRead>,
@@ -70,7 +72,15 @@ object BudgetAppCopy {
         from: java.time.LocalDate,
     ): List<StoredBudgetAppTransaction> {
         val returned = read.map { it.reference }.toSet()
-        return stored.filter { it.state == BudgetAppTransactionState.Present && !it.transactionDate.isBefore(from) && it.budgetAppReference !in returned }
+        val leftOut = stored.filter { it.state == BudgetAppTransactionState.Present && !it.transactionDate.isBefore(from) && it.budgetAppReference !in returned }
+        // UC-003 BR-004: A transaction the read left out is no deletion while a returned transaction, not deleted, names it as the one it is matched to, unless that one holds its Import Identifier and so stands for it; the same holds for the other side linked to it.
+        val namedBy = read.filter { it.state == ReadState.Present && it.matchedReference != null }.groupBy { it.matchedReference }
+        val matched = leftOut.filter { one ->
+            namedBy[one.budgetAppReference].orEmpty().let { names -> names.isNotEmpty() && names.none { it.importIdentifier != null && it.importIdentifier == one.importIdentifier } }
+        }
+        val kept = matched.map { it.budgetAppReference }.toSet()
+        val linkedToKept = matched.mapNotNull { it.transferLinkReference }.toSet()
+        return leftOut.filterNot { it.budgetAppReference in kept || it.budgetAppReference in linkedToKept || it.transferLinkReference in kept }
     }
 
     // UC-003 BR-008: An Import whose Import Identifier begins with Slussen's marker is Slussen's own, never an Import by an Other Import Path.

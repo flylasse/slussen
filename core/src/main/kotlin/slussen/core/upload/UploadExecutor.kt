@@ -41,16 +41,20 @@ sealed interface ItemResult {
     }
 
     /**
-     * A8: not confirmed. [left] is false for an item no request was sent for after the Upload stopped, so that it is
-     * never told as one that may have arrived; [reason] is the Budget App's refusal of a retry of a send whose outcome was
+     * A8: not confirmed: whether it reached the Budget App is not known; an item that was certainly in no request is
+     * [NotSent], never this. [reason] is the Budget App's refusal of a retry of a send whose outcome was
      * not known, which leaves it unknown (UC-006 BR-020), shown in this process only.
      */
-    data class Unknown(val left: Boolean, val reason: String? = null) : ItemResult {
-        override fun toString(): String = "Unknown(left=$left)"
+    data class Unknown(val reason: String? = null) : ItemResult {
+        /** Shows no reason (ADR-006 §4). */
+        override fun toString(): String = "Unknown"
     }
 
-    /** S-B-85: it was in no request; the part's [reason] is shown. Its Sent Record is what it was before this plan. */
-    data class NotSent(val reason: String) : ItemResult {
+    /**
+     * S-B-85, S-B-125: it was in no request. [reason] is the part's, which refused it before sending, or null when the
+     * Upload stopped before it was sent. Its Sent Record has again the outcome it had before this plan, or is removed.
+     */
+    data class NotSent(val reason: String?) : ItemResult {
         override fun toString(): String = "NotSent"
     }
 }
@@ -112,8 +116,8 @@ internal class UploadExecutor(
         for ((budgetAccountId, sends) in byBudgetAccount) {
             if (stopped == null && !currentCoroutineContext().isActive) stopped = UploadStop.Cancelled
             if (stopped != null) {
-                // ADR-007 §6 step 7: after the Upload stopped, the items of the Budget Accounts not sent yet are Unknown too; no request left for them.
-                written += stored(permit, budgetAccountId, sends.map { it to ItemResult.Unknown(left = false) })
+                // ADR-007 §6 step 7: after the Upload stopped, the items of the Budget Accounts not sent yet were certainly in no request: NotSent (S-B-125).
+                written += stored(permit, budgetAccountId, sends.map { it to ItemResult.NotSent(null) })
                 continue
             }
             var failed: UploadStop? = null
@@ -133,17 +137,22 @@ internal class UploadExecutor(
             val results: List<Pair<UploadPlanItem, ItemResult>> = when (answer) {
                 null -> {
                     stopped = failed
-                    sends.map { it to ItemResult.Unknown(left = left) }
+                    sends.map { it to if (left) ItemResult.Unknown() else ItemResult.NotSent(null) }
                 }
                 is CreateResult.Answered -> sends.mapIndexed { index, item -> item to resultOf(item, answer.outcomes.getOrNull(index)) }
-                // UC-014 BR-005: The Budget App refused the credentials: every item of the call is Unknown, never Rejected, and nothing more is sent.
+                // UC-014 BR-005: The Budget App refused the credentials: no item is Rejected, and nothing more is sent. Here none was in a request, so each is NotSent (S-B-125).
                 CreateResult.CredentialsRefused -> {
                     stopped = UploadStop.CredentialsRefused
-                    sends.map { it to ItemResult.Unknown(left = false) }
+                    sends.map { it to ItemResult.NotSent(null) }
+                }
+                // S-B-125: refused to the request that held the items: each has its own outcome, Unknown for one that was in it.
+                is CreateResult.CredentialsRefusedOnSending -> {
+                    stopped = UploadStop.CredentialsRefused
+                    sends.mapIndexed { index, item -> item to resultOf(item, answer.outcomes.getOrNull(index)) }
                 }
                 is CreateResult.StoppedByGate -> {
                     stopped = UploadStop.StoppedByGate
-                    sends.map { it to ItemResult.Unknown(left = false) }
+                    sends.map { it to ItemResult.NotSent(null) }
                 }
             }
             written += stored(permit, budgetAccountId, results)
@@ -161,11 +170,11 @@ internal class UploadExecutor(
         is ItemOutcome.Rejected -> if (item.reusedOutcome == null || item.reusedOutcome == SentRecordOutcome.Rejected) {
             ItemResult.Rejected(outcome.reason, outcome.refusal)
         } else {
-            ItemResult.Unknown(left = true, reason = outcome.reason)
+            ItemResult.Unknown(outcome.reason)
         }
         is ItemOutcome.NotSent -> ItemResult.NotSent(outcome.reason)
         // A8 of UC-006: an item the part did not answer is Unknown, never written.
-        ItemOutcome.Unknown, null -> ItemResult.Unknown(left = true)
+        ItemOutcome.Unknown, null -> ItemResult.Unknown()
     }
 
     /**

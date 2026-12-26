@@ -88,6 +88,9 @@ class ImportStatus(
         val budgets: List<StoredBudget>,
         val banks: Map<Long, StoredBank>,
         val bankAccounts: List<StoredBankAccount>,
+        /** Served or not, and mapped or not: a Bank Account can move out of the Budgets shown (UC-008 BR-003). */
+        val everyBudget: List<StoredBudget>,
+        val everyBankAccount: List<StoredBankAccount>,
         val fetches: List<StoredFetch>,
         val balances: List<StoredAccountBalance>,
         val consents: List<StoredBankConsent>,
@@ -106,14 +109,18 @@ class ImportStatus(
     // UC-008 BR-001: Opening Slussen shows only stored data; it never contacts a Source, a Bank or the Budget App.
     private suspend fun snapshot(): Snapshot {
         val now = clock.instant()
+        val everyBudget = connections.budgets()
+        val everyBankAccount = connections.bankAccounts()
         val services = listOf(ServiceKey.budgetApp) + dataProviders.map { ServiceKey.dataProvider(it.id) }
-        val budgets = connections.budgets().filter { it.served }
+        val budgets = everyBudget.filter { it.served }
         return Snapshot(
             now = now,
             settings = settings.current(),
             budgets = budgets,
             banks = connections.banks().associateBy { it.id },
-            bankAccounts = connections.bankAccounts().filter { !it.retired && it.mapping != null },
+            bankAccounts = everyBankAccount.filter { !it.retired && it.mapping != null },
+            everyBudget = everyBudget,
+            everyBankAccount = everyBankAccount,
             fetches = stored.recentFetches().sortedByDescending { it.startedAt },
             balances = stored.accountBalances(),
             consents = stored.bankConsents(),
@@ -215,7 +222,23 @@ class ImportStatus(
             bankAccounts = accounts.map { bankAccountStatus(it, budget, snapshot) },
             firstUploadMatching = snapshot.firstUploadMatching,
             budgetAppName = budgetAppName,
+            sentBeforeTheMove = sentBeforeTheMove(accounts, budget, snapshot),
         )
+    }
+
+    // UC-008 BR-003: When its Bank Account is no longer mapped into that Budget, that Budget shows the count on a line of its own, which names the Bank Account and the Budget it is now mapped into, or says that it is mapped into none.
+    /** The Outcome Unknown sends counted in [budget] that stand on no line of [accounts], its Bank Accounts, one for each Bank Account. */
+    private fun sentBeforeTheMove(accounts: List<StoredBankAccount>, budget: StoredBudget, snapshot: Snapshot): List<SentBeforeTheMove> {
+        val shown = accounts.map { it.id }.toSet()
+        return snapshot.unknown.filter { it.budgetId == budget.id && it.bankAccountId !in shown }.groupBy { it.bankAccountId }.map { (id, sends) ->
+            val bankAccount = snapshot.everyBankAccount.firstOrNull { it.id == id }
+            SentBeforeTheMove(
+                bankAccountId = id,
+                name = bankAccount?.name.orEmpty(),
+                mappedInto = snapshot.everyBudget.firstOrNull { other -> other.budgetAccounts.any { it.id == bankAccount?.mapping?.budgetAccountId } }?.name,
+                notYetUploaded = NotYetUploaded(sends.count { it.eligible }, sends.count { !it.eligible }),
+            )
+        }.sortedBy { it.name }
     }
 
     /** The summary of the served Budget [budgetId] (step 1), or null when it is not served. */

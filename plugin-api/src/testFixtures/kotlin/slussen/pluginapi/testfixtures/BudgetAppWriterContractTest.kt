@@ -220,14 +220,16 @@ public abstract class BudgetAppWriterContractTest {
 
     @Test
     @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown")
-    @DisplayName("ADR-001 §4.0: a write cancelled before its request left sends nothing, and every item is Unknown")
+    @DisplayName("ADR-001 §4.0: a write cancelled before any request that holds items sends nothing, and every item is NotSent (S-B-125)")
     public fun writeCancelledBeforeSendingSendsNothing() {
         val scenario = createAnswered()
         val gate = HoldingGate()
         val result = cancelledOnce({ gate.asked }) {
             scenario.writer.create(scenario.budgetReference, scenario.items, TestRequestContext(gate, credential = scenario.credential))
         }
-        assertEquals(allUnknown(scenario), result)
+        val outcomes = (result as CreateResult.Answered).outcomes
+        assertEquals(scenario.items.size, outcomes.size)
+        assertTrue(outcomes.all { it is ItemOutcome.NotSent }, outcomes.toString())
         Thread.sleep(SETTLE.toMillis())
         assertEquals(0, requestsReceived(), "a request left after the cancellation")
     }
@@ -258,10 +260,14 @@ public abstract class BudgetAppWriterContractTest {
 
     @Test
     @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown")
-    @DisplayName("ADR-001 §4.2.1 F-8, §4.2.4: refused credentials of a write of which nothing was written are a typed result")
+    @DisplayName("ADR-001 §4.2.1 F-8, §4.2.4: refused credentials of a write of which nothing was written are a typed result, which tells an item that was in the refused request, Unknown, from one that was in none (S-B-125)")
     public fun refusedCredentialsOfAWriteAreTyped() {
         val scenario = createCredentialsRefused()
-        assertEquals(CreateResult.CredentialsRefused, create(scenario, TestRequestContext(credential = scenario.credential)))
+        when (val result = create(scenario, TestRequestContext(credential = scenario.credential))) {
+            CreateResult.CredentialsRefused -> Unit
+            is CreateResult.CredentialsRefusedOnSending -> assertEquals(scenario.items.map { ItemOutcome.Unknown }, result.outcomes)
+            else -> throw AssertionError("not a refusal of the credentials: $result")
+        }
     }
 
     @Test

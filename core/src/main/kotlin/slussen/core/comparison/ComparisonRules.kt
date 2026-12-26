@@ -223,6 +223,7 @@ object ComparisonRules {
             counterpartOf = { transfer, legs -> TransferCounterparts.standingOf(ground, transfer, legs) },
         )
         val legsOfKept = kept.legIds
+        val gone = TransferCounterparts.goneSides(ground, kept)
         val detected = mutableMapOf<Long, TransfersDetected>()
         val neverNew = mutableMapOf<Long, NeverNewFor>()
         parts.forEach { part ->
@@ -233,11 +234,12 @@ object ComparisonRules {
             val found = TransferDetection.detect(
                 part.budget, part.bankAccounts, fresh, data.transferDescriptions,
                 windows.transferPairingDays, windows.lonelyTransferGraceDays, windows.today, uploadedAsOrdinary,
+                gone, windows.matchingDateWindowDays,
             )
             detected[part.budget.id] = found
             // UC-003 BR-001: The first rule that applies gives the Transaction Status: a Transfer Leg follows its Transfer before a match for a Typed Entry, and keeps the status an earlier rule gave it.
             statuses += found.statuses
-            val sides = TransferCounterparts.unsettledSides(ground, kept, found, part.accountIds, decisions, data.bankTransactions)
+            val sides = TransferCounterparts.unsettledSides(ground, kept, found, part.accountIds, decisions, gone)
             part.candidates.values.forEach { candidate ->
                 val id = candidate.transaction.id
                 val own = part.neverNew[id].orEmpty()

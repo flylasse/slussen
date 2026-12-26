@@ -66,7 +66,8 @@ internal enum class Lost { Timeout, ConnectionLost, CancelledAfterItLeft, Cancel
  * with the reason (S-B-85); an item whose request got no
  * answer is `Unknown` and is never sent again, by this writer or by its HTTP library (no redirect followed, no retry).
  *
- * A call cancelled while it runs returns its outcomes all the same, every item not answered yet `Unknown`, so that the
+ * A call cancelled while it runs returns its outcomes all the same, every item not answered yet `Unknown`, or `NotSent`
+ * when no request that held it had left (S-B-125), so that the
  * caller can record them before its own cancellation takes effect at its next suspension (ADR-001 §4.0).
  */
 internal class YnabWriter(
@@ -110,8 +111,8 @@ internal class YnabWriter(
             is AccountsRead.Stopped -> return CreateResult.StoppedByGate(read.reason)
             // S-B-79: without the Budget Accounts of the Budget no item can be checked, so none is sent: each is NotSent (S-B-85).
             AccountsRead.Unusable -> return CreateResult.Answered(outcomes.map { it ?: ItemOutcome.NotSent(ACCOUNTS_NOT_READ) })
-            // A cancellation of the call: nothing of it left, but the call itself did not finish; every item not settled is Unknown.
-            AccountsRead.Cancelled -> return answered(outcomes)
+            // S-B-125: a cancellation before any item was in a request: each is NotSent.
+            AccountsRead.Cancelled -> return notSent(outcomes)
         }
 
         val toSend = items.indices.filter { outcomes[it] == null }
@@ -125,14 +126,18 @@ internal class YnabWriter(
         val body = JsonObject(mapOf("transactions" to JsonArray(toSend.map { transactionOf(items[it], payees[it]) })))
         when (val attempt = attempt(context, createRequest(budgetReference, body, context))) {
             is Attempt.Stopped -> return CreateResult.StoppedByGate(attempt.reason)
-            is Attempt.NoAnswer -> lost(attempt.how)
+            is Attempt.NoAnswer -> {
+                lost(attempt.how)
+                // S-B-125: a list cancelled before it left held nothing that was sent.
+                if (attempt.how == Lost.CancelledBeforeItLeft) return notSent(outcomes)
+            }
             is Attempt.Answered -> {
                 log.event(YnabWriteEvent.ListAnswered, LogFact.Count(attempt.answer.status.toLong()), LogFact.Count(toSend.size.toLong()))
                 val refusal = attempt.answer.refusal()
                 when {
                     attempt.answer.status == 201 -> listOutcomes(attempt.answer.body, items, toSend)?.forEach { (index, outcome) -> outcomes[index] = outcome }
-                    // ADR-001 §4.2.4: Refused credentials are answered only when nothing of the call was written.
-                    refusal == Refusal.OfTheToken -> return CreateResult.CredentialsRefused
+                    // ADR-001 §4.2.4: Refused credentials to a request that held items: Unknown for each that was in it (S-B-125).
+                    refusal == Refusal.OfTheToken -> return CreateResult.CredentialsRefusedOnSending(answered(outcomes).outcomes)
                     attempt.answer.status in LIST_REFUSALS || refusal == Refusal.ByTheBudgetApp -> {
                         log.event(YnabWriteEvent.ListSentAgainOneByOne, LogFact.Count(toSend.size.toLong()))
                         sendOneByOne(budgetReference, items, toSend, payees, outcomes, context)
@@ -421,6 +426,10 @@ internal class YnabWriter(
     private fun answered(outcomes: Array<ItemOutcome?>): CreateResult.Answered =
         CreateResult.Answered(outcomes.map { it ?: ItemOutcome.Unknown })
 
+    /** Every item not settled yet was in no request: `NotSent` (S-B-125). */
+    private fun notSent(outcomes: Array<ItemOutcome?>): CreateResult.Answered =
+        CreateResult.Answered(outcomes.map { it ?: ItemOutcome.NotSent(CANCELLED_BEFORE_SENDING) })
+
     private companion object {
         val JSON = "application/json; charset=utf-8".toMediaType()
 
@@ -440,6 +449,9 @@ internal class YnabWriter(
 
         /** S-B-117: why an item whose Budget Account is closed in the read of the Budget was not sent (YNAB itself accepts it, E-10 (13)). */
         const val CLOSED_IN_THE_BUDGET = "Its Budget Account is closed in YNAB, so the transaction was not sent."
+
+        /** S-B-125: why no item was sent when the call was cancelled before a request that held one. */
+        const val CANCELLED_BEFORE_SENDING = "The Upload was stopped before the transaction was sent."
 
         /** S-B-79, S-B-85: why no item was sent when the Budget Accounts of the Budget could not be read. */
         const val ACCOUNTS_NOT_READ = "The Budget Accounts of this Budget could not be read from YNAB, so the transaction was not sent."

@@ -216,8 +216,11 @@ class SentGround(val data: ComparisonData) {
         val recorded = counterpartOf(record)
         val sent = sentAs(record)
         val other = byReference(sent?.transferLinkReference) ?: byReference(recorded?.budgetAppReference)
+        // UC-005 BR-009: So it is when the Budget App holds the sent transaction without a link in a read made after the send, whether or not a Transfer Counterpart was ever recorded.
+        val unlinked = (record.outcome == SentRecordOutcome.Written || record.outcome == SentRecordOutcome.AlreadyPresent) &&
+            sent != null && sent.state == BudgetAppTransactionState.Present && sent.transferLinkReference == null && readAfter(record)
         val changed = when {
-            recorded?.state == TransferCounterpartState.ChangedInBudgetApp -> true
+            recorded?.state == TransferCounterpartState.ChangedInBudgetApp || unlinked -> true
             sent == null || other == null -> recorded != null && sent != null && sent.transferLinkReference != recorded.budgetAppReference
             sent.transferLinkReference != other.budgetAppReference -> true
             other.transferLinkReference != null && other.transferLinkReference != sent.budgetAppReference -> true

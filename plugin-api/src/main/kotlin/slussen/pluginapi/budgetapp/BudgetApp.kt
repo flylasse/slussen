@@ -103,7 +103,7 @@ public value class ChangeCursor(public val value: String)
 
 public data class ChangeSet(val transactions: List<BudgetAppTransactionRead>, val next: ChangeCursor)
 
-/** One Budget App Transaction in the normalized read model (ADR-001 §4.2.3); every field is stored by O-4. */
+/** One Budget App Transaction in the normalized read model (ADR-001 §4.2.3); every field but [matchedReference] is stored by O-4. */
 public data class BudgetAppTransactionRead(
     val reference: String,
     val budgetAccountReference: String,
@@ -118,6 +118,11 @@ public data class BudgetAppTransactionRead(
     val state: ReadState,
     val cleared: Boolean,
     val approved: Boolean,
+    /**
+     * The transaction the Budget App matched this one to, whether or not the match is approved, or null. A read without a
+     * cursor can leave that one out; only the first read's own answer decides by it, so it is not stored (S-B-122).
+     */
+    val matchedReference: String? = null,
 ) {
     /** Shows no reference, date, amount, payee, memo or Import Identifier (ADR-006 §2, NFR-007, C2 review item 7). */
     override fun toString(): String =
@@ -179,10 +184,16 @@ public sealed interface CreateResult {
     /** One outcome per item, in the order of the items. */
     public data class Answered(val outcomes: List<ItemOutcome>) : CreateResult
 
-    /** Nothing was sent. */
+    /** The Budget App refused the credentials before any item was in a request: every item was certainly not sent. */
     public data object CredentialsRefused : CreateResult
 
-    /** Nothing was sent. */
+    /**
+     * The Budget App refused the credentials to a request that held items (S-B-125): one outcome per item, in the order
+     * of the items, `Unknown` for each that was in it and `NotSent` for each that was in none.
+     */
+    public data class CredentialsRefusedOnSending(val outcomes: List<ItemOutcome>) : CreateResult
+
+    /** The gate refused a request before any item was in one: every item was certainly not sent. */
     public data class StoppedByGate(val reason: RefusalReason) : CreateResult
 }
 

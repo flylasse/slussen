@@ -89,6 +89,12 @@ data class WithoutProposal(val cardBankAccountId: Long, val payingBankAccounts: 
  */
 data class LateOtherSide(val budgetAccountId: Long, val guessed: Boolean)
 
+/**
+ * The side [budgetAccountId] of a Transfer whose Transfer Leg [sentLeg] was sent as a linked transfer and whose Transfer
+ * Counterpart is gone in the Budget App (UC-005 BR-010, S-B-124).
+ */
+data class GoneSide(val budgetAccountId: Long, val sentLeg: StoredBankTransaction)
+
 /** What Transfer detection concluded for one Budget (UC-003 step 4). */
 data class TransfersDetected(
     val transfers: List<DetectedTransfer> = emptyList(),
@@ -140,7 +146,8 @@ object TransferDetection {
      * judged by the stored [descriptions], the transfer pairing days [pairingDays] and the Lonely Transfer grace period
      * [graceDays] (Operator Settings) and [today]. The [candidates] are the Bank Transactions that are a Transfer Leg of
      * no Transfer the Comparison keeps as stored ([TransferRules.keep]) and were not uploaded as ordinary transactions;
-     * [uploadedAsOrdinary] are those that were, which are never a Transfer Leg (BR-005).
+     * [uploadedAsOrdinary] are those that were, which are never a Transfer Leg (BR-005). [gone] are the sides whose
+     * Transfer Counterpart is gone, and [matchingDays] the Matching Date Window, by which a late one is known (BR-005).
      */
     fun detect(
         budget: StoredBudget,
@@ -151,6 +158,8 @@ object TransferDetection {
         graceDays: Int,
         today: LocalDate,
         uploadedAsOrdinary: List<TransferCandidate> = emptyList(),
+        gone: List<GoneSide> = emptyList(),
+        matchingDays: Int = pairingDays,
     ): TransfersDetected {
         val sides = sidesOf(budget, bankAccounts)
         val legs = candidates.filter { sides[it.bankAccount.mapping?.budgetAccountId]?.id == it.bankAccount.id }
@@ -163,6 +172,8 @@ object TransferDetection {
             if (graceEnded(single.transaction, graceDays, today)) return@mapNotNull null
             // UC-005 BR-005: A Bank Transaction is no Lonely Transfer towards a Budget Account while a Bank Transaction that was uploaded there as an ordinary transaction could be its other side.
             if (known.otherSide != null && writtenAlready(single, sides[known.otherSide], uploadedAsOrdinary, pairingDays)) return@mapNotNull null
+            // UC-005 BR-005: The other side is written already, too, for one that arrives late for a side that is gone, dated within the Matching Date Window of the Transfer Leg that was sent: a linked transfer would write there a second time.
+            if (known.otherSide != null && sentAlready(single, sides[known.otherSide], gone, matchingDays)) return@mapNotNull null
             if (known.otherSide == null) {
                 statuses[single.id] = statusOf(single, guessed = true)
                 withoutProposal[single.id] = WithoutProposal(single.bankAccount.id, known.payingBankAccounts)
@@ -190,6 +201,13 @@ object TransferDetection {
     /** Whether [otherSide], the Bank Account of the other side of [single], holds one of [uploadedAsOrdinary] that could be that other side. */
     private fun writtenAlready(single: TransferCandidate, otherSide: StoredBankAccount?, uploadedAsOrdinary: List<TransferCandidate>, pairingDays: Int): Boolean =
         otherSide != null && uploadedAsOrdinary.any { it.bankAccount.id == otherSide.id && TransferRules.couldBeOtherSide(single.transaction, it.transaction, pairingDays) }
+
+    /** Whether [single] arrives late for one of the sides [gone] and the Transfer Leg sent for its Transfer lies in [otherSide]. */
+    private fun sentAlready(single: TransferCandidate, otherSide: StoredBankAccount?, gone: List<GoneSide>, matchingDays: Int): Boolean =
+        otherSide != null && gone.any {
+            it.budgetAccountId == single.budgetAccountId && it.sentLeg.bankAccountId == otherSide.id &&
+                TransferRules.couldBeOtherSide(single.transaction, it.sentLeg, matchingDays)
+        }
 
     // UC-005 BR-005: The grace period counts from the booked date of the Transfer Leg that has arrived, the last of its days included.
     /** The last day on which the other side of a Lonely Transfer whose arrived Transfer Leg is [arrived] can arrive. */
