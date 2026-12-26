@@ -288,8 +288,35 @@ object SlussenMigrations {
      */
     val MIGRATION_7_8: Migration = Statements(7, 8, ADD_MATCHING_DATE_WINDOW, ADD_READ_PERIOD)
 
+    /** The first statement of [MIGRATION_8_9]: `budget_app_transaction.matched_reference`, nullable with no default. */
+    const val ADD_MATCHED_REFERENCE: String = "ALTER TABLE `budget_app_transaction` ADD COLUMN `matched_reference` TEXT"
+
+    /** The second statement of [MIGRATION_8_9]: `upload_plan_item.reused_sent_at`, nullable with no default. */
+    const val ADD_REUSED_SENT_AT: String = "ALTER TABLE `upload_plan_item` ADD COLUMN `reused_sent_at` INTEGER"
+
+    /**
+     * The third statement of [MIGRATION_8_9]: every Budget with a cursor owes the read of its read period, served, or each
+     * while a First Upload Matching is open, as O-11 and O-13 owe it; its `read_period_days` is kept, so that no First
+     * Upload Matching of the cause Read Period Lengthened opens.
+     */
+    const val OWE_THE_MATCHES: String = "UPDATE `budget_read_state` SET `period_read_owed` = 1 WHERE `budget_id` IN (SELECT `id` FROM `budget` WHERE `served` = 1) " +
+        "OR EXISTS (SELECT 1 FROM `recovery_check` WHERE `confirmed_at` IS NULL)"
+
+    /** The fourth statement of [MIGRATION_8_9]: an open First Upload Matching compares again after that read. */
+    const val COMPARE_AGAIN: String = "UPDATE `recovery_check` SET `compared_at` = NULL WHERE `confirmed_at` IS NULL"
+
+    // UC-003 BR-020: For each Budget App Transaction, the stored copy keeps the transaction the Budget App matched it to.
+    /**
+     * Version 8 (committed with S-B-116) to version 9 (S-B-128, S-B-129): adds `budget_app_transaction.matched_reference`
+     * ([ADD_MATCHED_REFERENCE]) and `upload_plan_item.reused_sent_at` ([ADD_REUSED_SENT_AT]) in the transaction Room runs
+     * every Migration in, all or nothing. No stored transaction has a match, and a read of the changes alone would not
+     * bring one made before, so the next read of each Budget covers its read period too ([OWE_THE_MATCHES],
+     * [COMPARE_AGAIN]). Every other row and value is kept (ADR-002 §7).
+     */
+    val MIGRATION_8_9: Migration = Statements(8, 9, ADD_MATCHED_REFERENCE, ADD_REUSED_SENT_AT, OWE_THE_MATCHES, COMPARE_AGAIN)
+
     /** Every Migration of `slussen.db`, given to Room when the database is opened (ADR-002 §7). */
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
 
     /** The rows and writes of [MIGRATION_6_7], on the platform's SQLite (the app) and on a driver connection (the JVM tests) alike. */
     private interface MigrationSql {

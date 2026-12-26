@@ -106,6 +106,8 @@ data class TransfersDetected(
     val statuses: Map<Long, TransactionStatus> = emptyMap(),
     /** The Guessed Transfers without a proposed other side (A8, O-T-10), by the id of their one Bank Transaction. */
     val withoutProposal: Map<Long, WithoutProposal> = emptyMap(),
+    /** The single Bank Transactions whose other side is written already (BR-005), by their id: nothing is said of it (A5, S-B-130). */
+    val otherSideWritten: Set<Long> = emptySet(),
 )
 
 /**
@@ -167,13 +169,17 @@ object TransferDetection {
         val paired = pairs.flatMap { it.legs }.map { it.id }.toSet()
         val statuses = mutableMapOf<Long, TransactionStatus>()
         val withoutProposal = mutableMapOf<Long, WithoutProposal>()
+        val otherSideWritten = mutableSetOf<Long>()
         val lonely = legs.filterNot { it.id in paired }.mapNotNull { single ->
             val known = oneSided(single, sides, descriptions) ?: return@mapNotNull null
-            if (graceEnded(single.transaction, graceDays, today)) return@mapNotNull null
             // UC-005 BR-005: A Bank Transaction is no Lonely Transfer towards a Budget Account while a Bank Transaction that was uploaded there as an ordinary transaction could be its other side.
-            if (known.otherSide != null && writtenAlready(single, sides[known.otherSide], uploadedAsOrdinary, pairingDays)) return@mapNotNull null
+            val written = known.otherSide != null && writtenAlready(single, sides[known.otherSide], uploadedAsOrdinary, pairingDays)
             // UC-005 BR-005: The other side is written already, too, for one that arrives late for a side that is gone, dated within the Matching Date Window of the Transfer Leg that was sent: a linked transfer would write there a second time.
-            if (known.otherSide != null && sentAlready(single, sides[known.otherSide], gone, matchingDays)) return@mapNotNull null
+            if (written || (known.otherSide != null && sentAlready(single, sides[known.otherSide], gone, matchingDays))) {
+                otherSideWritten += single.id
+                return@mapNotNull null
+            }
+            if (graceEnded(single.transaction, graceDays, today)) return@mapNotNull null
             if (known.otherSide == null) {
                 statuses[single.id] = statusOf(single, guessed = true)
                 withoutProposal[single.id] = WithoutProposal(single.bankAccount.id, known.payingBankAccounts)
@@ -195,7 +201,7 @@ object TransferDetection {
             val candidates = transfer.legs.map { byId.getValue(it.id) }
             candidates.forEach { leg -> statuses[leg.id] = statusOf(leg, transfer.guessed, otherLegs = candidates.filter { it.id != leg.id }) }
         }
-        return TransfersDetected(transfers, statuses, withoutProposal)
+        return TransfersDetected(transfers, statuses, withoutProposal, otherSideWritten)
     }
 
     /** Whether [otherSide], the Bank Account of the other side of [single], holds one of [uploadedAsOrdinary] that could be that other side. */
@@ -221,7 +227,8 @@ object TransferDetection {
     /**
      * UC-005 A5 (O-T-11): the Budget Account of the other side of [single], a Bank Transaction of [bankAccount] in no
      * Transfer, when it would be a Lonely Transfer by BR-002 but its grace period has ended, so that it is an ordinary
-     * Bank Transaction; null otherwise. The same rules as [detect], on the same stored data.
+     * Bank Transaction; null otherwise, and when its other side is written already ([detected], BR-005). The same rules as
+     * [detect], on the same stored data.
      */
     fun otherSideAfterGrace(
         single: StoredBankTransaction,
@@ -231,7 +238,10 @@ object TransferDetection {
         descriptions: List<StoredTransferDescription>,
         graceDays: Int,
         today: LocalDate,
+        detected: TransfersDetected,
     ): LateOtherSide? {
+        // A5 of UC-005: When the other side is written already (BR-005), Slussen says nothing of the other side.
+        if (single.id in detected.otherSideWritten) return null
         val sides = sidesOf(budget, bankAccounts)
         if (sides[bankAccount.mapping?.budgetAccountId]?.id != bankAccount.id) return null
         if (!graceEnded(single, graceDays, today)) return null

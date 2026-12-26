@@ -181,6 +181,18 @@ abstract class UploadDao : StateVersionDao {
     @Query("UPDATE account_mapping SET first_sent_at = :at WHERE bank_account_id = :bankAccountId AND budget_account_id = :budgetAccountId AND first_sent_at IS NULL")
     abstract suspend fun recordFirstSent(bankAccountId: Long, budgetAccountId: Long, at: java.time.Instant): Int
 
+    /**
+     * O-8 (S-B-129): empties the `first_sent_at` that the O-7 of [at] set on the Account Mapping of the Bank Account of
+     * [bankTransaction] into [budgetAccountId], when no Sent Record of that Bank Account there has that time any more.
+     */
+    @Query(
+        "UPDATE account_mapping SET first_sent_at = NULL WHERE first_sent_at = :at AND budget_account_id = :budgetAccountId " +
+            "AND bank_account_id = (SELECT bank_account_id FROM bank_transaction WHERE id = :bankTransaction) " +
+            "AND NOT EXISTS (SELECT 1 FROM sent_record s JOIN bank_transaction t ON t.id = s.bank_transaction_id " +
+            "WHERE s.sent_at = :at AND s.budget_account_id = :budgetAccountId AND t.bank_account_id = account_mapping.bank_account_id)",
+    )
+    abstract suspend fun emptyFirstSent(bankTransaction: Long, budgetAccountId: Long, at: java.time.Instant): Int
+
     @Query("SELECT * FROM bank_transaction WHERE id IN (:ids)")
     abstract suspend fun bankTransactionsIn(ids: List<Long>): List<BankTransactionEntity>
 

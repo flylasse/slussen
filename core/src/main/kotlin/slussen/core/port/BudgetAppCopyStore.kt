@@ -38,6 +38,8 @@ data class StoredBudgetAppTransaction(
     val cleared: Boolean,
     val approved: Boolean,
     val state: BudgetAppTransactionState,
+    /** The transaction the Budget App matched this one to, whether or not the match is approved (S-B-128). */
+    val matchedReference: String? = null,
 )
 
 /** One Budget App Transaction as O-4 stores it, upserted by [budgetAppReference] (ADR-002 §3). */
@@ -55,6 +57,8 @@ data class BudgetAppTransactionToStore(
     val cleared: Boolean,
     val approved: Boolean,
     val state: BudgetAppTransactionState,
+    /** The transaction the Budget App matched this one to, whether or not the match is approved (S-B-128). */
+    val matchedReference: String? = null,
 )
 
 /**

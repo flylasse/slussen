@@ -353,6 +353,29 @@ class UC005TransfersOfABudgetTest {
         assertEquals(6 to LocalDate.of(2026, 10, 14), ordinary.graceDays to ordinary.lastDay)
     }
 
+    @Test
+    @UseCase(id = "UC-005", scenario = "A5: Other Side Not Arrived Within the Grace Period", businessRules = ["BR-005"])
+    @DisplayName("A5 (S-B-130): a late side past its grace period whose other side was uploaded as an ordinary transaction is New and says nothing of the other side, neither among the Transfers of the Budget nor on its Bank Account")
+    fun aLateSideWhoseOtherSideIsWrittenSaysNothingOfIt() = runTest {
+        ready()
+        val checking = checking()
+        val reserve = reserve()
+        slice.connectionStore.link(reserve, transferPartner = budgetAccount("Checking"))
+        val paid = stored(checking, "TX-0", LocalDate.of(2026, 10, 8), amount(-75), payee = "Harbor Outfitters")
+        slice.copyStore.sentRecords += slussen.core.port.StoredSentRecord(
+            paid, budgetAccount("Checking"), false, slussen.core.port.SentRecordOutcome.Written,
+            slice.importStatusStore.bankTransactions.single { it.id == paid }.importIdentifier, 0, slice.clock.instant(), null, 1L,
+        )
+        val late = stored(reserve, "TX-1", LocalDate.of(2026, 10, 8), amount(75), payee = "INTERNET TRANSFER FROM CHECKING")
+
+        compare()
+
+        assertTrue(transfers().noLongerTransfers.isEmpty())
+        val line = slice.bankAccountTransactions.of(reserve).weeks.flatMap { it.lines }.single { it.key.id == late }
+        assertEquals(TransactionStatus.New, line.status)
+        assertEquals(StatusReason.NoMatch, line.reason)
+    }
+
     // ---- BR-010, BR-013: why a Transfer is not eligible --------------------------------------------------------------
 
     @Test

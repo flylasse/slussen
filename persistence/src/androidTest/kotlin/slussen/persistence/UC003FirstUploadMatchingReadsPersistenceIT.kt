@@ -165,6 +165,8 @@ class UC003FirstUploadMatchingReadsPersistenceIT {
         )
 
         assertEquals(mapOf("ynab-1" to "Present", "ynab-typed" to "Present"), storage.comparisons.budgetAppTransactionsOf(household).associate { it.budgetAppReference to it.state.text })
+        // S-B-128: the match is stored with the copy.
+        assertEquals(mapOf("ynab-1" to null, "ynab-typed" to "ynab-1"), storage.comparisons.budgetAppTransactionsOf(household).associate { it.budgetAppReference to it.matchedReference })
         storage.close()
     }
 

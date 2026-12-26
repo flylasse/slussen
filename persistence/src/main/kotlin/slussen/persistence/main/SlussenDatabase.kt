@@ -27,7 +27,9 @@ import java.time.LocalDate
  * [SlussenMigrations.MIGRATION_5_6], which rebuilds `transfer` and keeps every Transfer and Transfer Leg; version 7 adds
  * `bank_account.import_identifier_key` (S-B-101) with [SlussenMigrations.MIGRATION_6_7], which gives every Bank Account
  * its key and rewrites the stored Import Identifiers to version 2 while no Sent Record exists, all or nothing; version 8 adds
- * `operator_settings.matching_date_window_days` (S-B-116) with [SlussenMigrations.MIGRATION_7_8], empty for the one record.
+ * `operator_settings.matching_date_window_days` (S-B-116) with [SlussenMigrations.MIGRATION_7_8], empty for the one record;
+ * version 9 adds `budget_app_transaction.matched_reference` (S-B-128) and `upload_plan_item.reused_sent_at` (S-B-129) with
+ * [SlussenMigrations.MIGRATION_8_9], which owes one read of the read period.
  * Every later
  * schema change, also a table a later slice adds, raises the version by one, commits its schema file and adds a Migration
  * from the version before.
@@ -64,7 +66,7 @@ import java.time.LocalDate
         UploadPlanItemEntity::class,
         TransactionFileEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 @TypeConverters(StorageConverters::class)
@@ -352,7 +354,7 @@ data class AccountBalanceEntity(
 
 /**
  * `BUDGET_APP_TRANSACTION` (entity model): Slussen's stored copy of one transaction of a Budget Account as last read from
- * the Budget App, with every attribute, the Transfer link, merge target, Cleared and approved included (ADR-002 §2, S-12);
+ * the Budget App, with every attribute, the Transfer link, merge target, match, Cleared and approved included (ADR-002 §2, S-12);
  * `amount` in thousandths of the currency unit; `budget_app_reference` unique. Written only by O-4 (ADR-002 §3).
  */
 @Entity(
@@ -375,6 +377,8 @@ data class BudgetAppTransactionEntity(
     @ColumnInfo(name = "cleared") val cleared: Boolean,
     @ColumnInfo(name = "approved") val approved: Boolean,
     @ColumnInfo(name = "state") val state: String,
+    /** Version 9 (S-B-128): the transaction the Budget App matched this one to. */
+    @ColumnInfo(name = "matched_reference") val matchedReference: String? = null,
 )
 
 /**

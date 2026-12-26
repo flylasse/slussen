@@ -60,6 +60,9 @@ abstract class UploadWritingFixture(profile: BudgetAppProfile = FakeBudgetApp.PR
     private val budgetOfAccount: Map<String, String> =
         ExampleData.budgetsRead().flatMap { budget -> budget.budgetAccounts.map { it.reference to budget.reference } }.toMap()
 
+    /** The Budget App matches every linked transfer it is sent to one typed by hand: the import has no link and no other side of its own (E-10 (31)). */
+    protected var matchesLinkedTransfers = false
+
     /** The current Uploads: the slice's, or the one of the process started again by [restarted]. */
     protected var uploads: Uploads = slice.uploads
 
@@ -80,7 +83,8 @@ abstract class UploadWritingFixture(profile: BudgetAppProfile = FakeBudgetApp.PR
         }
         slice.budgetApp.reader.transactionAnswer = { budget, reference ->
             takeInWrites()
-            val found = held.lastOrNull { it.budget == budget && it.read.reference == reference }?.read
+            // E-10 (31): YNAB answers a read of a matched import by its reference as not found.
+            val found = held.lastOrNull { it.budget == budget && it.read.reference == reference }?.read?.takeIf { it.matchedReference == null }
             ReadResult.Answered(if (found != null) TransactionLookup.Found(found) else TransactionLookup.NotFound)
         }
         writer.script = { item ->
@@ -104,8 +108,14 @@ abstract class UploadWritingFixture(profile: BudgetAppProfile = FakeBudgetApp.PR
             val budget = budgetOfAccount.getValue(item.budgetAccountReference)
             val reference = "ref-${item.importIdentifier}"
             val other = item.transferBudgetAccountReference
-            val link = other?.let { TransferLink("cp-${item.importIdentifier}", it) }
             version++
+            if (other != null && matchesLinkedTransfers) {
+                held += Held(budget, version, read(reference, item.budgetAccountReference, item.date, item.amount, item.payee, item.importIdentifier, EntryKind.Imported, null, item.cleared).copy(matchedReference = "typed-out"))
+                held += Held(budget, version, read("typed-out", item.budgetAccountReference, item.date, item.amount, "TYPED-PAYEE", null, EntryKind.TransferSide, TransferLink("typed-in", other), false).copy(matchedReference = reference))
+                held += Held(budget, version, read("typed-in", other, item.date, Amount(-item.amount.thousandths), "TYPED-PAYEE", null, EntryKind.TransferSide, TransferLink("typed-out", item.budgetAccountReference), false))
+                return@forEach
+            }
+            val link = other?.let { TransferLink("cp-${item.importIdentifier}", it) }
             held += Held(budget, version, read(reference, item.budgetAccountReference, item.date, item.amount, item.payee, item.importIdentifier, EntryKind.Imported, link, item.cleared))
             if (other != null) {
                 held += Held(
@@ -252,7 +262,7 @@ abstract class UploadWritingFixture(profile: BudgetAppProfile = FakeBudgetApp.PR
         importIdentifier = reused?.importIdentifier ?: transaction.importIdentifier, occurrence = reused?.occurrence ?: 0,
         bookedDate = transaction.bookedDate, amount = transaction.amount, payeeSent = transaction.payee, memoSent = null, cleared = true,
         transferBudgetAccountId = otherBudgetAccountId, clearCounterpart = clearCounterpart,
-        reusedSentRecordId = reused?.id, reusedOutcome = reused?.outcome,
+        reusedSentRecordId = reused?.id, reusedOutcome = reused?.outcome, reusedSentAt = reused?.sentAt,
     )
 
     /** Prepares a plan of Household on the current Uploads. */

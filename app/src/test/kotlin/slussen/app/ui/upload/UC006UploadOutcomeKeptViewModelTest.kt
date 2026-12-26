@@ -16,8 +16,13 @@ import slussen.core.port.SentRecordOutcome
 import slussen.core.port.StoredTransferCounterpart
 import slussen.core.port.TransferCounterpartState
 import slussen.core.transfer.TransferChoice
+import slussen.pluginapi.budgetapp.BudgetAppTransactionRead
+import slussen.pluginapi.budgetapp.EntryKind
 import slussen.pluginapi.budgetapp.ItemOutcome
+import slussen.pluginapi.budgetapp.ReadState
+import slussen.pluginapi.budgetapp.TransferLink
 import slussen.pluginapi.testfixtures.UseCase
+import slussen.pluginapi.value.Amount
 import slussen.testing.FakeBudgetApp
 import slussen.testing.ScriptedBudgetAppWriter
 import java.time.Duration
@@ -237,6 +242,66 @@ class UC006UploadOutcomeKeptViewModelTest : UploadScreensFixture() {
 
         assertEquals("Writing 1 transaction to $app", (during as UploadStage.Writing).steps[1])
     }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A11: Marking a Transfer Counterpart Cleared Fails", businessRules = ["BR-010"])
+    @DisplayName("A11 (#matched), S-B-131: a linked transfer the Budget App matched to one it already held is told as matched, with nothing to clear in a later plan, also when read back")
+    fun aMatchedLinkedTransferIsToldAsMatched() {
+        serve()
+        val checking = bankAccount("Kestrel Checking", "Checking")
+        val savings = bankAccount("Kestrel Savings", "Reserve Savings")
+        val out = stored(checking, "move-out", -50_000, payee = "Internet Transfer to Reserve")
+        stored(savings, "move-in", 50_000, payee = "Internet Transfer from Checking")
+        compare()
+        runBlocking { slice.transferDecisions.decide(out.id, TransferChoice.Confirm) }
+        slice.budgetApp.writer.afterWrite = {
+            val sent = slice.budgetApp.writer.written.single()
+            val reference = "ref-${sent.importIdentifier}"
+            answers["budget-household"] = listOf(
+                read(reference, "ba-checking", sent.amount, EntryKind.Imported).copy(importIdentifier = sent.importIdentifier, matchedReference = "typed-out"),
+                read("typed-out", "ba-checking", sent.amount, EntryKind.TransferSide).copy(transferLink = TransferLink("typed-in", "ba-reserve"), matchedReference = reference),
+                read("typed-in", "ba-reserve", Amount(-sent.amount.thousandths), EntryKind.TransferSide).copy(transferLink = TransferLink("typed-out", "ba-checking")),
+            )
+        }
+        val viewModel = screen().opened()
+
+        viewModel.confirm()
+
+        val expected = OutcomeItemUi("Reserve Savings · Transfer Counterpart", "50.00", "Matched", "$app matched it to a transfer it already held; nothing is cleared.")
+        val told = (viewModel.stage() as UploadStage.Outcome).outcome
+        val readBack = (screen().also { it.showOutcome(budgetId("Household"), "Household") }.stage() as UploadStage.Outcome).outcome
+        listOf(told, readBack).forEach { outcome ->
+            val counterparts = checkNotNull(outcome.counterparts)
+            assertEquals(listOf("Matched 1"), counterparts.tallies)
+            assertEquals(expected, counterparts.items.single())
+        }
+        assertEquals(emptyList<String>(), slice.budgetApp.writer.cleared)
+    }
+
+    private fun read(reference: String, budgetAccount: String, amount: Amount, entry: EntryKind) = BudgetAppTransactionRead(
+        reference = reference, budgetAccountReference = budgetAccount, date = oct14, amount = amount, payee = "Invented", memo = null,
+        importIdentifier = null, entry = entry, transferLink = null, state = ReadState.Present, cleared = false, approved = false,
+    )
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-019"])
+    @DisplayName("BR-019 (#read-back), S-B-129: a resend that was in no request says so, that its earlier send is still Outcome Unknown, and once the Budget App shows that one, that it was found")
+    fun aResendNotSentIsReadBackAsSuch() {
+        val grocer = grocer()
+        sent(grocer, "Checking", SentRecordOutcome.Unknown)
+        slice.budgetApp.writer.script = { ScriptedBudgetAppWriter.Script.Answers(ItemOutcome.NotSent("PLANTED")) }
+        screen().opened().confirm()
+
+        assertEquals(OutcomeItemUi("Corner Grocer", "−42.50", "Not sent", "It was in no request now; its earlier send is still Outcome Unknown."), readBackItem())
+
+        answers["budget-household"] = listOf(read("ref-earlier", "ba-checking", grocer.amount, EntryKind.Imported).copy(importIdentifier = grocer.importIdentifier))
+        compare()
+
+        assertEquals(OutcomeItemUi("Corner Grocer", "−42.50", "Not sent", "It was in no request now; its earlier send was found in $app since."), readBackItem())
+    }
+
+    private fun readBackItem(): OutcomeItemUi =
+        (screen().also { it.showOutcome(budgetId("Household"), "Household") }.stage() as UploadStage.Outcome).outcome.groups.single().items.single()
 
     /** A send of [transaction] as a linked transfer, Written, as an earlier Upload left it; its Sent Record's id. */
     private fun sentAsTransfer(transaction: slussen.core.port.StoredBankTransaction): Long {

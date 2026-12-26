@@ -161,6 +161,7 @@ class UC006UploadWritingPersistenceIT {
         transferBudgetAccountId = at.reserve.takeIf { kind == UploadWriteKind.LinkedTransfer },
         clearCounterpart = (kind == UploadWriteKind.LinkedTransfer).takeIf { kind == UploadWriteKind.LinkedTransfer },
         reusedSentRecordId = reused?.id, reusedOutcome = reused?.outcome?.let { text -> SentRecordOutcome.entries.single { it.text == text } },
+        reusedSentAt = reused?.sentAt,
     )
 
     /** A plan of [items] stored by O-6, from the mode Normal, with the mode Plan Open for it. */
@@ -252,7 +253,7 @@ class UC006UploadWritingPersistenceIT {
 
     @Test
     @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-006", "BR-012"])
-    @DisplayName("Step 9 (O-8): an outcome is stored in one transaction; a failure planted before its commit leaves the send Not Yet Known; a new send answered NotSent loses its Sent Record")
+    @DisplayName("Step 9 (O-8): an outcome is stored in one transaction; a failure planted before its commit leaves the send Not Yet Known; a new send answered NotSent loses its Sent Record, and the first_sent_at its O-7 set is empty again (S-B-129)")
     fun o8StoresEachOutcome() = runBlocking {
         val storage = SlussenStorage.open(DeviceFiles.context, clock)
         val at = household(storage)
@@ -269,6 +270,7 @@ class UC006UploadWritingPersistenceIT {
 
         val restarted = SlussenStorage.open(DeviceFiles.context, clock)
         assertTrue(restarted.main.uploads().sentRecords().isEmpty())
+        assertNull(restarted.main.connections().mappingOf(at.bankAccount)?.firstSentAt)
         restarted.close()
     }
 
@@ -431,13 +433,14 @@ class UC006UploadWritingPersistenceIT {
 
     @Test
     @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-006"])
-    @DisplayName("S-B-85 (O-8): a retry answered NotSent gets back the outcome its item kept from preparation and keeps its Sent Record")
+    @DisplayName("S-B-85, S-B-129 (O-8): a retry answered NotSent gets back the outcome and the time of sending its item kept from preparation and keeps its Sent Record; an earlier first_sent_at is not touched")
     fun o8NotSentRestoresTheReusedRecord() = runBlocking {
         val storage = SlussenStorage.open(DeviceFiles.context, clock)
         val at = household(storage)
         val first = sentOnce(storage, at, OutcomeToStore.Rejected(1))
         val planId = planOf(storage, at, listOf(send(at, reused = first)))
-        storage.uploads.confirmPlan(planId, now, true)
+        storage.uploads.confirmPlan(planId, now.plusSeconds(60), true)
+        assertEquals(now.plusSeconds(60), storage.main.uploads().sentRecord(first.id)?.sentAt)
 
         storage.uploads.recordOutcomes(planId, at.checking, listOf(OutcomeToStore.NotSent(1)))
         storage.close()
@@ -447,6 +450,8 @@ class UC006UploadWritingPersistenceIT {
         assertEquals(first.id, record.id)
         assertEquals(SentRecordOutcome.Rejected.text, record.outcome)
         assertEquals(at.checking, record.budgetAccountId)
+        assertEquals(first.sentAt, record.sentAt)
+        assertEquals(first.sentAt, restarted.main.connections().mappingOf(at.bankAccount)?.firstSentAt)
         restarted.close()
     }
 
@@ -469,6 +474,9 @@ class UC006UploadWritingPersistenceIT {
         val restarted = SlussenStorage.open(DeviceFiles.context, clock)
         assertEquals(later, restarted.main.connections().mappingOf(at.bankAccount)?.firstSentAt)
         assertEquals(at.reserve, restarted.main.uploads().sentRecord(first.id)?.budgetAccountId)
+        // S-B-129: not sent after all, nothing went through the new mapping.
+        restarted.uploads.recordOutcomes(planId, at.reserve, listOf(OutcomeToStore.NotSent(1)))
+        assertNull(restarted.main.connections().mappingOf(at.bankAccount)?.firstSentAt)
         restarted.close()
     }
 

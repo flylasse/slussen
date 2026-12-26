@@ -47,6 +47,8 @@ object TransferCounterparts {
         val sentAs = ground.sentAs(record)
         val gone = (record.outcome == SentRecordOutcome.Written || record.outcome == SentRecordOutcome.AlreadyPresent) &&
             ((sentAs != null && sentAs.state != BudgetAppTransactionState.Present) || (sentAs == null && ground.readAfter(record)))
+        // UC-005 BR-009: Nor is the other side changed while a present transaction names, as its match, a send the copy does not hold (UC-003 BR-004).
+        if (sentAs == null && ground.matchOf(record) != null) return standing
         if (gone && counterpart == null && ground.counterpartOf(record) == null) return CounterpartStanding.ChangedInBudgetApp
         return standing
     }
@@ -54,7 +56,7 @@ object TransferCounterparts {
     // UC-005 BR-010: The side of a linked send that is Written or Already Present is no longer a side not settled once its Transfer Counterpart is gone: changed as BR-009 says, with no transaction present for it any more, and the copy shows it.
     /**
      * The sides, of the Transfers [kept], whose Transfer Counterpart is gone (S-B-124), each with the Transfer Leg that
-     * was sent. A send with no recorded counterpart that the Budget App may have matched is none of these (S-B-127, G-55). A side with a Transfer Leg of its own follows its Transfer and is none of these.
+     * was sent. A send with no recorded counterpart that the Budget App matched, or may have, is none of these (S-B-127, S-B-128). A side with a Transfer Leg of its own follows its Transfer and is none of these.
      */
     fun goneSides(ground: SentGround, kept: TransfersKept): List<GoneSide> = kept.kept.mapNotNull { keeps ->
         val (leg, record) = linkedSendOf(ground, keeps.legs) ?: return@mapNotNull null
@@ -62,8 +64,10 @@ object TransferCounterparts {
         val side = sideAcross(keeps.transfer, leg) ?: return@mapNotNull null
         if (keeps.legs.any { it.id != leg.id && TransferRules.sideOf(keeps.transfer, it) == side }) return@mapNotNull null
         if (standingOf(ground, keeps.transfer, keeps.legs) != CounterpartStanding.ChangedInBudgetApp) return@mapNotNull null
-        // UC-005 BR-010: It stays unsettled when no Transfer Counterpart was ever recorded and the copy never held the send, or holds a transfer typed by hand between the two Budget Accounts, to which the Budget App may have matched it.
-        val mayBeMatched = ground.sentAs(record) == null || ground.typedTransfers(record.budgetAccountId, side).isNotEmpty()
+        // UC-005 BR-010: It stays unsettled when no Transfer Counterpart was ever recorded and the copy never held the send, the Budget App matched it, or it is no longer present and a transfer typed by hand stands between the two Budget Accounts, whose match the Budget App then names no more.
+        val sentAs = ground.sentAs(record)
+        val mayBeMatched = sentAs == null || ground.matchOf(record) != null ||
+            (sentAs.state != BudgetAppTransactionState.Present && ground.typedTransfers(record.budgetAccountId, side).isNotEmpty())
         if (ground.counterpartOf(record) == null && mayBeMatched) return@mapNotNull null
         if (ground.counterpartStanding(record, side).first?.state == BudgetAppTransactionState.Present) return@mapNotNull null
         GoneSide(side, leg)
@@ -98,7 +102,8 @@ object TransferCounterparts {
             // UC-005 BR-010: A send the Operator set aside (UC-004 A13) counts for no side.
             if (record.outcome == SentRecordOutcome.OperatorSetAside) return@forEach
             val side = sideAcross(keeps.transfer, leg) ?: return@forEach
-            val counterpart = ground.counterpartStanding(record, side).first
+            // UC-005 BR-010: or, when the Budget App matched the send to a transfer typed by hand, the other side of that transfer (S-B-128).
+            val counterpart = ground.counterpartStanding(record, side).first ?: ground.typedSideOf(record, side)
             counterpart?.let { ofSentTransfers += it.budgetAppReference }
             if (side !in accountIds || gone.any { it.sentLeg.id == leg.id }) return@forEach
             val settled = keeps.legs.any { it.id != leg.id && TransferRules.sideOf(keeps.transfer, it) == side } ||

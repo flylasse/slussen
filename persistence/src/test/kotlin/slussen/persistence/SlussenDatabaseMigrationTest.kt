@@ -10,6 +10,8 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import slussen.core.identity.IdentifierKey
 import slussen.core.identity.ImportIdentifierInput
 import slussen.core.identity.ImportIdentifierProtocol
@@ -56,7 +58,7 @@ class SlussenDatabaseMigrationTest {
      * What every Migration keeps (ADR-002 §7): [rows] without the identifier key version 7 adds to `bank_account` and the
      * Import Identifiers of `bank_transaction` it rewrites to version 2 (S-B-101), and without the two columns version 8
      * adds, the Matching Date Window of `operator_settings` and the read period of `budget_read_state` (S-B-116, proposed),
-     * which the tests check apart.
+     * and what version 9 adds and owes (S-B-128, S-B-129), which the tests check apart.
      */
     private fun kept(rows: Map<String, List<List<String?>>>): Map<String, List<List<String?>>> = rows.mapValues { (table, lines) ->
         lines.map { line ->
@@ -68,10 +70,17 @@ class SlussenDatabaseMigrationTest {
         }
     }
 
-    /** The two columns version 8 adds, to `operator_settings` and `budget_read_state` (S-B-116, proposed). */
+    /** The two columns version 8 adds, to `operator_settings` and `budget_read_state` (S-B-116, proposed), and what version 9 changes. */
     private fun withoutTheMatchingDateWindow(table: String, value: String?): Boolean =
         (table == "operator_settings" && value?.startsWith("matching_date_window_days=") == true) ||
-            (table == "budget_read_state" && value?.startsWith("read_period_days=") == true)
+            (table == "budget_read_state" && value?.startsWith("read_period_days=") == true) || changedByVersion9(table, value)
+
+    /** The two columns version 9 adds, and the read and the Comparison it owes (S-B-128, S-B-129). */
+    private fun changedByVersion9(table: String, value: String?): Boolean =
+        (table == "budget_app_transaction" && value?.startsWith("matched_reference=") == true) ||
+            (table == "upload_plan_item" && value?.startsWith("reused_sent_at=") == true) ||
+            (table == "budget_read_state" && value?.startsWith("period_read_owed=") == true) ||
+            (table == "recovery_check" && value?.startsWith("compared_at=") == true)
 
     /** The fingerprint of the number of ADR-008 §3's vector, in lower-case hexadecimal (§8). */
     private val VECTOR_FINGERPRINT = "29d5a3b7f6d00fc97d723b5f01a88085c179c9a3ef2d27e37486253ccbc081fb"
@@ -1038,14 +1047,75 @@ class SlussenDatabaseMigrationTest {
         assertTrue(before.filterKeys { it !in setOf("sent_record", "transfer_counterpart") }.values.all { it.isNotEmpty() }, "every table but the Sent Record holds a row")
         val owedBefore = query("SELECT budget_id, period_read_owed FROM budget_read_state ORDER BY budget_id")
 
-        migrateAsRoomDoes(from = 7)
+        migrationFrom(7).migrate(connection)
 
         val after = everything()
-        assertEquals(before, after.mapValues { (table, lines) -> lines.map { line -> line.filterNot { withoutTheMatchingDateWindow(table, it) } } })
+        assertEquals(before, after.mapValues { (table, lines) -> lines.map { line -> line.filterNot { !changedByVersion9(table, it) && withoutTheMatchingDateWindow(table, it) } } })
         assertEquals(listOf(listOf<String?>(null)), query("SELECT matching_date_window_days FROM operator_settings"))
         assertTrue(query("SELECT read_period_days FROM budget_read_state").isNotEmpty())
         assertTrue(query("SELECT read_period_days FROM budget_read_state").all { it.single() == null })
         assertEquals(owedBefore, query("SELECT budget_id, period_read_owed FROM budget_read_state ORDER BY budget_id"))
+        migrateAsRoomDoes(from = 8)
+        roomAcceptsIt()
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-020"])
+    @DisplayName("NFR-017: S-B-128, S-B-129, the Migration 8 to 9 adds matched_reference and reused_sent_at, each nullable and with no default, giving budget_app_transaction and upload_plan_item exactly the tables the committed version 9 states, text for text; no other table or index changes, and a slussen.db migrated from version 8 and one created new at version 9 are the same (ADR-002 §7)")
+    fun migrationSqlIsTheCommittedVersion9() {
+        val changed = mapOf("budget_app_transaction" to "matched_reference", "upload_plan_item" to "reused_sent_at")
+        create(SlussenDatabase::class.java, 8)
+        val sqlOfEveryEntry = "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name != 'room_master_table' ORDER BY type, name"
+        val untouched = RoomSchemas.rows(connection, sqlOfEveryEntry).filter { it[2] !in changed || it[0] == "index" }
+
+        migrationFrom(8).migrate(connection)
+
+        changed.forEach { (table, column) ->
+            assertEquals(
+                listOf(RoomSchemas.createSqlOf(SlussenDatabase::class, 9, table).first().replace("CREATE TABLE IF NOT EXISTS", "CREATE TABLE")),
+                query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = '$table'").map { it.single() },
+            )
+            assertEquals(listOf(listOf("0", null)), query("SELECT \"notnull\", dflt_value FROM pragma_table_info('$table') WHERE name = '$column'"))
+        }
+        assertEquals(untouched, RoomSchemas.rows(connection, sqlOfEveryEntry).filter { it[2] !in changed || it[0] == "index" })
+        val new = BundledSQLiteDriver().open(":memory:")
+        try {
+            create(SlussenDatabase::class.java, 9, into = new)
+            assertEquals(everyTable(new), everyTable(connection))
+            assertEquals(RoomSchemas.rows(new, sqlOfEveryEntry), RoomSchemas.rows(connection, sqlOfEveryEntry), "sqlite_master, text for text")
+        } finally {
+            new.close()
+        }
+    }
+
+    @ParameterizedTest(name = "First Upload Matching: {0}")
+    @ValueSource(strings = ["none", "confirmed", "open"])
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-016", "BR-020"])
+    @DisplayName("NFR-017: S-B-128, slussen.db at version 8 with rows in every table, migrated as Room migrates it, keeps every row and value, the read period included, gives no transaction a match and no plan item a time of sending, and owes one read of the read period to each served Budget with a cursor, and to every one while a First Upload Matching is open, which then compares again")
+    fun version8MigratesToVersion9KeepingEveryValue(matching: String) {
+        version6WithInventedData()
+        migrationFrom(6).migrate(connection)
+        migrationFrom(7).migrate(connection)
+        connection.execSQL("UPDATE budget_read_state SET read_period_days = 21, period_read_owed = 0")
+        connection.execSQL("INSERT OR IGNORE INTO budget_read_state (budget_id, change_cursor, period_read_owed, read_period_days) SELECT id, 'PLANTED', 0, 21 FROM budget")
+        connection.execSQL("UPDATE budget SET served = 0 WHERE id = (SELECT MAX(id) FROM budget)")
+        connection.execSQL("DELETE FROM recovery_check")
+        if (matching != "none") {
+            connection.execSQL("INSERT INTO recovery_check (id, cause, opened_at, compared_at, confirmed_at) VALUES (1, 'New Installation', 1, 2, ${if (matching == "open") "NULL" else "3"})")
+        }
+        val before = everything()
+
+        migrateAsRoomDoes(from = 8)
+
+        val after = everything()
+        fun Map<String, List<List<String?>>>.kept9() = mapValues { (table, lines) -> lines.map { line -> line.filterNot { changedByVersion9(table, it) } } }
+        assertEquals(before.kept9(), after.kept9())
+        assertTrue(query("SELECT matched_reference FROM budget_app_transaction").let { rows -> rows.isNotEmpty() && rows.all { it.single() == null } })
+        assertTrue(query("SELECT reused_sent_at FROM upload_plan_item").let { rows -> rows.isNotEmpty() && rows.all { it.single() == null } })
+        val owed = query("SELECT b.served, r.period_read_owed FROM budget b JOIN budget_read_state r ON r.budget_id = b.id")
+        assertTrue(owed.any { it[0] == "0" } && owed.any { it[0] == "1" })
+        assertTrue(owed.all { (served, owes) -> owes == if (served == "1" || matching == "open") "1" else "0" }, "$owed")
+        assertEquals(if (matching == "none") emptyList() else listOf(listOf("2".takeIf { matching == "confirmed" })), query("SELECT compared_at FROM recovery_check"))
         roomAcceptsIt()
     }
 

@@ -289,6 +289,9 @@ class BankAccountTransactions(
         /** UC-003 BR-001 (S-B-89): the reasons that say never New, by Bank Transaction, from the same stored data. */
         val neverNew: Map<Long, slussen.core.comparison.NeverNewFor> by lazy { ComparisonRules.neverNewOf(data, windows) }
 
+        /** What Transfer detection concludes for the Budget, from the same stored data. */
+        val detected: slussen.core.transfer.TransfersDetected by lazy { ComparisonRules.transfersOf(budget.id, data, windows) }
+
         /** UC-005 BR-015: the Transfers the Operator decided on that have a Retired Account on a side, which are in no Upload Plan. */
         val withRetiredSide: Set<Long> = EligibleTransactions.withARetiredSide(data.transfers, transferLegs, data.bankAccounts)
 
@@ -485,6 +488,7 @@ class BankAccountTransactions(
         val otherSide = if (transaction.transferId == null) {
             TransferDetection.otherSideAfterGrace(
                 transaction, bankAccount, ground.budget, ground.data.bankAccounts, ground.data.transferDescriptions, graceDays, ground.windows.today,
+                ground.detected,
             )
         } else {
             null

@@ -134,6 +134,7 @@ class InMemoryBudgetAppCopyStore(
                 cleared = record.cleared,
                 approved = record.approved,
                 state = record.state,
+                matchedReference = record.matchedReference,
             )
             if (index < 0) copy += stored else copy[index] = stored
         }

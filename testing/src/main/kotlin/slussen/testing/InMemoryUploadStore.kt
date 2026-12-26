@@ -260,6 +260,7 @@ class InMemoryUploadStore(
         if (failsToRecordOutcomes) throw IllegalStateException("The invented storage of this test cannot be written.")
         val planItems = items[id].orEmpty().associateBy { it.position }
         val records = copies.sentRecords.toMutableList()
+        val emptied = mutableListOf<Pair<StoredSentRecord, Instant>>()
         for (outcome in outcomes) {
             val item = requireNotNull(planItems[outcome.position]) { "No such item." }
             require(item.budgetAccountId == budgetAccountId && item.kind != UploadWriteKind.ClearCounterpart) { "The item is not a send of this Budget Account." }
@@ -275,11 +276,14 @@ class InMemoryUploadStore(
                 is OutcomeToStore.AlreadyPresent -> records[index] = record.copy(outcome = SentRecordOutcome.AlreadyPresent, budgetAppReference = outcome.budgetAppReference)
                 is OutcomeToStore.Rejected -> records[index] = record.copy(outcome = SentRecordOutcome.Rejected)
                 is OutcomeToStore.Unknown -> records[index] = record.copy(outcome = SentRecordOutcome.Unknown)
-                // S-B-85: the outcome the item kept from preparation and its Budget Account, nothing more; a new send's record is deleted.
-                is OutcomeToStore.NotSent -> if (item.reusedSentRecordId == null) {
-                    records.removeAt(index)
-                } else {
-                    records[index] = record.copy(outcome = requireNotNull(item.reusedOutcome), budgetAccountId = item.budgetAccountId)
+                // S-B-85, S-B-129: the outcome and the time of sending the item kept from preparation and its Budget Account, nothing more; a new send's record is deleted.
+                is OutcomeToStore.NotSent -> {
+                    record.sentAt?.let { emptied += record to it }
+                    if (item.reusedSentRecordId == null) {
+                        records.removeAt(index)
+                    } else {
+                        records[index] = record.copy(outcome = requireNotNull(item.reusedOutcome), budgetAccountId = item.budgetAccountId, sentAt = item.reusedSentAt ?: record.sentAt)
+                    }
                 }
             }
         }
@@ -288,7 +292,18 @@ class InMemoryUploadStore(
             copies.sentRecords += records
             stateVersion.raise()
         }
+        emptied.forEach { (record, at) -> emptyFirstSent(record, at) }
         interrupt("recordOutcomes:after")
+    }
+
+    /** S-B-129, as the Room store: `first_sent_at` set at [at] for [record] is emptied when no send of that time through the Account Mapping is left. */
+    private fun emptyFirstSent(record: StoredSentRecord, at: Instant) {
+        val mappings = connections?.bankAccountList ?: return
+        val bankAccountOf = bankTransactions().associate { it.id to it.bankAccountId }
+        val bankAccountId = bankAccountOf[record.storedBankTransaction]
+        val left = copies.sentRecords.any { it.sentAt == at && it.budgetAccountId == record.budgetAccountId && bankAccountOf[it.storedBankTransaction] == bankAccountId }
+        val index = mappings.indexOfFirst { it.id == bankAccountId && it.mapping?.budgetAccountId == record.budgetAccountId && it.mapping?.firstSentAt == at }
+        if (!left && index >= 0) mappings[index] = mappings[index].copy(mapping = mappings[index].mapping?.copy(firstSentAt = null))
     }
 
     override suspend fun recordClearing(clearing: ClearingToStore) {

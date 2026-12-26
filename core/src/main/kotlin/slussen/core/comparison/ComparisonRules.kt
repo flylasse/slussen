@@ -151,7 +151,7 @@ object ComparisonRules {
      * longer valid (UC-005 BR-015).
      */
     fun conclude(data: ComparisonData, windows: ComparisonWindows): ComparisonConclusions {
-        val ground = SentGround(data, windows)
+        val ground = SentGround(data)
         val all = concludeAll(data, ground, windows)
         return ComparisonConclusions(
             statuses = all.statuses,
@@ -169,7 +169,7 @@ object ComparisonRules {
      * them (UC-005 step 1); nothing is stored. Empty when the Budget has not been read yet.
      */
     fun transfersOf(budgetId: Long, data: ComparisonData, windows: ComparisonWindows): TransfersDetected =
-        concludeAll(data, SentGround(data, windows), windows).detected[budgetId] ?: TransfersDetected()
+        concludeAll(data, SentGround(data), windows).detected[budgetId] ?: TransfersDetected()
 
     /**
      * UC-003 BR-001, UC-004 BR-001 (S-B-89): for each Bank Transaction of [data] that reasons that say never New hold, those
@@ -177,7 +177,7 @@ object ComparisonRules {
      * same rules as [conclude], on the same stored data, whatever its Review Decision.
      */
     fun neverNewOf(data: ComparisonData, windows: ComparisonWindows): Map<Long, NeverNewFor> =
-        concludeAll(data, SentGround(data, windows), windows).neverNew
+        concludeAll(data, SentGround(data), windows).neverNew
 
     /** The Bank Transactions one Budget compares, as Transfer candidates, with what the late side of BR-010 needs of them. */
     private class Compared(
@@ -368,9 +368,12 @@ object ComparisonRules {
         // UC-004 BR-003: A Re-upload decision covers only the send it caused; once used up it counts as no Review Decision any more.
         val decision = storedDecision?.takeUnless { it.choice == ReviewChoice.ReUpload && !reUploads }
         // UC-003 BR-004: A Written or Already Present send that a read of its Budget made after the send does not hold in that Budget Account is Deleted In Budget App, never New.
-        val vanished = records.any { record ->
+        val notHeld = records.filter { record ->
             record.outcome in SENT && ground.readAfter(record) && ground.identifierOf(record)?.let { id -> ground.holding(id).none { it.budgetAccountId == record.budgetAccountId } } == true
         }
+        // UC-003 BR-004: Nor is such a send deleted while a present transaction names, as the one it is matched to, the transaction the Budget App created for it: Already In Budget App (S-B-128).
+        if (notHeld.any { ground.matchOf(it) != null }) return before(TransactionStatus.AlreadyInBudgetApp)
+        val vanished = notHeld.isNotEmpty()
         val deleted = vanished || inOwn.any { it.state == BudgetAppTransactionState.Deleted }
         val merged = inOwn.any { it.state == BudgetAppTransactionState.Merged }
         val sentAndGone = deleted || merged

@@ -129,7 +129,9 @@ class UC006WritingOutcomesTest : UploadWritingFixture() {
             }
             else -> {
                 assertEquals(SentRecordOutcome.Unknown, record.outcome)
-                assertEquals(listOf(ReadBackOutcome.Unknown), uploads.outcome(household())?.items?.map { it.second })
+                // S-B-129: the time of the earlier send comes back too, and the read back says that nothing was sent now.
+                assertEquals(earlier.sentAt, record.sentAt)
+                assertEquals(listOf(ReadBackOutcome.NotSentStillUnknown), uploads.outcome(household())?.items?.map { it.second })
             }
         }
     }
@@ -156,14 +158,69 @@ class UC006WritingOutcomesTest : UploadWritingFixture() {
         val record = requireNotNull(record(refused.id))
         assertEquals(earlier.id, record.id)
         assertEquals(rewards, record.budgetAccountId)
-        assertNotNull(slice.connectionStore.bankAccountList.single { it.id == checking }.mapping?.firstSentAt)
+        val firstSentAt = slice.connectionStore.bankAccountList.single { it.id == checking }.mapping?.firstSentAt
         if (answer == "Created") {
+            assertNotNull(firstSentAt)
             assertEquals(SentRecordOutcome.Written, record.outcome)
             assertEquals("ba-rewards", writer.written.single().budgetAccountReference)
         } else {
             assertEquals(SentRecordOutcome.Rejected, record.outcome)
             assertTrue(writer.written.isEmpty())
+            // S-B-129: nothing was sent through the new Account Mapping, and the read back says so.
+            assertNull(firstSentAt)
+            assertEquals(earlier.sentAt, record.sentAt)
+            assertEquals(listOf(ReadBackOutcome.NotSent), uploads.outcome(household())?.items?.map { it.second })
         }
+    }
+
+    @ParameterizedTest(name = "the other transaction {0}")
+    @ValueSource(strings = ["Created", "Rejected", "NotReceived", "NotSent"])
+    @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-006", "BR-007"])
+    @DisplayName("S-B-129: first_sent_at set by a plan stays while anything of it was in a request through that Account Mapping, and is empty again when nothing was; an earlier time is never touched")
+    fun firstSentAtComesBackOnlyWhenNothingWasSent(other: String) = runTest {
+        serve()
+        val checking = bankAccount("Kestrel Checking", "Checking")
+        val notSent = stored(checking, "a-1", -1_000)
+        stored(checking, "b-1", -2_000)
+        val plan = preparedNow()
+        writer.script = { item ->
+            when {
+                item.importIdentifier == notSent.importIdentifier || other == "NotSent" -> Script.Answers(ItemOutcome.NotSent("PLANTED-NOT-SENT"))
+                other == "Created" -> Script.Answers(ItemOutcome.Created("ref-${item.importIdentifier}"))
+                other == "Rejected" -> Script.Answers(ItemOutcome.Rejected("PLANTED-REASON"))
+                else -> Script.NotReceived
+            }
+        }
+
+        confirm(plan.plan.id)
+
+        fun firstSentAt() = slice.connectionStore.bankAccountList.single { it.id == checking }.mapping?.firstSentAt
+        val first = firstSentAt()
+        assertEquals(other == "NotSent", first == null)
+        slice.clock.advance(Duration.ofMinutes(30))
+        writer.script = { Script.Answers(ItemOutcome.NotSent("PLANTED-NOT-SENT")) }
+        confirm(preparedNow().plan.id)
+        assertEquals(first, firstSentAt())
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-007", "BR-019"])
+    @DisplayName("S-B-129, BR-019: a retry that was not sent and whose earlier send the Budget App turns out to hold is read back as not sent and found since, never as still unknown")
+    fun aRetryNotSentAndFoundSinceIsReadBackSo() = runTest {
+        serve()
+        val checking = bankAccount("Kestrel Checking", "Checking")
+        val unsettled = stored(checking, "old-1", -12_000)
+        sent(unsettled, budgetAccountId("Checking"), SentRecordOutcome.Unknown)
+        val plan = preparedNow()
+        writer.script = {
+            heldInBudgetApp("ba-checking", unsettled.importIdentifier, -12_000)
+            Script.Answers(ItemOutcome.NotSent("PLANTED-NOT-SENT"))
+        }
+
+        confirm(plan.plan.id)
+
+        assertEquals(SentRecordOutcome.Written, record(unsettled.id)?.outcome)
+        assertEquals(listOf(ReadBackOutcome.NotSentFoundSince), uploads.outcome(household())?.items?.map { it.second })
     }
 
     @Test

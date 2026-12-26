@@ -83,7 +83,7 @@ class EntityModelSchemaTest {
         "upload_plan_item" to listOf(
             "upload_plan_id", "position", "write_kind", "bank_transaction_id", "budget_account_id", "import_identifier", "occurrence", "booked_date",
             "amount", "payee_sent", "memo_sent", "cleared", "transfer_budget_account_id", "clear_counterpart", "transfer_counterpart_id",
-            "counterpart_reference", "reused_sent_record_id", "reused_outcome", "state_version", "change_cursor",
+            "counterpart_reference", "reused_sent_record_id", "reused_outcome", "state_version", "change_cursor", "reused_sent_at",
         ),
     )
 

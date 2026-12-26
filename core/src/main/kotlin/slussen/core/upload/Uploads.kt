@@ -9,6 +9,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import slussen.core.comparison.BudgetAppMatches
 import slussen.core.comparison.Comparison
 import slussen.core.comparison.OneBudgetRead
 import slussen.core.comparison.SentRecords
@@ -38,6 +39,7 @@ import slussen.core.port.StoredSentRecord
 import slussen.core.port.StoredUploadPlan
 import slussen.core.port.UploadPlanItem
 import slussen.core.port.UploadPlanState
+import slussen.core.port.UploadReadBack
 import slussen.core.port.UploadRestart
 import slussen.core.port.UploadStore
 import slussen.core.port.UploadWriteKind
@@ -193,8 +195,14 @@ enum class ReadBackOutcome {
     /** Still being written (Not Yet Known). */
     BeingWritten,
 
-    /** A new send that was in no request (S-B-85): its Sent Record was deleted, and it is eligible again. */
+    /** It was in no request (S-B-85, S-B-129): a new send, whose Sent Record was deleted, or a retry of a Rejected one; it is eligible again. */
     NotSent,
+
+    /** A retry that was in no request (S-B-129): its earlier send is still Outcome Unknown. */
+    NotSentStillUnknown,
+
+    /** A retry that was in no request (S-B-129): its earlier send was settled since by what the Budget App holds. */
+    NotSentFoundSince,
 
     /** A13: the Operator settled it since. */
     SettledByTheOperator,
@@ -207,8 +215,8 @@ enum class ReadBackOutcome {
 data class UploadOutcome(
     val plan: StoredUploadPlan,
     val items: List<Pair<UploadPlanItem, ReadBackOutcome>>,
-    /** Each clearing the plan states, and whether its Transfer Counterpart is stored as Cleared. */
-    val clearings: List<Pair<UploadPlanItem, Boolean>>,
+    /** Each clearing the plan states, and what is stored of it. */
+    val clearings: List<Pair<UploadPlanItem, ClearingResult>>,
     /**
      * When the plan was confirmed: the `sent_at` O-7 stored on its Sent Records (ADR-007 §6 step 6); null for a plan of
      * clearings alone, which stores none.
@@ -725,7 +733,7 @@ class Uploads(
         return withContext(NonCancellable) {
             val finished = finish(plan.id)
             recordUpload(plan, budget, sending, compared)
-            Confirmation.Written(plan, sending.items, sending.clearings, sending.stopped, compared, finished)
+            Confirmation.Written(plan, sending.items, toldAsMatched(plan, sending.clearings), sending.stopped, compared, finished)
         }
     }
 
@@ -815,28 +823,72 @@ class Uploads(
         val items = readBack.items.filter { it.kind != UploadWriteKind.ClearCounterpart }.map { item ->
             val record = item.reusedSentRecordId?.let { id -> records.firstOrNull { it.id == id } }
                 ?: records.firstOrNull { it.storedBankTransaction == item.storedBankTransaction && it.budgetAccountId == item.budgetAccountId && it.importIdentifier == item.importIdentifier }
-            item to readBackOf(item, record)
+            item to readBackOf(item, record, readBack.plan)
         }
+        val matched = matchedOf(readBack)
         val clearings = readBack.items.mapNotNull { item ->
             when {
                 item.kind == UploadWriteKind.ClearCounterpart ->
-                    item to (readBack.transferCounterparts.firstOrNull { it.id == item.transferCounterpartId }?.state == slussen.core.port.TransferCounterpartState.Cleared)
+                    item to clearedOrLeft(readBack.transferCounterparts.firstOrNull { it.id == item.transferCounterpartId })
                 item.kind == UploadWriteKind.LinkedTransfer && item.clearCounterpart == true -> {
                     val record = records.firstOrNull { it.storedBankTransaction == item.storedBankTransaction && it.importIdentifier == item.importIdentifier }
-                    item to (readBack.transferCounterparts.firstOrNull { it.sentRecordId == record?.id }?.state == slussen.core.port.TransferCounterpartState.Cleared)
+                    item to if (item.position in matched) ClearingResult.MatchedByTheBudgetApp else clearedOrLeft(readBack.transferCounterparts.firstOrNull { it.sentRecordId == record?.id })
                 }
                 else -> null
             }
         }
-        return UploadOutcome(readBack.plan, items, clearings, records.filter { it.uploadPlanId == readBack.plan.id }.mapNotNull { it.sentAt }.minOrNull())
+        return UploadOutcome(readBack.plan, items, clearings, records.filter { it.uploadPlanId == readBack.plan.id }.mapNotNull { it.sentAt }.filterNot { it.isBefore(readBack.plan.preparedAt) }.minOrNull())
     }
+
+    /** [clearings] with each linked transfer left uncleared that the Comparison after the Upload shows matched told so (S-B-131); as they are when that cannot be read. */
+    private suspend fun toldAsMatched(plan: StoredUploadPlan, clearings: List<ClearingDone>): List<ClearingDone> {
+        if (clearings.none { it.result == ClearingResult.LeftUncleared && it.item.kind == UploadWriteKind.LinkedTransfer }) return clearings
+        val matched = try {
+            uploads.latestConfirmed(plan.budgetId)?.takeIf { it.plan.id == plan.id }?.let { matchedOf(it) }.orEmpty()
+        } catch (failure: Exception) {
+            if (failure is CancellationException) throw failure
+            emptySet()
+        }
+        return clearings.map { if (it.result == ClearingResult.LeftUncleared && it.item.position in matched) it.copy(result = ClearingResult.MatchedByTheBudgetApp) else it }
+    }
+
+    // UC-006 A11: When the Comparison after the Upload shows that the Budget App matched the linked transfer to a transaction it already held (UC-005 BR-009), there is no Transfer Counterpart to clear, now or in a later Upload Plan.
+    /** The positions of the linked transfers of [readBack] that the stored copy shows matched, with no Transfer Counterpart recorded; none when the copy cannot be read. */
+    private suspend fun matchedOf(readBack: UploadReadBack): Set<Int> {
+        val linked = readBack.items.filter { it.kind == UploadWriteKind.LinkedTransfer && it.clearCounterpart == true }
+        if (linked.isEmpty()) return emptySet()
+        val copy = try {
+            copies.budgetAppTransactionsOf(readBack.plan.budgetId)
+        } catch (failure: Exception) {
+            if (failure is CancellationException) throw failure
+            return emptySet()
+        }
+        val matches = BudgetAppMatches(copy)
+        return linked.filter { item ->
+            val record = readBack.sentRecords.firstOrNull { it.storedBankTransaction == item.storedBankTransaction && it.importIdentifier == item.importIdentifier }
+            val sent = copy.firstOrNull { it.budgetAccountId == item.budgetAccountId && it.importIdentifier == item.importIdentifier }
+            record != null && (record.outcome == SentRecordOutcome.Written || record.outcome == SentRecordOutcome.AlreadyPresent) &&
+                readBack.transferCounterparts.none { it.sentRecordId == record.id } && sent?.transferLinkReference == null &&
+                matches.of(sent, record.budgetAppReference) != null
+        }.map { it.position }.toSet()
+    }
+
+    private fun clearedOrLeft(counterpart: slussen.core.port.StoredTransferCounterpart?): ClearingResult =
+        if (counterpart?.state == slussen.core.port.TransferCounterpartState.Cleared) ClearingResult.Cleared else ClearingResult.LeftUncleared
 
     /**
      * S-B-74, S-B-85: what [record], the Sent Record this plan last sent for [item], says; a new send with none was in no
-     * request (its record was deleted), so it is told as not sent, never as one that may have arrived.
+     * request (its record was deleted), so it is told as not sent, never as one that may have arrived. So is a retry whose
+     * record has a time of sending from before [plan] was prepared, which only an item in no request puts back (S-B-129).
      */
-    private fun readBackOf(item: UploadPlanItem, record: StoredSentRecord?): ReadBackOutcome = when {
+    private fun readBackOf(item: UploadPlanItem, record: StoredSentRecord?, plan: StoredUploadPlan): ReadBackOutcome = when {
         record == null -> if (item.reusedSentRecordId == null) ReadBackOutcome.NotSent else ReadBackOutcome.SentAgainLater
+        item.reusedSentRecordId != null && record.sentAt?.isBefore(plan.preparedAt) == true -> when (record.outcome) {
+            SentRecordOutcome.Rejected -> ReadBackOutcome.NotSent
+            SentRecordOutcome.NotYetKnown, SentRecordOutcome.Unknown -> ReadBackOutcome.NotSentStillUnknown
+            SentRecordOutcome.Written, SentRecordOutcome.AlreadyPresent -> ReadBackOutcome.NotSentFoundSince
+            SentRecordOutcome.OperatorConfirmed, SentRecordOutcome.OperatorSetAside -> ReadBackOutcome.SettledByTheOperator
+        }
         else -> when (record.outcome) {
             SentRecordOutcome.Written -> ReadBackOutcome.Written
             SentRecordOutcome.AlreadyPresent -> ReadBackOutcome.AlreadyPresent

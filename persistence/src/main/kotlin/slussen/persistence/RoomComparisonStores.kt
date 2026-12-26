@@ -70,6 +70,7 @@ internal fun BudgetAppTransactionEntity.stored() = StoredBudgetAppTransaction(
     cleared = cleared,
     approved = approved,
     state = valueOfText<BudgetAppTransactionState>(state, MAIN_PART) { it.text },
+    matchedReference = matchedReference,
 )
 
 private fun BudgetAppTransactionToStore.entity(id: Long) = BudgetAppTransactionEntity(
@@ -87,6 +88,7 @@ private fun BudgetAppTransactionToStore.entity(id: Long) = BudgetAppTransactionE
     cleared = cleared,
     approved = approved,
     state = state.text,
+    matchedReference = matchedReference,
 )
 
 /** `transfer` read back as the core's [StoredTransfer]; an unknown `Values:` text is unreadable data. */

@@ -55,7 +55,26 @@ class UC006ClearingTest : UploadWritingFixture() {
         assertEquals(TransferCounterpartState.Cleared, counterpart.state)
         assertEquals("cp-${leg.importIdentifier}", counterpart.budgetAppReference)
         assertEquals(budgetAccountId("Reserve Savings"), counterpart.budgetAccountId)
-        assertEquals(listOf(true), uploads.outcome(household())?.clearings?.map { it.second })
+        assertEquals(listOf(ClearingResult.Cleared), uploads.outcome(household())?.clearings?.map { it.second })
+    }
+
+    @ParameterizedTest(name = "the Comparison after the Upload ran: {0}")
+    @ValueSource(booleans = [true, false])
+    @UseCase(id = "UC-006", scenario = "A11: Marking a Transfer Counterpart Cleared Fails", businessRules = ["BR-010", "BR-011", "BR-019"])
+    @DisplayName("A11, S-B-131: a linked transfer the Budget App matched to one it already held is told as matched, in the outcome and read back, once the Comparison after the Upload read the match; the typed transfer's side is neither cleared nor recorded; until then it is left uncleared")
+    fun aMatchedLinkedTransferIsToldAsMatched(compared: Boolean) = runTest {
+        val (_, planId) = transferPlan()
+        matchesLinkedTransfers = true
+        writer.afterWrite = { if (!compared) failing += "budget-household" }
+
+        val written = assertInstanceOf(Confirmation.Written::class.java, confirm(planId))
+
+        val expected = if (compared) ClearingResult.MatchedByTheBudgetApp else ClearingResult.LeftUncleared
+        assertEquals(compared, written.compared)
+        assertEquals(listOf(expected), written.clearings.map { it.result })
+        assertEquals(listOf(expected), uploads.outcome(household())?.clearings?.map { it.second })
+        assertTrue(writer.clearCalls.isEmpty())
+        assertTrue(slice.copyStore.transferCounterparts.isEmpty())
     }
 
     @Test

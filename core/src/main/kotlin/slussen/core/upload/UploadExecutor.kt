@@ -69,6 +69,12 @@ enum class ClearingResult {
 
     /** A11: it stays uncleared now; the next Upload Plan of the Budget includes it again while Upload as Cleared is on. */
     LeftUncleared,
+
+    /**
+     * A11 (S-B-131): the Budget App matched the linked transfer to one it already held, as the Comparison after the Upload
+     * read: there is no Transfer Counterpart to clear, now or in a later Upload Plan.
+     */
+    MatchedByTheBudgetApp,
 }
 
 /** One clearing the plan states, a clearing item or a linked transfer's clearing intent, with what it came to. */

@@ -644,7 +644,7 @@ class UploadViewModel(private val services: UiServices) : ViewModel() {
             if (!written.compared) add(UploadTexts.NOT_COMPARED)
             if (!written.finished) add(UploadTexts.NOT_FINISHED)
         }
-        val clearings = written.clearings.map { it.item to (it.result == ClearingResult.Cleared) }
+        val clearings = written.clearings.map { it.item to it.result }
         return outcomeUi(title, null, told, clearings, names, notes, credentialsRefused = written.stopped == UploadStop.CredentialsRefused, readBack = false)
     }
 
@@ -660,6 +660,8 @@ class UploadViewModel(private val services: UiServices) : ViewModel() {
                 ReadBackOutcome.Unknown -> Told(item, "Outcome Unknown", null, written = false)
                 ReadBackOutcome.BeingWritten -> Told(item, "Being written", UploadTexts.BEING_WRITTEN, written = false)
                 ReadBackOutcome.NotSent -> Told(item, "Not sent", UploadTexts.NOT_SENT_READ_BACK, written = false)
+                ReadBackOutcome.NotSentStillUnknown -> Told(item, "Not sent", UploadTexts.NOT_SENT_AGAIN, written = false)
+                ReadBackOutcome.NotSentFoundSince -> Told(item, "Not sent", UploadTexts.notSentFoundSince(app), written = false)
                 ReadBackOutcome.SettledByTheOperator -> Told(item, "Settled by you", UploadTexts.SETTLED, written = false)
                 ReadBackOutcome.SentAgainLater -> Told(item, "Sent again later", UploadTexts.SENT_AGAIN, written = false)
             }
@@ -678,7 +680,7 @@ class UploadViewModel(private val services: UiServices) : ViewModel() {
         title: String,
         subtitle: String?,
         told: List<Told>,
-        clearings: List<Pair<UploadPlanItem, Boolean>>,
+        clearings: List<Pair<UploadPlanItem, ClearingResult>>,
         names: Map<Long, String>,
         notes: List<String>,
         credentialsRefused: Boolean,
@@ -703,12 +705,15 @@ class UploadViewModel(private val services: UiServices) : ViewModel() {
             OutcomeGroupUi(
                 name = "Counterparts",
                 tallies = listOfNotNull(
-                    clearings.count { it.second }.takeIf { it > 0 }?.let { "Cleared $it" },
-                    clearings.count { !it.second }.takeIf { it > 0 }?.let { "Not Cleared $it" },
+                    clearings.count { it.second == ClearingResult.Cleared }.takeIf { it > 0 }?.let { "Cleared $it" },
+                    clearings.count { it.second == ClearingResult.MatchedByTheBudgetApp }.takeIf { it > 0 }?.let { "Matched $it" },
+                    clearings.count { it.second == ClearingResult.LeftUncleared }.takeIf { it > 0 }?.let { "Not Cleared $it" },
                 ),
-                items = clearings.filter { !it.second }.map { (item, _) ->
+                items = clearings.filter { it.second != ClearingResult.Cleared }.map { (item, result) ->
                     val name = names[if (item.kind == UploadWriteKind.LinkedTransfer) item.transferBudgetAccountId else item.budgetAccountId] ?: "Budget Account"
-                    OutcomeItemUi("$name · Transfer Counterpart", item.amount?.let { formats.amount(Amount(kotlin.math.abs(it.thousandths))) } ?: "", "Not Cleared", UploadTexts.NEXT_PLAN)
+                    // UC-006 A11 (S-B-131): the Budget App matched the linked transfer to one it already held, so no later plan clears anything of it.
+                    val matched = result == ClearingResult.MatchedByTheBudgetApp
+                    OutcomeItemUi("$name · Transfer Counterpart", item.amount?.let { formats.amount(Amount(kotlin.math.abs(it.thousandths))) } ?: "", if (matched) "Matched" else "Not Cleared", if (matched) UploadTexts.matched(app) else UploadTexts.NEXT_PLAN)
                 },
             )
         }

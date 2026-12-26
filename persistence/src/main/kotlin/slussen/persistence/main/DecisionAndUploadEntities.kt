@@ -162,7 +162,7 @@ enum class UploadPlanItemKind(val text: String) {
  * [HEADER_POSITION] is the header: `write_kind` Header with the `state_version` of `coordinator_state` and the
  * `change_cursor` of the plan's Budget as captured at preparation, which the check before writing compares (ADR-007 §6).
  * Every value a line does not have is empty: a header has no payload, a clearing line no Import Identifier, and only a
- * retry names the Sent Record it reuses with the outcome that record had.
+ * retry names the Sent Record it reuses with the outcome and the time of sending that record had.
  */
 @Entity(
     tableName = "upload_plan_item",
@@ -204,6 +204,8 @@ data class UploadPlanItemEntity(
     @ColumnInfo(name = "reused_outcome") val reusedOutcome: String? = null,
     @ColumnInfo(name = "state_version") val stateVersion: Long? = null,
     @ColumnInfo(name = "change_cursor") val changeCursor: String? = null,
+    /** Version 9 (S-B-129): when the Sent Record a retry reuses was last sent at preparation. */
+    @ColumnInfo(name = "reused_sent_at") val reusedSentAt: Instant? = null,
 ) {
     companion object {
         /** The position of the header line of every plan; the writes follow from 1. */

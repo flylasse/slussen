@@ -148,6 +148,7 @@ object UploadPlanRules {
         clearCounterpart = clearCounterpart.takeIf { kind == UploadWriteKind.LinkedTransfer },
         reusedSentRecordId = reused?.id,
         reusedOutcome = reused?.outcome,
+        reusedSentAt = reused?.sentAt,
     )
 
     private class Context(

@@ -426,7 +426,7 @@ class BudgetTransfers(
                 // UC-005 BR-005: A Lonely Transfer whose other Transfer Leg has not arrived within the grace period becomes an ordinary Bank Transaction.
                 val otherSide = TransferDetection.otherSideAfterGrace(
                     transaction, ground.bankAccountOf(transaction), ground.budget, ground.data.bankAccounts, ground.data.transferDescriptions,
-                    graceDays, ground.windows.today,
+                    graceDays, ground.windows.today, ground.detected,
                 ) ?: return@mapNotNull null
                 NoLongerATransfer(
                     leg = ground.leg(transaction),

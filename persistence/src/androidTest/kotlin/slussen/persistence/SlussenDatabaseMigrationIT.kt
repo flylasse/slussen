@@ -70,13 +70,16 @@ class SlussenDatabaseMigrationIT {
     /**
      * What every Migration keeps (ADR-002 §7): every value of [tables], read column by column, except the identifier key
      * version 7 adds to `bank_account` and the Import Identifiers of `bank_transaction` it rewrites (S-B-101), and the
-     * Matching Date Window and the read period version 8 adds (S-B-116, proposed), which the tests check apart.
+     * Matching Date Window and the read period version 8 adds (S-B-116, proposed), and what version 9 adds and owes
+     * (S-B-128, S-B-129), which the tests check apart.
      */
     private fun SupportSQLiteDatabase.kept(tables: List<String>): Map<String, List<List<String?>>> = tables.associateWith { table ->
         val columns = select("PRAGMA table_info(`$table`)").map { it[1]!! }
             .filterNot {
                 (table == "bank_account" && it == "import_identifier_key") || (table == "bank_transaction" && it == "import_identifier") ||
-                    (table == "operator_settings" && it == "matching_date_window_days") || (table == "budget_read_state" && it == "read_period_days")
+                    (table == "operator_settings" && it == "matching_date_window_days") || (table == "budget_read_state" && it == "read_period_days") ||
+                    (table == "budget_app_transaction" && it == "matched_reference") || (table == "upload_plan_item" && it == "reused_sent_at") ||
+                    (table == "budget_read_state" && it == "period_read_owed") || (table == "recovery_check" && it == "compared_at")
             }
         select("SELECT ${columns.joinToString(", ") { "`$it`" }} FROM `$table` ORDER BY rowid")
     }
@@ -576,9 +579,50 @@ class SlussenDatabaseMigrationIT {
         }
     }
 
+    @Test
+    @DisplayName("NFR-017, S-B-128, S-B-129: E-06, slussen.db at version 8 with rows in every table migrates to version 9, Room validates it, every row and value is kept, no transaction gets a match, and each served Budget with a cursor owes one read of the read period")
+    fun version8MigratesToVersion9() {
+        val name = "migration-version-8.db"
+        helper.createDatabase(name, 6).use { it.inventedVersion6Data() }
+        helper.runMigrationsAndValidate(name, 7, true, SlussenMigrations.ALL.single { it.startVersion == 6 }).close()
+        val (tables, before) = helper.runMigrationsAndValidate(name, 8, true, SlussenMigrations.ALL.single { it.startVersion == 7 }).use { db ->
+            db.execSQL("UPDATE budget_read_state SET read_period_days = 21")
+            val tables = db.tables()
+            tables to db.kept(tables)
+        }
+
+        helper.runMigrationsAndValidate(name, CURRENT_VERSION, true, *SlussenMigrations.ALL).use { db ->
+            assertEquals(before, db.kept(tables))
+            assertTrue(db.select("SELECT matched_reference FROM budget_app_transaction").let { rows -> rows.isNotEmpty() && rows.all { it.single() == null } })
+            assertTrue(db.select("SELECT read_period_days FROM budget_read_state").all { it.single() == "21" })
+            assertTrue(db.select("SELECT r.period_read_owed FROM budget_read_state r JOIN budget b ON b.id = r.budget_id WHERE b.served = 1").let { rows -> rows.isNotEmpty() && rows.all { it.single() == "1" } })
+            assertTrue(db.select("PRAGMA foreign_key_check").isEmpty())
+            assertEquals(listOf(listOf("ok")), db.select("PRAGMA integrity_check"))
+        }
+    }
+
+    @Test
+    @DisplayName("NFR-017, S-B-128: E-06, a version 8 slussen.db as an installed build holds it is upgraded by the app itself at its start, never cleared: its Budget App Transactions are read back as they were, each without a match")
+    fun theAppUpgradesAnInstalledVersion8() = runBlocking {
+        helper.createDatabase(SlussenDatabases.MAIN_FILE, 6).use { it.inventedVersion6Data() }
+        helper.runMigrationsAndValidate(SlussenDatabases.MAIN_FILE, 7, true, SlussenMigrations.ALL.single { it.startVersion == 6 }).close()
+        val before = helper.runMigrationsAndValidate(SlussenDatabases.MAIN_FILE, 8, true, SlussenMigrations.ALL.single { it.startVersion == 7 }).use { db ->
+            db.select("SELECT id, budget_app_reference, state FROM budget_app_transaction ORDER BY id")
+        }
+
+        val main = SlussenDatabases.openMain(DeviceFiles.context)
+        try {
+            val db = main.openHelper.readableDatabase
+            assertEquals(before, db.select("SELECT id, budget_app_reference, state FROM budget_app_transaction ORDER BY id"))
+            assertTrue(before.isNotEmpty() && db.select("SELECT matched_reference FROM budget_app_transaction").all { it.single() == null })
+        } finally {
+            main.close()
+        }
+    }
+
     private companion object {
         /** The schema version of `slussen.db` this build creates and migrates to (ADR-002 §7). */
-        const val CURRENT_VERSION = 8
+        const val CURRENT_VERSION = 9
 
         /** The keys the Migration to version 7 gives the invented Bank Accounts from their stored fingerprints (ADR-008 §2a, S-B-101). */
         val INVENTED_KEYS: List<List<String?>> = listOf(listOf("1", "N:fp-acct-4410"), listOf("2", "N:fp-acct-0907"))

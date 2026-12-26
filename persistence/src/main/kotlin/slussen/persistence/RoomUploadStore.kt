@@ -84,6 +84,7 @@ internal fun UploadPlanItemEntity.item() = UploadPlanItem(
     counterpartReference = counterpartReference,
     reusedSentRecordId = reusedSentRecordId,
     reusedOutcome = reusedOutcome?.let { valueOfText<SentRecordOutcome>(it, MAIN_PART) { outcome -> outcome.text } },
+    reusedSentAt = reusedSentAt,
 )
 
 private fun UploadPlanItem.entity(planId: Long) = UploadPlanItemEntity(
@@ -105,6 +106,7 @@ private fun UploadPlanItem.entity(planId: Long) = UploadPlanItemEntity(
     counterpartReference = counterpartReference,
     reusedSentRecordId = reusedSentRecordId,
     reusedOutcome = reusedOutcome?.text,
+    reusedSentAt = reusedSentAt,
 )
 
 /**
@@ -324,15 +326,17 @@ class RoomUploadStore(
                     is OutcomeToStore.AlreadyPresent -> dao.updateSentRecord(record.copy(outcome = SentRecordOutcome.AlreadyPresent.text, budgetAppReference = outcome.budgetAppReference))
                     is OutcomeToStore.Rejected -> dao.updateSentRecord(record.copy(outcome = SentRecordOutcome.Rejected.text))
                     is OutcomeToStore.Unknown -> dao.updateSentRecord(record.copy(outcome = SentRecordOutcome.Unknown.text))
-                    // S-B-85: the outcome the item kept from preparation and its Budget Account, nothing more; a new send's record is deleted.
+                    // S-B-85, S-B-129: the outcome and the time of sending the item kept from preparation and its Budget Account, nothing more; a new send's record is deleted.
                     is OutcomeToStore.NotSent -> {
                         val restored = item.reusedOutcome
                         if (item.reusedSentRecordId == null || restored == null) {
                             check(dao.deleteSentRecord(record.id, SentRecordOutcome.NotYetKnown.text) == 1) { "The Sent Record could not be deleted." }
                             dao.raiseStateVersion()
                         } else {
-                            dao.updateSentRecord(record.copy(outcome = restored.text, budgetAccountId = item.budgetAccountId))
+                            dao.updateSentRecord(record.copy(outcome = restored.text, budgetAccountId = item.budgetAccountId, sentAt = item.reusedSentAt ?: record.sentAt))
                         }
+                        // S-B-129: the first_sent_at this plan's O-7 set is emptied once no send of that O-7 through the Account Mapping is left.
+                        dao.emptyFirstSent(record.bankTransaction, record.budgetAccountId, record.sentAt)
                     }
                 }
             }

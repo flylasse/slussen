@@ -66,6 +66,8 @@ data class UploadPlanItem(
     /** For a retry, the Sent Record it reuses and the outcome that record had at preparation (ADR-007 §4, §6 step 6). */
     val reusedSentRecordId: Long? = null,
     val reusedOutcome: SentRecordOutcome? = null,
+    /** For a retry, when that Sent Record was last sent at preparation: an item in no request puts it back (S-B-129, UC-006 A8). */
+    val reusedSentAt: Instant? = null,
 )
 
 /** The header line of a plan's write set (ADR-002 §2): what the check before writing compares (ADR-007 §6 steps 2, 4). */
@@ -150,8 +152,9 @@ sealed interface OutcomeToStore {
     data class Unknown(override val position: Int) : OutcomeToStore
 
     /**
-     * It was in no request (S-B-85): the Sent Record gets back the outcome the item kept from preparation and the item's
-     * Budget Account, nothing more; a new send's Sent Record, which had none before, is deleted.
+     * It was in no request (S-B-85, S-B-129): the Sent Record gets back the outcome and the `sent_at` the item kept from
+     * preparation and the item's Budget Account, nothing more; a new send's Sent Record, which had none before, is deleted.
+     * The `first_sent_at` O-7 set for it is emptied when no send of that O-7 through the Account Mapping is left.
      */
     data class NotSent(override val position: Int) : OutcomeToStore
 }

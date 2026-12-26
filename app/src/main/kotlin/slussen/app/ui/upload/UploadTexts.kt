@@ -194,9 +194,13 @@ object UploadTexts {
     const val NOT_COMPARED = "Statuses update at the next Comparison"
     const val NOT_FINISHED = "The end of this Upload could not be stored; Slussen ends it at its next start."
     const val NEXT_PLAN = "Next plan"
+
+    /** A11 (`upload-outcome.html#matched`, S-B-131): no Transfer Counterpart exists, now or later. */
+    fun matched(app: String) = "$app matched it to a transfer it already held; nothing is cleared."
     const val NOT_SENT_READ_BACK = "It was in no request; it is available for Upload again."
     const val NOT_SENT = "It was in no request."
     const val NOT_SENT_AGAIN = "It was in no request now; its earlier send is still Outcome Unknown."
+    fun notSentFoundSince(app: String) = "It was in no request now; its earlier send was found in $app since."
     const val SETTLED = "You settled its Outcome Unknown since."
     const val SENT_AGAIN = "A later Upload Plan sent it again."
     const val BEING_WRITTEN = "Still being written; its outcome is shown once the Upload ends."

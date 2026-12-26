@@ -1627,12 +1627,16 @@ class UC003ComparisonWithSentRecordsTest {
         compare()
         assertEquals(TransactionStatus.NeedsReview, status(late))
         assertEquals(0, eligible(reserve))
+        // S-B-128: the typed transfer's other side can be named, as a Transfer Counterpart can.
+        assertTrue(ReviewChoice.AlreadyPresent in slice.review.sheet(late)!!.choices)
 
         val matched = matchedToATypedTransfer()
         val later = mapOf(
             "moved" to matchedToATypedTransfer(typedOn = LocalDate.of(2026, 10, 1)),
             "another amount" to arrayOf(matched[0], matched[1].copy(amount = amount(-510)), matched[2].copy(amount = amount(510))),
             "the import deleted" to arrayOf(matched[0].copy(state = ReadState.Deleted), matched[1], matched[2]),
+            "the import deleted, the match named no more" to
+                arrayOf(matched[0].copy(state = ReadState.Deleted, matchedReference = null), matched[1].copy(matchedReference = null), matched[2]),
         )
         later.forEach { (how, answers) ->
             household(*answers)
@@ -1644,6 +1648,148 @@ class UC003ComparisonWithSentRecordsTest {
         household(matched[0], matched[1].copy(state = ReadState.Deleted), matched[2].copy(state = ReadState.Deleted))
         compare()
         assertEquals(TransactionStatus.New, status(late))
+    }
+
+    /** Kestrel Checking's -500.00 sent as a linked transfer whose received side has arrived in Kestrel Reserve: (sent leg, received leg). */
+    private suspend fun sentPair(budgetAppReference: String? = "ynab-l"): Pair<Long, Long> {
+        ready()
+        val checking = checking()
+        val reserve = reserve()
+        val paid = stored(checking, "TX-1", oct12, amount(-500), payee = "ONLINE TRANSFER TO RESERVE")
+        val received = stored(reserve, "TX-2", oct13, amount(500), payee = "ONLINE TRANSFER FROM CHECKING")
+        compare()
+        sent(paid, "Checking", SentRecordOutcome.Written, sentAt = slice.clock.instant(), asTransfer = true, budgetAppReference = budgetAppReference)
+        slice.clock.advance(Duration.ofMinutes(1))
+        return paid to received
+    }
+
+    @ParameterizedTest(name = "the typed transfer {0}")
+    @ValueSource(strings = ["moved beyond the Matching Date Window", "given another amount"])
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-001", "BR-020"])
+    @DisplayName("UC-005 BR-009 (S-B-128): the stored match, not the date or the amount, tells that a linked send was matched to a typed transfer: after the Operator moved the typed one or changed its amount the received side stays Arrived As Transfer Counterpart, with no Import Anyway")
+    fun aMatchedSendStaysMatchedWhateverTheTypedTransferSays(how: String) = runTest {
+        val (paid, received) = sentPair()
+        val matched = matchedToATypedTransfer()
+        household(
+            *if (how.startsWith("moved")) {
+                matchedToATypedTransfer(typedOn = LocalDate.of(2026, 9, 1))
+            } else {
+                arrayOf(matched[0], matched[1].copy(amount = amount(-510)), matched[2].copy(amount = amount(510)))
+            },
+        )
+
+        compare()
+
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, status(paid))
+        assertEquals(TransactionStatus.ArrivedAsTransferCounterpart, status(received))
+        assertTrue(slice.review.sheet(received)!!.choices.isEmpty())
+        // The typed transfer's other side is the Operator's own: never recorded as a Transfer Counterpart, so never cleared.
+        assertTrue(slice.copyStore.transferCounterparts.isEmpty())
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-001", "BR-020"])
+    @DisplayName("UC-005 BR-009 (S-B-128): a linked send really unlinked is recognised beside a typed transfer of the same amount and date that no match joins to it: its other side is Transfer Counterpart Changed, which the Operator can decide")
+    fun anUnlinkedSendBesideAnUnrelatedTypedTransferIsChanged() = runTest {
+        val (paid, received) = sentPair()
+        household(*matchedToATypedTransfer().map { it.copy(matchedReference = null) }.toTypedArray())
+
+        compare()
+
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, status(paid))
+        assertEquals(TransactionStatus.TransferCounterpartChanged, status(received))
+        assertTrue(ReviewChoice.ImportAnyway in slice.review.sheet(received)!!.choices)
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-001"])
+    @DisplayName("UC-005 BR-009 (S-B-128): a linked send without a link that names a match the copy does not hold is not taken as unlinked: its other side is never offered for Upload")
+    fun aMatchTheCopyDoesNotHoldIsStillAMatch() = runTest {
+        val (_, received) = sentPair()
+        household(matchedToATypedTransfer()[0])
+
+        compare()
+
+        assertEquals(TransactionStatus.ArrivedAsTransferCounterpart, status(received))
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-004", "BR-020"])
+    @DisplayName("BR-004 (S-B-128): a send the copy never held, because the read after the Upload failed, is Already In Budget App and never Deleted In Budget App when the first read that follows returns only the typed entry that names it as its match; one that nothing names is Deleted In Budget App")
+    fun aSendTheCopyNeverHeldIsNotDeletedWhileATypedEntryNamesIt() = runTest {
+        ready()
+        val checking = checking()
+        val bought = stored(checking, "TX-1", oct12, amount(-20))
+        val gone = stored(checking, "TX-2", oct12, amount(-30))
+        sent(bought, "Checking", SentRecordOutcome.Written, budgetAppReference = "ynab-1")
+        sent(gone, "Checking", SentRecordOutcome.Written, budgetAppReference = "ynab-2")
+        household(read("ynab-typed", oct13, amount(-20), matched = "ynab-1"))
+
+        compare()
+
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, status(bought))
+        assertTrue(slice.review.sheet(bought)!!.choices.isEmpty())
+        assertEquals(TransactionStatus.DeletedInBudgetApp, status(gone))
+
+        // The Operator deletes the typed entry too: now nothing holds the send.
+        household(read("ynab-typed", oct13, amount(-20), state = ReadState.Deleted))
+        slice.clock.advance(Duration.ofMinutes(1))
+        compare()
+        assertEquals(TransactionStatus.DeletedInBudgetApp, status(bought))
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-001", "BR-004"])
+    @DisplayName("UC-005 BR-009 (S-B-128): the received side of a linked send the copy never held is Arrived As Transfer Counterpart, not Changed, while the typed transfer names the send as its match")
+    fun theOtherSideOfASendTheCopyNeverHeldIsNotChanged() = runTest {
+        val (paid, received) = sentPair()
+        household(*matchedToATypedTransfer().drop(1).toTypedArray())
+        nextReadIsAFirstRead()
+
+        compare()
+
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, status(paid))
+        assertEquals(TransactionStatus.ArrivedAsTransferCounterpart, status(received))
+    }
+
+    @ParameterizedTest(name = "named by {0}")
+    @ValueSource(strings = ["both", "the typed entry alone", "the import alone"])
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-004", "BR-020"])
+    @DisplayName("BR-004 (S-B-128): a first read whose read period starts between the typed entry and the import it is matched to, so that it returns neither, keeps the import through the match stored with either of them")
+    fun aMatchDatedBeforeTheReadPeriodKeepsTheImport(namedBy: String) = runTest {
+        ready()
+        val checking = checking()
+        val bought = stored(checking, "TX-1", oct12, amount(-20))
+        sent(bought, "Checking", SentRecordOutcome.Written, budgetAppReference = "ynab-1")
+        household(
+            read("ynab-1", oct12, amount(-20), importIdentifier = identifier("TX-1"), matched = "ynab-typed".takeIf { namedBy != "the typed entry alone" }),
+            read("ynab-typed", LocalDate.of(2026, 1, 5), amount(-20), matched = "ynab-1".takeIf { namedBy != "the import alone" }),
+        )
+        compare()
+
+        household()
+        nextReadIsAFirstRead()
+        compare()
+
+        assertEquals(BudgetAppTransactionState.Present, copyState("ynab-1"))
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, status(bought))
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-001"])
+    @DisplayName("UC-005 BR-010 (S-B-128): the late side of a matched send is settled by Already Present on the typed transfer's other side, and stays so at the next Comparison")
+    fun aLateSideOfAMatchedSendIsSettledByTheTypedTransfer() = runTest {
+        uploadedLonelyTransfer(counterpartRead = false)
+        val reserve = slice.connectionStore.bankAccountList.single { it.name == "Kestrel Reserve" }.id
+        slice.clock.advance(Duration.ofDays(5))
+        household(*matchedToATypedTransfer())
+        val late = stored(reserve, "TX-2", LocalDate.of(2026, 10, 19), amount(500), firstSeenAt = slice.clock.instant())
+        compare()
+        assertEquals(ReviewOutcome.Stored(ReviewChoice.AlreadyPresent, TransactionStatus.AlreadyInBudgetApp), slice.review.decide(late, ReviewChoice.AlreadyPresent, "ynab-tr"))
+        compare()
+
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, status(late))
+        assertTrue(slice.copyStore.transferCounterparts.isEmpty())
     }
 
     @Test

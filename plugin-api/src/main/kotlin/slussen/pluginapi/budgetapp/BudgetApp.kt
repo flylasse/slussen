@@ -103,7 +103,7 @@ public value class ChangeCursor(public val value: String)
 
 public data class ChangeSet(val transactions: List<BudgetAppTransactionRead>, val next: ChangeCursor)
 
-/** One Budget App Transaction in the normalized read model (ADR-001 §4.2.3); every field but [matchedReference] is stored by O-4. */
+/** One Budget App Transaction in the normalized read model (ADR-001 §4.2.3); every field is stored by O-4. */
 public data class BudgetAppTransactionRead(
     val reference: String,
     val budgetAccountReference: String,
@@ -120,7 +120,7 @@ public data class BudgetAppTransactionRead(
     val approved: Boolean,
     /**
      * The transaction the Budget App matched this one to, whether or not the match is approved, or null. A read without a
-     * cursor can leave that one out; only the first read's own answer decides by it, so it is not stored (S-B-122).
+     * cursor can leave that one out, and a matched linked transfer holds no link of its own (S-B-122, S-B-128).
      */
     val matchedReference: String? = null,
 ) {
