@@ -167,7 +167,11 @@ class InMemoryUploadStore(
         plans.replaceAll { if (it.state == UploadPlanState.AwaitingConfirmation) it.copy(state = UploadPlanState.Expired) else it }
         val notYetKnown = copies.sentRecords.count { it.outcome == SentRecordOutcome.NotYetKnown }
         copies.sentRecords.replaceAll { if (it.outcome == SentRecordOutcome.NotYetKnown) it.copy(outcome = SentRecordOutcome.Unknown) else it }
-        if (notYetKnown > 0) stateVersion.raise()
+        // S-B-121: an Upload cut short sets the Comparison marker in the same commit, so the start gives the statuses again from stored data.
+        if (interrupted != null || notYetKnown > 0) {
+            stateVersion.raise()
+            copies.pending = true
+        }
         coordinator.mode = CoordinatorMode.Normal
         coordinator.uploadPlanId = null
         return UploadRestart(awaiting, notYetKnown, interrupted)

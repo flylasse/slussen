@@ -13,6 +13,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import slussen.core.port.CoordinatorMode
 import slussen.core.port.JournalEventKind
 import slussen.core.port.SentRecordOutcome
+import slussen.core.port.TransactionStatus
 import slussen.core.port.UploadPlanState
 import slussen.core.port.UploadWriteKind
 import slussen.pluginapi.testfixtures.UseCase
@@ -177,6 +178,41 @@ class UC006UploadRestartTest : UploadWritingFixture() {
         assertEquals(writing.id, uploading.interruptedPlan)
         assertEquals(1, uploading.unknownSends)
         assertEquals(CoordinatorMode.Normal, slice.coordinatorStore.mode)
+    }
+
+    @ParameterizedTest(name = "ended at {0}")
+    @ValueSource(strings = ["confirmPlan:after", "afterWrite"])
+    @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-007", "BR-019"])
+    @DisplayName("S-B-121: the restart after an Upload cut short sets the Comparison marker in its own commit, so the start gives the statuses again from stored data: the send not known shows Outcome Unknown at once, before any Budget is read, and no marker is left")
+    fun restartGivesTheStatusesAgain(point: String) = runTest {
+        serve()
+        val grocer = grocer()
+        val plan = preparedNow().plan
+        val statusBefore = slice.importStatusStore.bankTransactions.single { it.id == grocer.id }.status
+        ended(plan.id, point)
+        val readsBefore = slice.budgetApp.reader.changeReads.size
+
+        requireNotNull(restarted())
+
+        assertNotEquals(TransactionStatus.OutcomeUnknown, statusBefore)
+        assertEquals(TransactionStatus.OutcomeUnknown, slice.importStatusStore.bankTransactions.single { it.id == grocer.id }.status)
+        assertEquals(readsBefore, slice.budgetApp.reader.changeReads.size, "the start read a Budget")
+        assertEquals(false, slice.copyStore.pending)
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A2: Operator Cancels or Leaves the Upload Plan", businessRules = ["BR-019"])
+    @DisplayName("S-B-121: a restart that cut no Upload short (mode Normal or Plan Open) sets no Comparison marker")
+    fun restartWithoutAnUploadSetsNoMarker() = runTest {
+        serve()
+        grocer()
+        requireNotNull(restarted())
+        assertEquals(false, slice.copyStore.pending)
+        preparedNow()
+        val before = slice.stateVersion.value
+        requireNotNull(restarted())
+        assertEquals(false, slice.copyStore.pending)
+        assertEquals(before, slice.stateVersion.value)
     }
 }
 

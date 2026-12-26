@@ -342,7 +342,7 @@ class UC006UploadWritingPersistenceIT {
 
     @Test
     @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-019"])
-    @DisplayName("ADR-007 §8: the restart in Uploading names the plan it cut short, makes its send Unknown and the mode Normal; the plan stays Confirmed")
+    @DisplayName("ADR-007 §8, S-B-121: the restart in Uploading names the plan it cut short, makes its send Unknown and the mode Normal and sets the Comparison marker, in one commit; the plan stays Confirmed")
     fun restartInUploading() = runBlocking {
         val storage = SlussenStorage.open(DeviceFiles.context, clock)
         val at = household(storage)
@@ -357,6 +357,8 @@ class UC006UploadWritingPersistenceIT {
         assertEquals(1, restart.unknownSends)
         assertEquals(UploadPlanState.Confirmed, restarted.uploads.plan(planId)?.state)
         assertEquals(CoordinatorMode.Normal, restarted.coordinator.mode())
+        // S-B-121: the statuses are given again from stored data at this start (ADR-007 §3a).
+        assertEquals(true, restarted.main.budgetAppCopy().comparisonPending())
         restarted.close()
     }
 
@@ -601,6 +603,7 @@ class UC006UploadWritingPersistenceIT {
         assertEquals(planId, restarted.uploads.restart().interruptedPlan)
         assertEquals(SentRecordOutcome.Unknown.text, restarted.main.uploads().sentRecordsOfPlan(planId).single().outcome)
         assertEquals(CoordinatorMode.Normal, restarted.coordinator.mode())
+        assertEquals(true, restarted.main.budgetAppCopy().comparisonPending())
         restarted.close()
     }
 

@@ -364,7 +364,10 @@ coordinator reads `coordinator_state` and handles it in this order, the mode fir
 - **Uploading:** nothing is sent again on its own. Sent Records of that plan that are still Not Yet Known become
   Unknown; the next Comparison settles every one whose Import Identifier its Budget Account holds (UC-003 BR-017), and
   the others follow §4 at the next preparation. Clearings not stored as Cleared stay uncleared; the next Comparison
-  reconciles their Transfer Counterparts and the next plan clears them (UC-006 A11). The mode becomes Normal.
+  reconciles their Transfer Counterparts and the next plan clears them (UC-006 A11). The mode becomes Normal. In the
+  same commit the Comparison marker is set (S-B-121), so that the statuses are given again from stored data at this
+  start (**Comparison pending** below) and the lists show those sends Outcome Unknown at once, not the statuses of the
+  last Comparison.
 - **A start that opens a First Upload Matching** (ADR-002 §6) resets the mode to Normal in the same way, because
   `coordinator_state` came from older data.
 - **Comparison pending** (§3a): the Comparison is recomputed locally and committed (O-5) before preparation is
@@ -510,3 +513,5 @@ is listed in ADR-005 §7.
 - Build-out, the second review R1 of the Upload protocol (2026-11-28): S-B-81: §6 step 6; S-B-85, S-B-86: §4 (the retry table, a refusal of a retry Unknown), §6 step 7 (`NotSent`); S-B-87: §6 step 8 (the counterpart read).
 - Build-out, the live cases of E-10 (2026-12-26): S-B-119: §6 step 8 (each counterpart read right before it is
   marked; one cleared or reconciled already is recorded Cleared without a write).
+- Build-out, §7 D3 (2026-12-26), the Operator's approval: S-B-121: §8 (the restart in Uploading sets the Comparison
+  marker in its own commit).

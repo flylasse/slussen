@@ -277,6 +277,8 @@ class UC006UploadPlanPersistenceIT {
         assertEquals(UploadPlanState.Confirmed, storage.uploads.plan(confirmed)?.state)
         assertEquals(SentRecordOutcome.Unknown.text, uploads.sentRecord(record)?.outcome)
         assertEquals(CoordinatorMode.Normal, storage.coordinator.mode())
+        // S-B-121: a send left not known sets the Comparison marker in the same commit.
+        assertEquals(true, storage.main.budgetAppCopy().comparisonPending())
         storage.close()
     }
 

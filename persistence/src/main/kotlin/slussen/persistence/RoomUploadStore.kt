@@ -217,7 +217,8 @@ class RoomUploadStore(
         // ADR-007 §8: also a plan in restored data, whose upload_plan_id O-12 emptied, awaits no more.
         val expired = dao.moveAllStates(UploadPlanState.AwaitingConfirmation.text, UploadPlanState.Expired.text)
         val unknown = dao.moveAllOutcomes(SentRecordOutcome.NotYetKnown.text, SentRecordOutcome.Unknown.text)
-        if (unknown > 0) dao.raiseStateVersion()
+        // S-B-121: an Upload cut short leaves the statuses of the last Comparison; the Comparison marker, set in this commit, has them given again from stored data at this start (ADR-007 §3a, §8).
+        if (interrupted != null || unknown > 0) db.budgetAppCopy().storeComparisonPending(true)
         coordinator.resetMode(RoomCoordinatorStore.textOf(CoordinatorMode.Normal))
         UploadRestart(expired, unknown, interrupted)
     }

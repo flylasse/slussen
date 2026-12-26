@@ -381,7 +381,9 @@ already carries, which ADR-008 §5 prevents, and is then UC-006 A7 (nothing sent
 
 `UploadExecutor` sends only after `confirmPlan` has returned, and only the items of the plan, through the write
 permit (ADR-007 §6, §7). After a crash before the outcomes are stored, the records stay Not Yet Known, become Unknown
-at the next start (ADR-007 §8), and the next Comparison settles every one the Budget App holds (UC-003 BR-017).
+at the next start (ADR-007 §8), in the same transaction as the mode Normal and the Comparison marker (S-B-121), so that
+the start gives the statuses again from stored data, and the next Comparison settles every one the Budget App holds
+(UC-003 BR-017).
 
 Durability settings for `slussen.db` and `device.db`: `JournalMode.TRUNCATE` (not WAL) and
 `PRAGMA synchronous = FULL`, so that a committed transaction is complete in the one database file that a backup
@@ -822,3 +824,5 @@ run with JUnit 5 (ADR-004, ADR-005).
   deletes every `budget_read_state` row, so no stored cursor is used), §3 O-12, O-13 (a send as a transfer counts for
   the other side's Budget Account whether or not its Transfer Counterpart is recorded).
 - Build-out, the second review R1 of the Upload protocol (2026-11-28): S-B-81: §4 step 2 (a retry records `sent_as_transfer`); S-B-85: §3 O-8 (`NotSent`); S-B-83: §3 O-5, §6 (`compared_at` after a read of every Budget the Budget App lists).
+- Build-out, §7 D3 (2026-12-26), the Operator's approval: S-B-121: §4 (the restart sets the Comparison marker with
+  the Unknown outcomes).
