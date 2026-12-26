@@ -36,6 +36,9 @@ public abstract class BudgetAppWriterContractTest {
     /** How many requests the Budget App has received in this test. */
     protected abstract fun requestsReceived(): Int
 
+    /** How many requests a create of this writer makes before the first that holds an item, such as a read of the Budget Accounts. */
+    protected open fun requestsBeforeAnItemIsSent(): Int = 0
+
     /** How many requests of the writer are still running. */
     protected abstract fun runningCalls(): Int
 
@@ -240,7 +243,7 @@ public abstract class BudgetAppWriterContractTest {
     public fun writeCancelledAfterSendingIsUnknown() {
         val scenario = createNeverAnswering()
         val gate = RecordingRequestGate()
-        val result = cancelledOnce({ requestsReceived() >= 1 }) {
+        val result = cancelledOnce({ requestsReceived() > requestsBeforeAnItemIsSent() }) {
             scenario.writer.create(scenario.budgetReference, scenario.items, TestRequestContext(gate, timeout = longTimeout, credential = scenario.credential))
         }
         assertEquals(allUnknown(scenario), result)

@@ -55,6 +55,9 @@ class YnabBudgetAppWriterTest : BudgetAppWriterContractTest() {
 
     override fun requestsReceived(): Int = server.requestCount
 
+    /** The read of the Budget Accounts (S-B-79). */
+    override fun requestsBeforeAnItemIsSent(): Int = 1
+
     override fun runningCalls(): Int = http.dispatcher.runningCallsCount()
 
     /** The read of the Budget Accounts the writer sends first (S-B-79), then [answers]. */

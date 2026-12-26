@@ -246,8 +246,8 @@ class YnabBudgetAppLiveTest {
         fun check(state: String) {
             val read = live.changes(null).transactions.associateBy { it.reference }
             names.forEach { (reference, name) ->
-                val row = read[reference]
-                println("E-10 (31), $state: $name: " + if (row == null) "left out" else "returned, matched to ${row.matchedReference?.let { names[it] ?: "another transaction" } ?: "none"}, Import Identifier ${if (row.importIdentifier == null) "none" else "set"}")
+                val found = read[reference]
+                println("E-10 (31), $state: $name: " + if (found == null) "left out" else "returned, matched to ${found.matchedReference?.let { names[it] ?: "another transaction" } ?: "none"}, Import Identifier ${if (found.importIdentifier == null) "none" else "set"}")
             }
             listOf(Triple(imported, typed, item), Triple(leg, typedLeg, linked)).forEach { (sent, byHand, sentItem) ->
                 val keeper = present(read[byHand], "${names[byHand]} is not returned, $state")
