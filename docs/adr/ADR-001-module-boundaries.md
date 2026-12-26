@@ -664,18 +664,21 @@ data class BudgetAppTransactionRead(
     val transferLink: TransferLink?,   // the other side's transaction reference and Budget Account reference, for both sides of a linked transfer
     val state: ReadState,              // Present, Deleted, Merged(intoReference)
     val cleared: Boolean, val approved: Boolean,
-    val matchedReference: String?,     // the transaction the Budget App matched this one to, whether or not the match is approved; not stored
+    val matchedReference: String?,     // the transaction the Budget App matched this one to, whether or not the match is approved
 )
 ```
 
-- **Every field but `matchedReference` is stored (S-12, B-03).** O-4 stores each read transaction as one `BUDGET_APP_TRANSACTION` record:
+- **Every field is stored (S-12, B-03, S-B-128).** O-4 stores each read transaction as one `BUDGET_APP_TRANSACTION` record:
   `transferLink` as `transfer_link_reference`, `Merged(intoReference)` as `state` Merged with
-  `merged_into_reference`, `cleared` and `approved` as themselves, together with the next cursor in one transaction
+  `merged_into_reference`, `matchedReference` as `matched_reference`, `cleared` and `approved` as themselves, together with the next cursor in one transaction
   (UC-003 BR-020). Every later step works from that stored copy, never from a read that was not stored.
-- **`matchedReference` serves only a first read (S-B-122, UC-003 BR-004).** A read without a cursor can leave out an
+- **What the match decides (S-B-122, S-B-128; UC-003 BR-004, UC-005 BR-009, BR-010).** A read without a cursor can leave out an
   import that is matched to a transaction it returns. O-4 therefore keeps a stored transaction the first read left out
   while a returned, not deleted transaction names it, and the other side linked to it, unless the returned one holds
-  its Import Identifier itself. The same answer decides it, so nothing of it is stored.
+  its Import Identifier itself; a stored present transaction dated before the read period, which that read does not
+  bring, counts as the returned ones do, whichever of the two names the other. From the stored match the core also
+  knows that a send the copy never held is there, while a present transaction names its `budget_app_reference`, and
+  that a sent transaction without a link was matched to a transfer typed by hand, not unlinked.
 - What the plug-in decides, because it depends on the Budget App's behaviour: `entry`, `transferLink`, `state` (a
   deletion or a merge), `cleared`, `approved`, and that a refusal of a held Import Identifier is `AlreadyPresent`.
 - What the core decides from that (UC-003 BR-001, BR-008, `BUDGET_APP_TRANSACTION.entered_by`, S-14): an `Imported`
@@ -696,8 +699,8 @@ data class BudgetAppTransactionRead(
   two Transfers with the same amount, dates and Budget Accounts. The Transfer Counterpart is Changed In Budget App
   when the link is gone, the other side is deleted, its amount is no longer the opposite of the leg's, or it is in
   another Budget Account (UC-005 BR-009). The link is gone, too, when no Transfer Counterpart was ever recorded and a
-  read made after the send holds the sent transaction present without a link (S-B-123), unless a transfer typed by hand of the same amount stands
-  in the copy between the same Budget Accounts within the Matching Date Window: YNAB matches a linked create to such a
+  read made after the send holds the sent transaction present without a link (S-B-123), unless its stored match joins it to a present transfer typed by hand
+  whose other side lies in the Budget Account of the other side, or to one the copy does not hold (S-B-128): YNAB matches a linked create to such a
   transfer and then keeps the import without a link and without another side of its own (E-10 (31), S-B-127). `Created` carries no counterpart reference; the core never relies on one.
 
 ##### 4.2.4 Writing
@@ -1445,3 +1448,5 @@ or the Budget App, or writes, runs through the coordinator in `:core` `operation
 - Build-out, the fixes of the audit A1 (2026-12-26), the Operator's approval: S-B-122: §4.2.3, §4.2.5
   (`matchedReference`); S-B-123: §4.2.3 (a sent transaction present without its link); S-B-125: §4.2.4, §4.2.5
   (`CredentialsRefusedOnSending`; a call cancelled before its first request is `NotSent`).
+- Build-out, the questions left by the audit A1 (2026-12-26), the Operator's approval: S-B-127 approved; S-B-128:
+  §4.2.3 (`matchedReference` stored, and what it decides).

@@ -111,6 +111,7 @@ Slussen's stored copy of one transaction in a Budget Account as it last read it 
 | entered_by           | How the transaction came into the Budget App                                                      | String    | 30               | Not Null, Values: Typed Entry, Slussen, Slussen Unsupported Format, Other Import Path, Transfer Counterpart |
 | transfer_link_reference | Identifier the Budget App gives the other side of the linked Transfer this transaction belongs to, empty when it is not part of a linked Transfer | String    | 100              | Optional                                  |
 | merged_into_reference | Identifier the Budget App gives the Typed Entry this transaction was merged into, empty unless it was merged | String    | 100              | Optional                                  |
+| matched_reference    | Identifier the Budget App gives the transaction it matched this one to, whether or not the Operator approved the match; empty when it names none | String    | 100              | Optional                                  |
 | cleared              | True when the Budget App marks the transaction Cleared; false when the Budget App does not support the Cleared marker | Boolean   | 1                | Not Null                                  |
 | approved             | True when the transaction is approved in the Budget App                                           | Boolean   | 1                | Not Null                                  |
 | state                | Whether the transaction is still present, or was deleted or merged into a Typed Entry since       | String    | 20               | Not Null, Values: Present, Deleted, Merged |
@@ -120,7 +121,7 @@ Slussen's stored copy of one transaction in a Budget Account as it last read it 
 - Every `import_identifier` that begins with the marker of Slussen's own Import Identifiers (FR-074) is Slussen's: `entered_by` is Slussen when the rest of it has a form Slussen supports, and Slussen Unsupported Format when it does not. Such a transaction is never Other Import Path; a Bank Transaction that resembles one with Slussen Unsupported Format goes to the Operator for review (UC-003 BR-008), also when it is a Transfer Leg, and its Transfer is then in no Upload Plan until the Operator's Review Decision on that Transfer Leg (UC-005 BR-013).
 - An Import of the Predecessor App or of any other importer, whose `import_identifier` does not begin with Slussen's marker, is Other Import Path.
 - `merged_into_reference` is filled exactly when `state` is Merged.
-- `transfer_link_reference`, `merged_into_reference`, `cleared` and `approved` are stored as the Budget App reported them at the last read, so that a linked Upload whose answer was lost can be settled from stored data after a restart (UC-003 BR-017).
+- `transfer_link_reference`, `merged_into_reference`, `matched_reference`, `cleared` and `approved` are stored as the Budget App reported them at the last read, so that a linked Upload whose answer was lost can be settled from stored data after a restart (UC-003 BR-017), and one the Budget App matched is never taken as deleted or unlinked (UC-003 BR-004, UC-005 BR-009).
 - A transaction that the Budget App reports as deleted or merged is kept with `state` Deleted or Merged, never removed, so that the Comparison can recognise it.
 - The copy is replaced by what the Budget App reports at every successful read of the Budget; it is never written back to the Budget App.
 
@@ -222,7 +223,7 @@ The link from one Bank Account to one Budget Account that the Operator sets in t
 | id                | Unique identifier                                                                            | Long      | 19               | Primary Key, Sequence                     |
 | bank_account_id   | Bank Account whose transactions the mapping sends                                            | Long      | 19               | Not Null, Foreign Key (BANK_ACCOUNT.id)   |
 | budget_account_id | Budget Account that receives the Bank Account's transactions                                 | Long      | 19               | Not Null, Foreign Key (BUDGET_ACCOUNT.id) |
-| first_sent_at     | Time the first transaction was recorded as sent through the mapping to its current Budget Account, whatever the outcome (a new send or a retry of a Rejected send); empty until then | DateTime  | -                | Optional                                  |
+| first_sent_at     | Time the first transaction was recorded as sent through the mapping to its current Budget Account, whatever the outcome (a new send or a retry of a Rejected send); empty until then, and again when every transaction of the Upload that filled it was in no request | DateTime  | -                | Optional                                  |
 
 #### Constraints
 

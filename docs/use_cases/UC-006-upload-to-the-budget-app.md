@@ -99,7 +99,7 @@
 **Trigger:** The Budget App does not answer within the time limit of NFR-016 or the connection is lost before it reports the outcome (step 8)  
 **Flow:**
 
-1. Slussen records the outcome Unknown in the Sent Record for the transactions concerned and shows them as not confirmed, never as written: whether each reached the Budget App is not known; it is checked at the next read of the Budget App and sent to no other Budget Account before. A transaction that was certainly in no request, because the Upload stopped before it was sent, is not Unknown: Slussen shows it as not sent, and its Sent Record has again the outcome it had before the Upload Plan was confirmed, or is removed when there was none before (ADR-007 §6 step 7), so that it is available for Upload as before.
+1. Slussen records the outcome Unknown in the Sent Record for the transactions concerned and shows them as not confirmed, never as written: whether each reached the Budget App is not known; it is checked at the next read of the Budget App and sent to no other Budget Account before. A transaction that was certainly in no request, because the Upload stopped before it was sent, is not Unknown: Slussen shows it as not sent, and its Sent Record has again the outcome and the time of sending it had before the Upload Plan was confirmed, or is removed when there was none before (ADR-007 §6 step 7), so that it is available for Upload as before, a Review Decision that allowed its resend included (BR-007), and the outcome read back (BR-019) still shows it as not sent. When every transaction that would have been the first through an Account Mapping was not sent, that mapping has no first send again (UC-009 BR-003).
 2. Slussen keeps these transactions available for Upload under the same Import Identifiers, for the same Budget Accounts and in Upload Plans of their Budgets only, when the Budget App refuses a reused Import Identifier, and otherwise holds them for the Operator's Review Decision (BR-007).
 3. Use case continues at step 11.
 
@@ -126,7 +126,7 @@
 **Trigger:** While Upload as Cleared is on, the Budget App does not mark a Transfer Counterpart Cleared (step 10)  
 **Flow:**
 
-1. Slussen leaves the Transfer Counterpart uncleared, shows that, and includes it again in the next Upload Plan of the Budget.
+1. Slussen leaves the Transfer Counterpart uncleared, shows that, and includes it again in the next Upload Plan of the Budget. When the Comparison after the Upload shows that the Budget App matched the linked transfer to a transaction it already held (UC-005 BR-009), there is no Transfer Counterpart to clear, now or in a later Upload Plan: Slussen shows that the Budget App matched it and nothing is cleared.
 2. Use case continues at step 11.
 
 ### A12: Comparison After the Upload Fails

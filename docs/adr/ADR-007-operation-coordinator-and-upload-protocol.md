@@ -163,8 +163,8 @@ that nothing is decided while writing:
     Import Identifier, `occurrence`, date, amount, payee and memo already shortened (UC-006 BR-015), Cleared, for
     `LinkedTransfer` the other Budget Account and `clear_counterpart` (the clearing intent, true only when both Transfer
     Legs are present, Upload as Cleared is on and the Budget App supports the Cleared marker,
-    `ELIGIBLE_TRANSACTION.clear_counterpart`), and, for a retry, the `sent_record_id` it reuses with the outcome that
-    record had. Only these get a Sent Record (§6 step 6);
+    `ELIGIBLE_TRANSACTION.clear_counterpart`), and, for a retry, the `sent_record_id` it reuses with the outcome and
+    the `sent_at` that record had. Only these get a Sent Record (§6 step 6);
   - **clearing items**, write kind `ClearCounterpart`, naming an existing Transfer Counterpart (its `id` and Budget
     App reference) that a Comparison reconciled from the stored links and that is still uncleared: the counterpart of
     an earlier Lonely Transfer whose other side has arrived (UC-006 BR-010), or one whose clearing failed before
@@ -303,7 +303,7 @@ Confirmation runs as one operation in this order; any failure before step 6 writ
    Budget Account (UC-006 BR-012), through the write permit of §7. Each reported result is stored per Budget Account
    (O-8): Created and Already Present become Written and Already Present with the Budget App reference; Rejected keeps
    the transaction available for a retry, which goes to its current Account Mapping (A9, BR-020); a timeout, a lost connection or a cancelled request becomes Unknown (A8,
-   NFR-016). An item answered `NotSent` was certainly not sent: its Sent Record gets back the outcome its item kept from the plan's preparation (`reused_outcome`) and the item's Budget Account, and nothing more (a new send's Sent Record, which had none before, is deleted, so that it is eligible again as a first send), and the reason is shown with the outcome (O-8). The core records as not sent, in the same way, every item that was certainly in no request because the Upload stopped first (S-B-125).
+   NFR-016). An item answered `NotSent` was certainly not sent: its Sent Record gets back the outcome and the `sent_at` its item kept from the plan's preparation (`reused_outcome`, `reused_sent_at`) and the item's Budget Account, and nothing more (a new send's Sent Record, which had none before, is deleted, so that it is eligible again as a first send), and the reason is shown with the outcome (O-8); `first_sent_at` set by step 6 for it is emptied again when nothing this plan sent went through that Account Mapping (S-B-129). A Sent Record of the plan whose `sent_at` is earlier than the plan's preparation therefore tells the outcome read back that the item was not sent. The core records as not sent, in the same way, every item that was certainly in no request because the Upload stopped first (S-B-125).
 
    A retry of a send that was not settled that the Budget App refuses is recorded Unknown with the reason shown, never
    Rejected, since its earlier request may have been stored (UC-006 BR-020). When a call answers `CredentialsRefused`
@@ -339,6 +339,10 @@ Confirmation runs as one operation in this order; any failure before step 6 writ
      `markCleared` fails or its answer is lost, nothing is cleared now. The next Comparison reconciles the Transfer
      Counterpart from the stored links and its stored `cleared` value (ADR-002 §3 O-5, S-12), and the next Upload Plan
      of the Budget includes a `ClearCounterpart` item for it while it is uncleared and Upload as Cleared is on (A11).
+   - S-B-131: when the copy, read by the Comparison of step 9, shows that the Budget App matched the created leg to a
+     transaction it already held (`matched_reference`, ADR-001 §4.2.3) and no Transfer Counterpart is recorded for it,
+     the outcome, read back too, says that and that nothing is cleared, in place of the next plan. While that Comparison
+     has not run, it is not known, and the outcome reads as before.
 9. **Compare.** The Comparison of the Budget follows (step 11): O-4 stores the read with its cursor, O-5 commits the
    statuses (A12 keeps the outcomes when the read fails).
 10. **Finish.** O-9 records the end and sets the mode to Normal (step 12).
@@ -522,3 +526,5 @@ is listed in ADR-005 §7.
   marker in its own commit).
 - Build-out, the fixes of the audit A1 (2026-12-26), the Operator's approval: S-B-125: §6 step 7 (an item
   that was certainly in no request is recorded as not sent, never Unknown).
+- Build-out, the questions left by the audit A1 (2026-12-26), the Operator's approval: S-B-129: §6 step 7 (the
+  time of sending comes back too); S-B-131: §6 step 8 (a linked transfer the Budget App matched).
