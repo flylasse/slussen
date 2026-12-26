@@ -806,15 +806,19 @@ a YNAB plan, a Budget Account a YNAB `Account` (OpenAPI); amounts are YNAB's mil
   `matched_transaction_id` in the same answer as merged into it, and otherwise as deleted; E-10 (8) found on 2026-12-25
   that after the Operator approves a match YNAB gives the remaining transaction the import's `import_id` and keeps the
   import itself, `deleted` false and `approved` false, in reads by `last_knowledge_of_server`, with no removal reported,
-  while a read by `since_date` leaves it out; so a merge is not read as merged, and UC-003 BR-003 makes the send
-  Already In Budget App, the remaining transaction holding its Import Identifier; G-53 asks about the kept import); that deleting one side of a
+  while a read by `since_date` leaves it out, each of the two naming the other by `matched_transaction_id`; so the
+  reader takes an unapproved transaction, not deleted, that an approved transaction, not deleted, of the same answer
+  holding the same `import_id` names by `matched_transaction_id` as merged into that one (S-B-120, G-53), and UC-003
+  BR-003 makes the send Already In Budget App, the remaining transaction holding its Import Identifier); that deleting one side of a
   transfer deletes the other; that a server knowledge stays usable. Found by E-10 (13) on 2026-12-21: a closed Budget
   Account does not refuse a new transaction; YNAB creates it, so the writer sends none (above).
 - **Marking Cleared.** `markCleared` sends one `PATCH /plans/{plan_id}/transactions` with one transaction holding only
   `id` and `cleared` `cleared`. `200` with that transaction `cleared` or `reconciled` is `Cleared`; `200` without it,
   `400`, `404` and every `403` are `NotCleared`, and the next read meets a refusal of the token; every
   other answer, a timeout, a lost connection and a cancellation are `Unknown`. That such a request changes nothing
-  else of the transaction is not documented (E-10).
+  else of the transaction is not documented (E-10). E-10 (28) found on 2026-12-26 that it takes a `reconciled`
+  transaction back to `cleared`; so the core reads the counterpart right before and sends no `markCleared` for one
+  that reads cleared, `reconciled` included (ADR-007 §6 step 8, S-B-119).
 - **Reading one transaction.** `readTransaction` sends `GET /plans/{plan_id}/transactions/{transaction_id}` and reads
   the answer as `readChanges` reads a transaction; `transfer_transaction_id` and `transfer_account_id` give the
   `transferLink` from which ADR-007 §6 step 8 resolves the Transfer Counterpart. `404` is `NotFound`; a refusal of the token
@@ -824,7 +828,7 @@ a YNAB plan, a Budget Account a YNAB `Account` (OpenAPI); amounts are YNAB's mil
   `Unknown` for a clearing and a failed read (UC-003 A1) for a read, and nothing is retried. One Upload costs, for
   its Budget: the read before the plan (UC-006 step 2), the read of the check before writing (ADR-007 §6 step 4), for
   each Budget Account one read of the Budget Accounts and one write and, after a refused list, one write per item, for each Transfer Counterpart cleared in the same Upload two reads (the created leg and its counterpart,
-  ADR-007 §6 step 8) and one write, for each one cleared later one write, and the read of the Comparison after.
+  ADR-007 §6 step 8) and one write, for each one cleared later one read and one write (S-B-119), and the read of the Comparison after.
 
 #### 4.3 File Pre-processor (`slussen.pluginapi.fileformat`)
 
@@ -1422,3 +1426,7 @@ or the Budget App, or writes, runs through the coordinator in `:core` `operation
   accepts a create into a closed Budget Account, E-10 (13)).
 - Build-out, the live cases of E-10 (2026-12-25): S-B-118: §4.2.5 (YNAB keeps a matched import after the approval,
   present in reads by cursor and left out of reads by date; the send is Already In Budget App by UC-003 BR-003).
+- Build-out, the live cases of E-10 (2026-12-26): S-B-119: §4.2.5 (Marking Cleared takes a reconciled transaction back
+  to cleared; the core reads first; the cost of a later clearing).
+- Build-out, the Operator's decision on G-53 (2026-12-26): S-B-120: §4.2.5 (the matched import YNAB keeps after a
+  match's approval is read as merged into the approved transaction that took its `import_id`).

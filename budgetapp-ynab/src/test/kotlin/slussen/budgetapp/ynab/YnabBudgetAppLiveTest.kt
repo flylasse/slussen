@@ -173,11 +173,12 @@ class YnabBudgetAppLiveTest {
      * deleted, approved and `matched_transaction_id` (whether it names the other row), what a `since_date` list holds,
      * and whether a removal of the import was ever reported (on 2026-12-25 none was: YNAB keeps the matched import,
      * deleted false, and leaves it out of `since_date` lists). It passes when an approved present transaction of the
-     * Budget Account holds the import's Import Identifier, so that UC-003 BR-003 makes the send Already In Budget App.
+     * Budget Account holds the import's Import Identifier, so that UC-003 BR-003 makes the send Already In Budget App,
+     * and (S-B-120, G-53) the import, if YNAB still reports it, reads as Merged into that transaction.
      */
     @Test
     @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-003", "BR-005"])
-    @DisplayName("E-10 (8): a match approved in YNAB's screens, then read by last_knowledge_of_server: prints what YNAB reports of both transactions and whether the import is ever reported removed, and an approved present transaction holds the import's Import Identifier")
+    @DisplayName("E-10 (8), S-B-120: a match approved in YNAB's screens, then read by last_knowledge_of_server: prints what YNAB reports of both transactions and whether the import is ever reported removed; an approved present transaction holds the import's Import Identifier, and the import, if reported, reads Merged into it")
     fun approvedMatchReadsAsMerged() {
         val accounts = live.openAccounts()
         val date = live.today.minusDays(6)
@@ -212,6 +213,11 @@ class YnabBudgetAppLiveTest {
         val holders = last.filter { it.state is ReadState.Present && it.importIdentifier == item.importIdentifier && it.budgetAccountReference == accounts.first && it.approved }
         // UC-003 BR-003: a present transaction of its Budget Account holding the import's Import Identifier makes the send Already In Budget App, whatever YNAB does with the import.
         assertTrue(holders.isNotEmpty(), "no approved present transaction of the Budget Account holds the import's Import Identifier: ${last.map { "${it.state::class.simpleName}, approved ${it.approved}" }}")
+        // S-B-120 (G-53): the import YNAB keeps, if this read still reports it, is read as merged into the transaction that took its Import Identifier.
+        last.firstOrNull { it.reference == imported }?.let { import ->
+            val into = (import.state as? ReadState.Merged)?.intoReference
+            assertTrue(into != null && holders.any { it.reference == into }, "the kept import reads ${import.state::class.simpleName}, not Merged into the transaction holding its Import Identifier")
+        }
     }
 
     @Test

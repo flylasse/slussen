@@ -253,7 +253,7 @@ class YnabBudgetAppStagedLiveTest {
 
     @Test
     @UseCase(id = "UC-006", scenario = "Main Success Scenario", businessRules = ["BR-011"])
-    @DisplayName("E-10 (28, the audit of Wave 4 (4)): a Transfer Counterpart the test created, settled by the Operator in YNAB's screens, then marked Cleared: whether it keeps its settled state is printed, and the other side is unchanged")
+    @DisplayName("E-10 (28, the audit of Wave 4 (4)), S-B-119: a Transfer Counterpart the test created, settled by the Operator in YNAB's screens: the read of one transaction, which the core makes right before marking it, reads it cleared, so no clearing is sent to it; marked Cleared anyway, whether it keeps its settled state is printed, and the other side is unchanged")
     fun markingASettledCounterpartCleared() {
         val accounts = live.openAccounts()
         val reference = created(live.create(live.item(accounts.first, 28, 1, live.runAmount(28, 1), other = accounts.second)).single())
@@ -262,6 +262,8 @@ class YnabBudgetAppStagedLiveTest {
             live.rawTransaction(counterpart).text("cleared").takeIf { it == "reconciled" }
         }
         val otherBefore = live.rawTransaction(reference)
+        // S-B-119: the core reads the counterpart right before markCleared and sends none to one that reads cleared; reconciled must read cleared.
+        assertEquals(true, live.lookup(counterpart)?.cleared, "the read of one transaction does not read the reconciled counterpart as cleared")
 
         val result = live.markCleared(counterpart)
 

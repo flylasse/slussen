@@ -154,6 +154,7 @@ class UC006ClearingTest : UploadWritingFixture() {
         }
         val counterpart = StoredTransferCounterpart(7_777, record.id, budgetAccountId("Reserve Savings"), "cp-earlier", TransferCounterpartState.Uncleared, null, null)
         slice.copyStore.transferCounterparts += counterpart
+        counterpartInBudgetApp("ba-reserve", "cp-earlier", 50_000, cleared = false)
         val recordsBefore = slice.copyStore.sentRecords.toList()
         val item = UploadPlanItem(
             position = 1, kind = UploadWriteKind.ClearCounterpart, budgetAccountId = counterpart.budgetAccountId,
@@ -177,5 +178,68 @@ class UC006ClearingTest : UploadWritingFixture() {
         assertEquals(if (cleared) TransferCounterpartState.Cleared else TransferCounterpartState.Uncleared, after.state)
         if (!cleared) assertEquals(null, after.clearedAt)
         assertEquals(recordsBefore, slice.copyStore.sentRecords.toList())
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "Main Success Scenario", businessRules = ["BR-010", "BR-011"])
+    @DisplayName("S-B-119: a new linked transfer's counterpart that the defined read shows cleared or settled already is recorded Cleared and no markCleared is sent")
+    fun newCounterpartClearedAlreadyIsNotWritten() = runTest {
+        val (leg, planId) = transferPlan()
+        val modelled = slice.budgetApp.reader.transactionAnswer
+        slice.budgetApp.reader.transactionAnswer = { budget, reference ->
+            val answer = modelled(budget, reference)
+            val found = ((answer as? ReadResult.Answered)?.value as? TransactionLookup.Found)?.transaction
+            if (found != null && reference == "cp-${leg.importIdentifier}") ReadResult.Answered(TransactionLookup.Found(found.copy(cleared = true))) else answer
+        }
+
+        val written = assertInstanceOf(Confirmation.Written::class.java, confirm(planId))
+
+        assertEquals(listOf(ClearingResult.Cleared), written.clearings.map { it.result })
+        assertTrue(writer.clearCalls.isEmpty(), "a markCleared was sent to a counterpart cleared already")
+        val record = requireNotNull(record(leg.id))
+        assertEquals(TransferCounterpartState.Cleared, slice.copyStore.transferCounterparts.single { it.sentRecordId == record.id }.state)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["cleared already", "not found", "in another Budget Account", "read failed", "token refused"])
+    @UseCase(id = "UC-006", scenario = "A11: Marking a Transfer Counterpart Cleared Fails", businessRules = ["BR-010", "BR-011"])
+    @DisplayName("S-B-119: a ClearCounterpart item's counterpart is read right before it is marked; cleared already, it is recorded Cleared with no write; not found in its Budget Account, or the read not answered, nothing is written and it stays Uncleared; a refusal of the token ends the clearing")
+    fun clearingItemReadFirst(case: String) = runTest {
+        serve()
+        val checking = bankAccount("Kestrel Checking", "Checking")
+        val earlier = stored(checking, "earlier-1", -50_000)
+        val record = sent(earlier, budgetAccountId("Checking"), SentRecordOutcome.Written).let { planted ->
+            val withTransfer = planted.copy(sentAsTransfer = true, budgetAppReference = "ref-earlier")
+            slice.copyStore.sentRecords.replaceAll { if (it.id == planted.id) withTransfer else it }
+            withTransfer
+        }
+        val counterpart = StoredTransferCounterpart(7_778, record.id, budgetAccountId("Reserve Savings"), "cp-earlier", TransferCounterpartState.Uncleared, null, null)
+        slice.copyStore.transferCounterparts += counterpart
+        when (case) {
+            "cleared already" -> counterpartInBudgetApp("ba-reserve", "cp-earlier", 50_000, cleared = true)
+            "in another Budget Account" -> counterpartInBudgetApp("ba-rewards", "cp-earlier", 50_000, cleared = false)
+            "read failed" -> slice.budgetApp.reader.transactionAnswer = { _, _ -> ReadResult.TransientFailure(slussen.pluginapi.request.FailureKind.ServiceUnavailable) }
+            "token refused" -> slice.budgetApp.reader.transactionAnswer = { _, _ -> ReadResult.CredentialsRefused }
+        }
+        val item = UploadPlanItem(
+            position = 1, kind = UploadWriteKind.ClearCounterpart, budgetAccountId = counterpart.budgetAccountId,
+            transferCounterpartId = counterpart.id, counterpartReference = counterpart.budgetAppReference,
+        )
+        val plan = planted(household(), listOf(item))
+
+        val confirmation = confirm(plan.id)
+
+        assertTrue(writer.clearCalls.isEmpty(), "a markCleared was sent: $case")
+        assertEquals(listOf("budget-household" to "cp-earlier"), slice.budgetApp.reader.transactionReads)
+        val after = slice.copyStore.transferCounterparts.single { it.id == counterpart.id }
+        if (case == "cleared already") {
+            assertEquals(listOf(ClearingResult.Cleared), assertInstanceOf(Confirmation.Written::class.java, confirmation).clearings.map { it.result })
+            assertEquals(TransferCounterpartState.Cleared, after.state)
+        } else {
+            assertEquals(TransferCounterpartState.Uncleared, after.state)
+            if (case != "token refused") {
+                assertEquals(listOf(ClearingResult.LeftUncleared), assertInstanceOf(Confirmation.Written::class.java, confirmation).clearings.map { it.result })
+            }
+        }
     }
 }

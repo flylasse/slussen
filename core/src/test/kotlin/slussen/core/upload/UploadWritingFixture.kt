@@ -148,6 +148,12 @@ abstract class UploadWritingFixture(profile: BudgetAppProfile = FakeBudgetApp.PR
         held += Held(budgetOfAccount.getValue(budgetAccount), version, read("held-$version", budgetAccount, oct14, Amount(amount), "PLANTED-PAYEE", importIdentifier, EntryKind.Imported, null, false))
     }
 
+    /** The Budget App holds the other side of an earlier linked transfer, [reference] in [budgetAccount], [cleared] or not (S-B-119). */
+    protected fun counterpartInBudgetApp(budgetAccount: String, reference: String, amount: Long, cleared: Boolean) {
+        version++
+        held += Held(budgetOfAccount.getValue(budgetAccount), version, read(reference, budgetAccount, oct14, Amount(amount), null, null, EntryKind.TransferSide, null, cleared))
+    }
+
     /** How many transactions the Budget App holds with [importIdentifier] in [budgetAccount]: never more than one. */
     protected fun copiesHeld(budgetAccount: String, importIdentifier: String): Int {
         takeInWrites()

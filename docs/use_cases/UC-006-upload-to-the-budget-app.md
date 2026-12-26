@@ -228,7 +228,7 @@ When the Bank Transaction of the other side of an uploaded Lonely Transfer arriv
 
 ### BR-011: Only Own Transfer Counterparts Are Changed
 
-Marking a Transfer Counterpart Cleared is the only change Slussen makes to an existing Budget App Transaction, only while Upload as Cleared is on, and only for a Transfer Counterpart created by a Transfer Slussen uploaded. While the setting is off, Slussen changes no existing Budget App Transaction.
+Marking a Transfer Counterpart Cleared is the only change Slussen makes to an existing Budget App Transaction, only while Upload as Cleared is on, and only for a Transfer Counterpart created by a Transfer Slussen uploaded. While the setting is off, Slussen changes no existing Budget App Transaction. Slussen reads the Transfer Counterpart right before marking it and does not change one the Budget App already shows cleared, or settled by the Operator there: marking a settled transaction would take it back to merely cleared (S-B-119).
 
 ### BR-012: Failures Stay Within One Budget Account
 

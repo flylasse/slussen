@@ -137,7 +137,9 @@ internal class YnabReader(private val base: HttpUrl, private val http: OkHttpCli
     /**
      * The changes of YNAB's answer in the normalized read model (ADR-001 §4.2.3), or null when the answer cannot be read;
      * each transaction as [transactionOf] reads it. A transaction YNAB reports as deleted that another transaction of
-     * the same answer names as its `matched_transaction_id` was merged into that one.
+     * the same answer names as its `matched_transaction_id` was merged into that one. So was the import YNAB keeps after
+     * the Operator approves a match (E-10 (8), S-B-120): an unapproved transaction not deleted that an approved
+     * transaction not deleted of the same answer, holding the same `import_id`, names as its `matched_transaction_id`.
      */
     private fun changesOf(body: String): ChangeSet? = parsedOrNull {
         val data = Json.parseToJsonElement(body).jsonObject.getValue("data").jsonObject
@@ -145,8 +147,17 @@ internal class YnabReader(private val base: HttpUrl, private val http: OkHttpCli
         val mergedInto = transactions.mapNotNull { transaction ->
             transaction.textOrNull("matched_transaction_id")?.let { matched -> matched to transaction.text("id") }
         }.toMap()
+        // S-B-120 (G-53): the matched import YNAB keeps beside the approved transaction that took its import_id is read as merged into that one.
+        val kept = transactions.filter { it.booleanOf("deleted") != true && it.booleanOf("approved") == true }.mapNotNull { keeper ->
+            val matched = keeper.textOrNull("matched_transaction_id") ?: return@mapNotNull null
+            val importIdentifier = keeper.textOrNull("import_id") ?: return@mapNotNull null
+            transactions.firstOrNull {
+                it.text("id") == matched && it.text("id") != keeper.text("id") && it.booleanOf("deleted") != true &&
+                    it.booleanOf("approved") == false && it.textOrNull("import_id") == importIdentifier
+            }?.let { matched to keeper.text("id") }
+        }.toMap()
         ChangeSet(
-            transactions.map { transactionOf(it, mergedInto) },
+            transactions.map { transactionOf(it, mergedInto, kept) },
             ChangeCursor(requireNotNull(data.getValue("server_knowledge").jsonPrimitive.longOrNull).toString()),
         )
     }

@@ -232,9 +232,13 @@ internal class UploadExecutor(
                         Resolved.Refused -> return (done + ClearingDone(item, ClearingResult.LeftUncleared)) to UploadStop.CredentialsRefused
                         Resolved.NoMatch -> done += ClearingDone(item, ClearingResult.LeftUncleared)
                         is Resolved.Counterpart -> {
-                            admitted.resolvedFor(permit, item, resolved.reference)
-                            val result = markCleared(permit, item, resolved.reference, context)
-                            val cleared = result == ClearResult.Cleared
+                            // S-B-119: the counterpart as just read decides; one already cleared or settled is recorded Cleared and no write is sent.
+                            val cleared = if (resolved.alreadyCleared) {
+                                true
+                            } else {
+                                admitted.resolvedFor(permit, item, resolved.reference)
+                                markCleared(permit, item, resolved.reference, context) == ClearResult.Cleared
+                            }
                             withContext(NonCancellable) {
                                 storeQuietly(
                                     ClearingToStore.NewCounterpart(
@@ -253,7 +257,19 @@ internal class UploadExecutor(
                         done += ClearingDone(item, ClearingResult.LeftUncleared)
                         continue
                     }
-                    val cleared = markCleared(permit, item, reference, context) == ClearResult.Cleared
+                    // S-B-119: the counterpart is read right before it is marked: one already cleared or settled is recorded Cleared and no write is sent; one the read cannot find or did not answer is not written now (A11).
+                    val now = try {
+                        standingOf(budget, item, reference, references, context)
+                    } catch (failure: Exception) {
+                        if (failure is CancellationException) return (done + ClearingDone(item, ClearingResult.LeftUncleared)) to UploadStop.Cancelled
+                        Standing.Unusable
+                    }
+                    val cleared = when (now) {
+                        Standing.Refused -> return (done + ClearingDone(item, ClearingResult.LeftUncleared)) to UploadStop.CredentialsRefused
+                        Standing.Unusable -> false
+                        Standing.AlreadyCleared -> true
+                        Standing.Uncleared -> markCleared(permit, item, reference, context) == ClearResult.Cleared
+                    }
                     // UC-006 BR-010: A Transfer Counterpart that could not be marked Cleared stays uncleared and is planned again while Upload as Cleared is on (A11).
                     if (cleared) withContext(NonCancellable) { storeQuietly(ClearingToStore.Cleared(counterpartId, clock.instant())) }
                     done += ClearingDone(item, if (cleared) ClearingResult.Cleared else ClearingResult.LeftUncleared)
@@ -280,7 +296,8 @@ internal class UploadExecutor(
     }
 
     private sealed interface Resolved {
-        data class Counterpart(val reference: String) : Resolved
+        /** [alreadyCleared]: the read found it cleared or settled already (S-B-119). */
+        data class Counterpart(val reference: String, val alreadyCleared: Boolean) : Resolved
 
         data object NoMatch : Resolved
 
@@ -313,7 +330,31 @@ internal class UploadExecutor(
             else -> return Resolved.NoMatch
         }
         if (other.budgetAccountReference != otherAccount || other.amount.thousandths != -amount.thousandths) return Resolved.NoMatch
-        return Resolved.Counterpart(link.transactionReference)
+        return Resolved.Counterpart(link.transactionReference, alreadyCleared = other.cleared)
+    }
+
+    /** What the read of a clearing item's counterpart, right before marking it, found (S-B-119). */
+    private enum class Standing { Uncleared, AlreadyCleared, Unusable, Refused }
+
+    /**
+     * S-B-119: the counterpart of a clearing item read by its reference right before `markCleared`: a Budget App's marker
+     * of a settled transaction reads as cleared, and marking such a one would take it back to cleared (E-10 (28)). Found in the item's Budget Account and uncleared, it is marked; cleared there, it is recorded Cleared
+     * without a write; not found there, or no answer, nothing is written now.
+     */
+    private suspend fun standingOf(
+        budget: StoredBudget,
+        item: UploadPlanItem,
+        reference: String,
+        references: Map<Long, String>,
+        context: RequestContext,
+    ): Standing {
+        val found = when (val read = reader.readTransaction(budget.budgetAppReference, reference, context)) {
+            is ReadResult.Answered -> (read.value as? TransactionLookup.Found)?.transaction ?: return Standing.Unusable
+            ReadResult.CredentialsRefused -> return Standing.Refused
+            else -> return Standing.Unusable
+        }
+        if (found.budgetAccountReference != references[item.budgetAccountId]) return Standing.Unusable
+        return if (found.cleared) Standing.AlreadyCleared else Standing.Uncleared
     }
 
     /** The Budget App identifier of each item created in this Upload, by its position, for O-8 and the clearing read. */

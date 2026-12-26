@@ -318,8 +318,15 @@ Confirmation runs as one operation in this order; any failure before step 6 writ
      (ADR-001 §4.2.1 F-3) returns the created leg with its `transferLink`, and a second `readTransaction` of the transaction it names gives
      that one's Budget Account and amount. The counterpart is cleared only when that
      link names a transaction in the item's other Budget Account whose amount is the opposite of the leg's; then
-     `markCleared` is sent through the write permit.
-   - For each `ClearCounterpart` item, `markCleared` is sent for the Transfer Counterpart it names.
+     `markCleared` is sent through the write permit, unless that read shows the counterpart cleared already (S-B-119).
+   - For each `ClearCounterpart` item, the Transfer Counterpart it names is read by `readTransaction` right before:
+     found in the item's Budget Account and uncleared, `markCleared` is sent for it; found there cleared already, no
+     write is sent; not found there, or the read not answered, nothing is written now (a refusal of the token ends the
+     clearing as `CredentialsRefused`).
+   - S-B-119: a counterpart that a read right before shows cleared, a Budget App's settled marker included (YNAB's
+     reconciled), is recorded Cleared without a write, since marking it would take a settled one back to cleared
+     (E-10 (28)). YNAB offers no write that applies only to an uncleared transaction, so a settling done in the second
+     between that read and the write can still be lost.
    - Each clearing result is stored by O-14 (ADR-002 §3): a new Transfer Counterpart is recorded with the leg's Sent
      Record, its Budget App reference and `state` Cleared or Uncleared; an existing one gets `state` Cleared and
      `cleared_at`, or stays Uncleared. No clearing ever inserts, resets or changes a Sent Record.
@@ -501,3 +508,5 @@ is listed in ADR-005 §7.
 - Build-out, the review of phase W4-0 (2026-11-28): §4 (a send that is not settled is retried only by a plan of its
   Budget Account's Budget, UC-006 BR-007), §6 step 4 (what is stored with and without a change, in two sentences).
 - Build-out, the second review R1 of the Upload protocol (2026-11-28): S-B-81: §6 step 6; S-B-85, S-B-86: §4 (the retry table, a refusal of a retry Unknown), §6 step 7 (`NotSent`); S-B-87: §6 step 8 (the counterpart read).
+- Build-out, the live cases of E-10 (2026-12-26): S-B-119: §6 step 8 (each counterpart read right before it is
+  marked; one cleared or reconciled already is recorded Cleared without a write).

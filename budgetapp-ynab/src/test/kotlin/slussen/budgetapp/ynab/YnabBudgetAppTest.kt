@@ -395,6 +395,41 @@ class YnabBudgetAppTest : BudgetAppContractTest() {
     }
 
     @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-003", "BR-005", "BR-020"], requirements = ["C-009"])
+    @DisplayName("S-B-120 (G-53, E-10 (8)): the matched import YNAB keeps after the match is approved, unapproved and not deleted, that the approved transaction holding the same import_id names as matched, is Merged into that one; a pending match, a different import_id, a deleted keeper or a keeper not approved leave both Present")
+    fun keptMatchedImportIsMerged() {
+        fun transactionJson(id: String, approved: Boolean, importId: String?, matched: String?, deleted: Boolean = false) = """
+              {"id":"$id","date":"2026-10-14","amount":-2750,"memo":null,"cleared":"cleared","approved":$approved,
+               "account_id":"account-0001","payee_name":"Harbor Pharmacy","import_id":${importId?.let { "\"$it\"" } ?: "null"},"transfer_account_id":null,
+               "transfer_transaction_id":null,"matched_transaction_id":${matched?.let { "\"$it\"" } ?: "null"},"deleted":$deleted}"""
+        val own = "SLS1-dddddddddddddddddddddddddd"
+        val answer = """{"data":{"server_knowledge":9,"transactions":[""" + listOf(
+            // After the approval: the typed entry took the import's import_id; each names the other (E-10 (8), 2026-12-26).
+            transactionJson("tx-typed", approved = true, importId = own, matched = "tx-import"),
+            transactionJson("tx-import", approved = false, importId = own, matched = "tx-typed"),
+            // A match not approved yet: the import names the typed entry, which holds no import_id.
+            transactionJson("tx-pending-typed", approved = false, importId = null, matched = null),
+            transactionJson("tx-pending-import", approved = false, importId = "SLS1-eeeeeeeeeeeeeeeeeeeeeeeeee", matched = "tx-pending-typed"),
+            // A keeper whose import_id differs, one deleted, and one not approved: none of them merges the other.
+            transactionJson("tx-other-keeper", approved = true, importId = "SLS1-ffffffffffffffffffffffffff", matched = "tx-other"),
+            transactionJson("tx-other", approved = false, importId = "SLS1-gggggggggggggggggggggggggg", matched = null),
+            transactionJson("tx-deleted-keeper", approved = true, importId = "SLS1-hhhhhhhhhhhhhhhhhhhhhhhhhh", matched = "tx-left", deleted = true),
+            transactionJson("tx-left", approved = false, importId = "SLS1-hhhhhhhhhhhhhhhhhhhhhhhhhh", matched = null),
+            transactionJson("tx-unapproved-keeper", approved = false, importId = "SLS1-iiiiiiiiiiiiiiiiiiiiiiiiii", matched = "tx-twin"),
+            transactionJson("tx-twin", approved = false, importId = "SLS1-iiiiiiiiiiiiiiiiiiiiiiiiii", matched = "tx-unapproved-keeper"),
+        ).joinToString(",") + "]}}"
+        val read = (readChanges(since = ChangeCursor("8"), body = answer) as ReadResult.Answered).value.transactions.associateBy { it.reference }
+
+        assertEquals(ReadState.Merged("tx-typed"), read.getValue("tx-import").state)
+        assertEquals(ReadState.Present, read.getValue("tx-typed").state)
+        assertEquals(own, read.getValue("tx-typed").importIdentifier)
+        listOf("tx-pending-typed", "tx-pending-import", "tx-other-keeper", "tx-other", "tx-left", "tx-unapproved-keeper", "tx-twin").forEach {
+            assertEquals(ReadState.Present, read.getValue(it).state, it)
+        }
+        assertEquals(ReadState.Deleted, read.getValue("tx-deleted-keeper").state)
+    }
+
+    @Test
     @UseCase(id = "UC-003", scenario = "A1: Budget App Cannot Be Read")
     @DisplayName("A1: an answer YNAB gives that cannot be read is a TransientFailure(UnreadableAnswer), never a partial change set")
     fun unreadableChangesAreATransientFailure() {

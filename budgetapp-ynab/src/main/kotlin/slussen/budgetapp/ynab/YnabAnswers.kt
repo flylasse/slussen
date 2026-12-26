@@ -77,6 +77,9 @@ internal fun JsonObject.textOrNull(key: String): String? = this[key]?.takeUnless
 
 internal fun JsonObject.text(key: String): String = getValue(key).jsonPrimitive.content
 
+/** A true or false field of YNAB's answer, or null when it is missing or not one. */
+internal fun JsonObject.booleanOf(key: String): Boolean? = this[key]?.takeUnless { it is JsonNull }?.jsonPrimitive?.booleanOrNull
+
 /** A JSON field that must be present and a whole number (YNAB's `int64`). */
 internal fun JsonObject.whole(key: String): Long = requireNotNull(getValue(key).jsonPrimitive.longOrNull)
 
@@ -89,10 +92,12 @@ internal fun JsonObject.whole(key: String): Long = requireNotNull(getValue(key).
  *   one was entered by hand (Typed);
  * - `transferLink`: the other side's `transfer_transaction_id` and `transfer_account_id`, on both sides;
  * - `state`: a transaction YNAB reports as `deleted` is Deleted, unless [mergedInto] names the transaction YNAB merged it
- *   into (another transaction of the same answer names it as its `matched_transaction_id`): then it is Merged;
+ *   into (another transaction of the same answer names it as its `matched_transaction_id`): then it is Merged; one not
+ *   deleted is Present, unless [kept] names the approved transaction that took its `import_id` when the Operator approved
+ *   their match (S-B-120): then it is Merged into that one;
  * - `cleared`: YNAB's `cleared` and `reconciled` are Cleared, `uncleared` is not; `approved` as YNAB reports it.
  */
-internal fun transactionOf(transaction: JsonObject, mergedInto: Map<String, String> = emptyMap()): BudgetAppTransactionRead {
+internal fun transactionOf(transaction: JsonObject, mergedInto: Map<String, String> = emptyMap(), kept: Map<String, String> = emptyMap()): BudgetAppTransactionRead {
     val reference = transaction.text("id")
     val importIdentifier = transaction.textOrNull("import_id")
     val otherSide = transaction.textOrNull("transfer_transaction_id")
@@ -112,6 +117,7 @@ internal fun transactionOf(transaction: JsonObject, mergedInto: Map<String, Stri
         },
         transferLink = otherSide?.let { TransferLink(it, transaction.text("transfer_account_id")) },
         state = when {
+            !deleted && reference in kept -> ReadState.Merged(kept.getValue(reference))
             !deleted -> ReadState.Present
             reference in mergedInto -> ReadState.Merged(mergedInto.getValue(reference))
             else -> ReadState.Deleted
