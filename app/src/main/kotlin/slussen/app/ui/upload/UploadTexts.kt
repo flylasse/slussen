@@ -149,9 +149,9 @@ object UploadTexts {
     fun unknown(app: String, count: Int, refuses: Boolean) =
         "Not confirmed: whether ${if (count == 1) "it" else "each"} reached $app is not known. ${afterUnknown(app, refuses)}"
 
-    /** A8 read back: a send that left and one the Upload stopped before are no longer told apart (S-B-74). */
+    /** A8 read back, for every unknown send of the Upload together (S-B-74). */
     fun unknownReadBack(app: String, refuses: Boolean) =
-        "Not confirmed: whether each reached $app is not known, or it was not sent. ${afterUnknown(app, refuses)}"
+        "Not confirmed: whether each reached $app is not known. ${afterUnknown(app, refuses)}"
 
     /**
      * BR-007 and A13 of UC-004, true in each configuration: a resend only to the same Budget Account where it can be sent
@@ -195,6 +195,7 @@ object UploadTexts {
     const val NOT_FINISHED = "The end of this Upload could not be stored; Slussen ends it at its next start."
     const val NEXT_PLAN = "Next plan"
     const val NOT_SENT_READ_BACK = "It was in no request; it is available for Upload again."
+    const val NOT_SENT = "It was in no request."
     const val NOT_SENT_AGAIN = "It was in no request now; its earlier send is still Outcome Unknown."
     const val SETTLED = "You settled its Outcome Unknown since."
     const val SENT_AGAIN = "A later Upload Plan sent it again."

@@ -631,8 +631,8 @@ class UploadViewModel(private val services: UiServices) : ViewModel() {
                 ItemResult.AlreadyPresent -> "Already in $app" to null
                 is ItemResult.Rejected -> "Not written" to UploadTexts.rejected(app, result.reason)
                 is ItemResult.Unknown -> "Outcome Unknown" to result.reason?.let { UploadTexts.retryRefused(app, it) }
-                // S-B-125: the part's reason, or Slussen's own when the Upload stopped before it.
-                is ItemResult.NotSent -> "Not sent" to (result.reason?.let(UploadTexts::bounded) ?: UploadTexts.notSent(done.item.reusedOutcome))
+                // S-B-125: the part's reason, or Slussen's own when the Upload stopped before it; what is not stored is not promised.
+                is ItemResult.NotSent -> "Not sent" to (result.reason?.let(UploadTexts::bounded) ?: if (done.stored) UploadTexts.notSent(done.item.reusedOutcome) else UploadTexts.NOT_SENT)
             }
             val stored = if (done.stored) reason else listOfNotNull(reason, UploadTexts.notStored(app)).joinToString(" ")
             Told(done.item, tally, stored, written = false)

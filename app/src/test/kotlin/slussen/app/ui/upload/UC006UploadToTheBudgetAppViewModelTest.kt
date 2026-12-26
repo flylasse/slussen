@@ -450,7 +450,7 @@ class UC006UploadToTheBudgetAppViewModelTest : UploadScreensFixture() {
         assertNull(outcome.writtenOut)
         assertEquals(
             listOf(
-                "Not confirmed: whether each reached $app is not known, or it was not sent. Slussen checks at its next read of $app and " +
+                "Not confirmed: whether each reached $app is not known. Slussen checks at its next read of $app and " +
                     "sends it nowhere before. If it can then be sent again as it was sent, a later Upload Plan resends it only to the same " +
                     "Budget Account; if not, its Bank Transaction asks you whether it is in $app.",
             ),

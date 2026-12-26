@@ -74,13 +74,13 @@ object BudgetAppCopy {
         val returned = read.map { it.reference }.toSet()
         val leftOut = stored.filter { it.state == BudgetAppTransactionState.Present && !it.transactionDate.isBefore(from) && it.budgetAppReference !in returned }
         // UC-003 BR-004: A transaction the read left out is no deletion while a returned transaction, not deleted, names it as the one it is matched to, unless that one holds its Import Identifier and so stands for it; the same holds for the other side linked to it.
-        val namedBy = read.filter { it.state == ReadState.Present && it.matchedReference != null }.groupBy { it.matchedReference }
-        val matched = leftOut.filter { one ->
-            namedBy[one.budgetAppReference].orEmpty().let { names -> names.isNotEmpty() && names.none { it.importIdentifier != null && it.importIdentifier == one.importIdentifier } }
-        }
+        val namedBy = read.filter { it.state == ReadState.Present && it.matchedReference != null }.map { it.matchedReference }.toSet()
+        val heldByReturned = read.filter { it.state == ReadState.Present }.mapNotNull { it.importIdentifier }.toSet()
+        val stillThere = leftOut.filter { it.importIdentifier == null || it.importIdentifier !in heldByReturned }
+        val matched = stillThere.filter { it.budgetAppReference in namedBy }
         val kept = matched.map { it.budgetAppReference }.toSet()
         val linkedToKept = matched.mapNotNull { it.transferLinkReference }.toSet()
-        return leftOut.filterNot { it.budgetAppReference in kept || it.budgetAppReference in linkedToKept || it.transferLinkReference in kept }
+        return leftOut - stillThere.filter { it.budgetAppReference in kept || it.budgetAppReference in linkedToKept || it.transferLinkReference in kept }.toSet()
     }
 
     // UC-003 BR-008: An Import whose Import Identifier begins with Slussen's marker is Slussen's own, never an Import by an Other Import Path.

@@ -1615,6 +1615,55 @@ class UC003ComparisonWithSentRecordsTest {
 
     @Test
     @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-001"])
+    @DisplayName("UC-005 BR-010 (S-B-124, G-55): the side of a linked send the copy never held, which a first read finds only as the match of a typed transfer, stays unsettled: the late side is Needs Review, never eligible")
+    fun aLateSideOfASendTheCopyNeverHeldStaysNeedsReview() = runTest {
+        uploadedLonelyTransfer(counterpartRead = false)
+        val reserve = slice.connectionStore.bankAccountList.single { it.name == "Kestrel Reserve" }.id
+        slice.copyStore.copy.clear()
+        slice.clock.advance(Duration.ofDays(5))
+        household(
+            read("ynab-tp", oct12, amount(-500), entry = EntryKind.TransferSide, link = TransferLink("ynab-tr", "ba-reserve"), matched = "ynab-l"),
+            read("ynab-tr", oct12, amount(500), account = "ba-reserve", entry = EntryKind.TransferSide, link = TransferLink("ynab-tp", "ba-checking")),
+        )
+        nextReadIsAFirstRead()
+        val late = stored(reserve, "TX-2", LocalDate.of(2026, 10, 19), amount(500), firstSeenAt = slice.clock.instant())
+
+        compare()
+
+        assertEquals(TransactionStatus.NeedsReview, status(late))
+        assertEquals(0, eligible(reserve))
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-003", "BR-004"])
+    @DisplayName("BR-004 (S-B-122): a sent leg whose Import Identifier a returned transaction holds is not kept through its other side, which another returned transaction names")
+    fun aFirstReadKeepsNoLegThatAnotherTransactionStandsFor() = runTest {
+        ready()
+        val checking = checking()
+        reserve()
+        val paid = stored(checking, "TX-1", oct12, amount(-500), payee = "ONLINE TRANSFER TO RESERVE")
+        compare()
+        sent(paid, "Checking", SentRecordOutcome.Written, sentAt = slice.clock.instant(), asTransfer = true)
+        slice.clock.advance(Duration.ofMinutes(1))
+        household(
+            read("ynab-l", oct12, amount(-500), importIdentifier = identifier("TX-1"), link = TransferLink("ynab-c", "ba-reserve")),
+            read("ynab-c", oct12, amount(500), account = "ba-reserve", entry = EntryKind.TransferSide, link = TransferLink("ynab-l", "ba-checking")),
+        )
+        compare()
+        household(
+            read("ynab-tp", oct12, amount(-500), importIdentifier = identifier("TX-1"), link = TransferLink("ynab-tr", "ba-reserve"), matched = "ynab-l"),
+            read("ynab-tr", oct12, amount(500), account = "ba-reserve", entry = EntryKind.TransferSide, link = TransferLink("ynab-tp", "ba-checking"), matched = "ynab-c"),
+        )
+        nextReadIsAFirstRead()
+
+        compare()
+
+        assertEquals(BudgetAppTransactionState.Deleted, copyState("ynab-l"))
+        assertEquals(TransactionStatus.AlreadyInBudgetApp, status(paid))
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-001"])
     @DisplayName("UC-005 BR-010 (S-B-124): while a transaction for the side is still present, unlinked, the late side stays Needs Review, with Import Anyway and Defer offered")
     fun aLateSideWhoseCounterpartIsStillPresentStaysNeedsReview() = runTest {
         uploadedLonelyTransfer()

@@ -187,7 +187,7 @@ enum class ReadBackOutcome {
     /** Not written: the Budget App refused it; its reason was shown only by the process that received it. */
     Rejected,
 
-    /** Not confirmed: whether it reached the Budget App is not known, or it was not sent. */
+    /** Not confirmed: whether it reached the Budget App is not known. */
     Unknown,
 
     /** Still being written (Not Yet Known). */

@@ -146,7 +146,7 @@ sealed interface OutcomeToStore {
     /** The Budget App refused it by itself; the reason is never stored (UC-006 A9). */
     data class Rejected(override val position: Int) : OutcomeToStore
 
-    /** Whether it reached the Budget App is not known, or it was not sent after the Upload stopped (A8). */
+    /** Whether it reached the Budget App is not known (A8). */
     data class Unknown(override val position: Int) : OutcomeToStore
 
     /**
