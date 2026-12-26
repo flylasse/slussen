@@ -545,7 +545,15 @@ class UC005ReviewTransfersPersistenceIT {
             ),
         )
         val read = storage.comparisons.comparisonDataOf(setOf(household.budget)).sentRecords
-        assertEquals(listOf(StoredSentRecord(paid.id, household.budgetAccounts.getValue("Checking"), sentAsTransfer = true, outcome = SentRecordOutcome.Rejected)), read)
+        assertEquals(
+            listOf(
+                StoredSentRecord(
+                    paid.id, household.budgetAccounts.getValue("Checking"), sentAsTransfer = true, outcome = SentRecordOutcome.Rejected,
+                    importIdentifier = paid.importIdentifier, sentAt = now, id = record, uploadPlanId = plan,
+                ),
+            ),
+            read,
+        )
         assertEquals(TransferOutcome.Stored(TransferDecision.Held, lonely = false, kept = null, detectedAgain = true), decide(storage, household, paid.id, TransferChoice.Hold).answer)
 
         uploads.updateSentRecord(uploads.sentRecord(record)!!.copy(outcome = SentRecordOutcome.Written.text, budgetAppReference = "ynab-tx-0001"))

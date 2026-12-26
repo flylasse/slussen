@@ -22,7 +22,6 @@ import slussen.core.port.DeliveredTransaction
 import slussen.core.port.DeliveredTransactions
 import slussen.core.port.FetchOutcome
 import slussen.core.port.FetchResultOutcome
-import slussen.core.port.FirstUploadMatchingCause
 import slussen.core.port.NewBankAccount
 import slussen.core.port.NewFetch
 import slussen.core.port.ReviewDecisionWrite
@@ -36,7 +35,6 @@ import slussen.core.port.StartedBy
 import slussen.core.port.TransactionStatus
 import slussen.core.port.TransferCounterpartState
 import slussen.core.port.UploadPlanState
-import slussen.persistence.main.FirstUploadMatchingEntity
 import slussen.persistence.main.SentRecordEntity
 import slussen.persistence.main.UploadPlanEntity
 import slussen.pluginapi.budgetapp.BudgetAppTransactionRead
@@ -229,7 +227,6 @@ class UC003ComparisonWithSentRecordsPersistenceIT {
     fun comparedAtIsFilledOnlyWhenGiven() = runBlocking {
         val storage = SlussenStorage.open(DeviceFiles.context, clock)
         val (budget, _, _) = household(storage)
-        storage.main.firstUploadMatching().insert(FirstUploadMatchingEntity(cause = FirstUploadMatchingCause.NewInstallation.text, openedAt = now.minusSeconds(7200), comparedAt = null, confirmedAt = null))
         storage.comparisons.applyChangeSet(BudgetReadToStore(budget, null, emptyList(), ChangeCursor("1"), emptyMap(), now))
 
         storage.comparisons.applyComparison(setOf(budget)) { data -> ComparisonRules.conclude(data, windows) }

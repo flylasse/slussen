@@ -63,9 +63,9 @@ class UC008CheckImportStatusScreenIT {
         onNodeWithText("comes with Uploads in a later version", substring = true).assertDoesNotExist()
         onNodeWithText("Start First Upload Matching").assertIsEnabled().performClick()
         assertEquals(true, started)
-        // P9-14: the Fetch stays offered with what it does: it compares with the Budget App.
+        // P9-14: the Fetch stays offered, and the explanation says that fetching works as usual.
         onNodeWithText("Fetch all Data Providers").assertIsEnabled()
-        onNodeWithText("A Fetch brings in the Bank Transactions and compares them with", substring = true).assertExists()
+        onNodeWithText("etching works as usual", substring = true).assertExists()
     }
 
     @Test
@@ -286,8 +286,9 @@ class UC008CheckImportStatusScreenIT {
             }
         }
 
-        onNode(hasScrollAction()).performScrollToNode(hasText("Bank Transactions and their statuses ›"))
-        onAllNodesWithText("Bank Transactions and their statuses ›").onFirst().performClick()
+        // Kestrel Checking has Bank Transactions that wait for a Review Decision, so its line says so (Texts.openBankAccount).
+        onNode(hasScrollAction()).performScrollToNode(hasText("waiting for your Review Decision ›", substring = true))
+        onAllNodesWithText("waiting for your Review Decision ›", substring = true).onFirst().performClick()
         assertEquals(scenario.bankAccount("Kestrel Checking"), opened)
         onNodeWithText("Household → Budget Account Checking · Kestrel Bank · Kestrel Feeds").assertExists()
         onNodeWithText("Newest first · 2026-09-29 to 2026-10-16").assertExists()

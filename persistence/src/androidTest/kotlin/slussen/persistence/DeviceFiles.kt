@@ -17,5 +17,12 @@ object DeviceFiles {
         }
     }
 
+    /**
+     * The First Upload Matching every new installation opens (UC-006 BR-017), confirmed as planted data, for a test of the
+     * rules that hold only while none is open (UC-003 BR-006).
+     */
+    fun plantConfirmedFirstUploadMatching(storage: SlussenStorage) =
+        storage.main.openHelper.writableDatabase.execSQL("UPDATE recovery_check SET compared_at = opened_at, confirmed_at = opened_at")
+
     fun everyFileUnder(directory: File): List<File> = directory.walkTopDown().filter { it.isFile }.toList()
 }

@@ -80,7 +80,7 @@ class UC008LastGoodCopyPersistenceIT {
 
     @Test
     @UseCase(id = "UC-008", scenario = "A1: Stored Data Cannot Be Read", requirements = ["NFR-005"])
-    @DisplayName("E-02: a last good copy whose write fails leaves the previous one in place, the start goes on, and the next start removes the leftover temporary file")
+    @DisplayName("E-02: a last good copy whose write fails leaves the previous one in place with the partial copy deleted at once, the start goes on, and the next start removes a temporary file left by a process that ended")
     fun aFailedCopyKeepsThePreviousOne() = runBlocking {
         started().close()
         started().also { it.main.openHelper.writableDatabase.execSQL("UPDATE coordinator_state SET state_version = 7") }.close()
@@ -101,7 +101,8 @@ class UC008LastGoodCopyPersistenceIT {
 
         assertEquals(StartKind.Normal, outcome.kind)
         assertEquals(7L, stateVersionIn(lastGood))
-        assertTrue(lastGoodTemporary.exists())
+        assertFalse(lastGoodTemporary.exists(), "the partial copy is deleted at once")
+        lastGoodTemporary.writeText("a partial copy left by a process that ended")
         started().close()
         assertFalse(lastGoodTemporary.exists())
         assertEquals(8L, stateVersionIn(lastGood))
@@ -109,12 +110,11 @@ class UC008LastGoodCopyPersistenceIT {
 
     @Test
     @UseCase(id = "UC-008", scenario = "A1: Stored Data Cannot Be Read", businessRules = ["BR-009"], requirements = ["NFR-005"])
-    @DisplayName("E-03: slussen.db with a planted unknown Values text is set aside unchanged with its journal, the last good copy is used, the part is named and a First Upload Matching of cause Last Good Copy opens")
+    @DisplayName("E-03: slussen.db with a planted unknown Values text is set aside unchanged, the last good copy is used, the part is named and a First Upload Matching of cause Last Good Copy opens")
     fun anUnknownValuesTextStartsFromTheLastGoodCopy() = runBlocking {
         started().close()
         started().close()
         SQLiteDatabase.openDatabase(mainFile.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.execSQL("UPDATE coordinator_state SET mode = 'Mystery'") }
-        File(mainFile.path + "-journal").writeText("a leftover journal")
         val planted = mainFile.readBytes()
 
         val storage = started()
@@ -126,7 +126,6 @@ class UC008LastGoodCopyPersistenceIT {
         assertEquals(CoordinatorMode.Normal, storage.coordinator.mode())
         val kept = setAside(mainFile.parentFile!!, "slussen.db").single()
         assertTrue(kept.readBytes().contentEquals(planted), "the original is kept unchanged")
-        assertEquals("a leftover journal", setAside(mainFile.parentFile!!, "slussen.db-journal").single().readText())
         storage.close()
     }
 
@@ -135,7 +134,11 @@ class UC008LastGoodCopyPersistenceIT {
     @DisplayName("E-03 (S-13): a damaged journal.db and a damaged device.db are kept unchanged and named, and open no First Upload Matching and block no Upload")
     fun damagedJournalAndDeviceOpenNoFirstUploadMatching() = runBlocking {
         started().close()
-        val openBefore = started().let { storage -> storage.firstUploadMatching.openChecks().size.also { storage.close() } }
+        val openBefore = started().let { storage ->
+            // Room makes journal.db at its first use.
+            storage.journal.openHelper.writableDatabase
+            storage.firstUploadMatching.openChecks().size.also { storage.close() }
+        }
         val journal = SlussenDatabases.journalFile(context)
         val device = SlussenDatabases.deviceFile(context)
         listOf(journal, device).forEach { file ->

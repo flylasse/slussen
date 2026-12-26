@@ -29,6 +29,7 @@ import slussen.core.port.PlanStored
 import slussen.core.port.PlannedEligibleTransaction
 import slussen.core.port.SentRecordOutcome
 import slussen.core.port.StartedBy
+import slussen.core.port.TransactionStatus
 import slussen.core.port.UploadKind
 import slussen.core.port.UploadPlanItem
 import slussen.core.port.UploadPlanState
@@ -99,6 +100,8 @@ class UC006UploadPlanPersistenceIT {
             now.minusSeconds(86400),
         )
         val budget = storage.connections.budgets().single()
+        // Only an Import Identifier made with the Bank Account's identifier key is ever planned (ADR-008 §2a).
+        val key = slussen.core.identity.IdentifierKeys.generated("6f1c2a4e-0b7d-4c1e-9a55-2f8e3b1c0d4a")
         val added = storage.connections.addBankAccount(
             NewBankAccount(
                 generatedIdentifier = "6f1c2a4e-0b7d-4c1e-9a55-2f8e3b1c0d4a",
@@ -116,7 +119,7 @@ class UC006UploadPlanPersistenceIT {
                 identifiedAt = now.minusSeconds(86400),
                 startDate = null,
                 budgetAccountId = budget.budgetAccounts.single { it.name == "Checking" }.id,
-                importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("6f1c2a4e-0b7d-4c1e-9a55-2f8e3b1c0d4a"),
+                importIdentifierKey = key,
             ),
         ) as AddOutcome.Added
         val fetch = storage.fetches.recordFetch(NewFetch(feeds, now.minusSeconds(3600), StartedBy.Operator, FetchOutcome.Fetched), keep = 60)
@@ -124,7 +127,7 @@ class UC006UploadPlanPersistenceIT {
             BankAccountDelivery(
                 fetch, added.bankAccountId, FetchResultOutcome.Fetched, 1, balance = null,
                 transactions = DeliveredTransactions(
-                    "example-feeds", null, now.minusSeconds(3600), listOf(DeliveredTransaction("TX-1", oct14, Amount(-50000), usd, "ONLINE TRANSFER", null)), emptyList(),
+                    "example-feeds", key, now.minusSeconds(3600), listOf(DeliveredTransaction("TX-1", oct14, Amount(-50000), usd, "KESTREL GROCERY", null)), emptyList(),
                 ),
             ),
         )
@@ -150,7 +153,7 @@ class UC006UploadPlanPersistenceIT {
         items = listOf(
             UploadPlanItem(
                 position = 1, kind = UploadWriteKind.Create, storedBankTransaction = transaction, budgetAccountId = account,
-                importIdentifier = "SL:invented:0", occurrence = 0, bookedDate = oct14, amount = Amount(-50000), payeeSent = "ONLINE TRANSFER",
+                importIdentifier = "SL:invented:0", occurrence = 0, bookedDate = oct14, amount = Amount(-50000), payeeSent = "KESTREL GROCERY",
                 memoSent = null, cleared = false,
             ),
         ),
@@ -163,8 +166,9 @@ class UC006UploadPlanPersistenceIT {
     @DisplayName("BR-002, BR-003 (O-6): the plan worked out by the rules is stored Awaiting Confirmation with its header line holding state_version and the Budget's cursor, its Eligible Transactions and its items, the mode Plan Open for it, all read back after a restart of the storage; no state_version is raised")
     fun aPlanIsStoredWithItsHeaderAndItems() = runBlocking {
         val storage = SlussenStorage.open(DeviceFiles.context, clock)
-        val (budget, _, transaction) = household(storage)
+        val (budget, bankAccount, transaction) = household(storage)
         compared(storage, budget)
+        assertEquals(TransactionStatus.New, storage.fetches.bankTransactionsOf(bankAccount).single().status)
         val version = stateVersion(storage)
 
         val stored = storage.uploads.preparePlan(budget, replacing = null) { ground -> UploadPlanRules.plan(ground, terms(budget)) }

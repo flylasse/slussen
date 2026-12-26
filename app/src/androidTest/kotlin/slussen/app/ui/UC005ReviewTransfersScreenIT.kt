@@ -79,6 +79,8 @@ class UC005ReviewTransfersScreenIT {
         onNode(hasScrollAction()).performScrollToNode(hasText("Checking? → Rewards Card"))
         onNodeWithText("Checking? → Rewards Card").performClick()
         onNodeWithText("Pinecrest Rewards Card has no Funded By, so its paying side is only proposed.").assertExists()
+        // Close stands below the fold of a Guessed Transfer's details.
+        onNode(hasScrollAction()).performScrollToNode(hasText("Close"))
         onNodeWithText("Close").performClick()
         onNodeWithText("Transfers in Household: 4 · of them Guessed Transfers: 2").assertExists()
     }

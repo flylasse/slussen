@@ -136,7 +136,7 @@ class UC010AdjustSettingsPersistenceIT {
 
     @Test
     @UseCase(id = "UC-010", scenario = "Main Success Scenario", businessRules = ["BR-012"])
-    @DisplayName("BR-012, UC-003 BR-016 (S-B-116 amended, proposed): a read of the read period stores how far back it reached; at the next start, in O-11's transaction, a served Budget whose stored read reaches back less than the read period now asks for, or is not known to, owes the read, with state_version raised; one that reaches far enough, or is not served, owes nothing; a start under the same period changes nothing")
+    @DisplayName("BR-012, UC-003 BR-016 (S-B-116 amended, proposed): a read of the read period stores how far back it reached; at the next start, in O-11's transaction, every Budget read before, served or not while a First Upload Matching is open, whose stored read reaches back less than the read period now asks for, or is not known to, owes the read, with state_version raised; one that reaches far enough, or was never read, owes nothing; a start under the same period changes nothing")
     fun aStartUnderALongerReadPeriodOwesTheRead() = runBlocking {
         val storage = SlussenStorage.open(DeviceFiles.context, clock)
         val ids = budgets(storage)
@@ -158,7 +158,8 @@ class UC010AdjustSettingsPersistenceIT {
         val longer = SlussenStorage.open(DeviceFiles.context, clock)
         longer.registry.reconcile(emptyList(), emptyList(), ReadPeriodAtStart({ settings -> settings.fileUploadWindowDays + 14 }, now))
         assertTrue(longer.comparisons.periodReadOwed(household))
-        assertFalse(longer.comparisons.periodReadOwed(ids.getValue("Old Fund")), "a Budget not served owes it once served again")
+        assertTrue(longer.comparisons.periodReadOwed(ids.getValue("Old Fund")), "a Budget not served owes it while a First Upload Matching is open")
+        assertFalse(longer.comparisons.periodReadOwed(ids.getValue("Summer House")), "a Budget never read owes none")
         assertNull(longer.comparisons.changeCursorOf(ids.getValue("Summer House")))
         longer.close()
     }

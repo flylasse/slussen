@@ -92,9 +92,10 @@ class UC008FirstUploadMatchingPersistenceIT {
 
         storage.comparisons.applyChangeSet(BudgetReadToStore(ids.getValue("Old Fund"), null, emptyList(), ChangeCursor("c-old-2"), emptyMap(), now))
         storage.comparisons.applyChangeSet(BudgetReadToStore(ids.getValue("Household"), null, emptyList(), ChangeCursor("c-household-2"), emptyMap(), now))
-        comparedEveryBudget(storage, ids)
+        // A read that becomes owed undoes the Comparison (UC-008 BR-009), so it runs again before the confirmation.
         storage.comparisons.owePeriodRead(ids.getValue("Old Fund"))
         storage.comparisons.owePeriodRead(ids.getValue("Household"))
+        comparedEveryBudget(storage, ids)
         val before = storage.stateVersion()
 
         val confirmed = storage.firstUploadMatching.confirmChecks(now) as ChecksConfirmed.Confirmed

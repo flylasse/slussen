@@ -101,7 +101,7 @@ class UC003FirstUploadMatchingReadsPersistenceIT {
 
     @Test
     @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-016", "BR-019"])
-    @DisplayName("UC-010 step 5, UC-003 BR-016 (review C3): a longer read period owes the read of every Budget with a cursor while a First Upload Matching is open and clears its compared_at; once confirmed, only of the served Budgets")
+    @DisplayName("UC-010 step 5, UC-003 BR-016 (review C3): a longer read period owes the read of every Budget with a cursor while a First Upload Matching is open and clears its compared_at; once confirmed, it opens a new one with every cursor deleted, so that none owes a read (S-B-104)")
     fun aLongerReadPeriodOwesTheReadOfABudgetNotServedOnlyWhileOneIsOpen() = runBlocking {
         val storage = SlussenStorage.open(DeviceFiles.context, clock)
         val ids = readOnce(storage)
@@ -121,8 +121,11 @@ class UC003FirstUploadMatchingReadsPersistenceIT {
 
         storage.settings.store(SettingChange(SettingValue.Number(NumberSetting.FileUploadWindow, 150), SettingFollowUp.PeriodReadOwed))
 
-        assertFalse(storage.comparisons.periodReadOwed(ids.getValue("Old Fund")))
-        assertTrue(storage.comparisons.periodReadOwed(ids.getValue("Household")))
+        assertEquals(listOf(FirstUploadMatchingCause.ReadPeriodLengthened), storage.firstUploadMatching.openChecks().map { it.cause })
+        ids.values.forEach { budget ->
+            assertNull(storage.comparisons.changeCursorOf(budget))
+            assertFalse(storage.comparisons.periodReadOwed(budget))
+        }
         storage.close()
     }
 

@@ -254,6 +254,7 @@ class UC003CompareWithTheBudgetAppPersistenceIT {
     fun conclusionsAreStoredFromTheCopy() = runBlocking {
         val storage = SlussenStorage.open(DeviceFiles.context, clock)
         val (budget, checking) = household(storage)
+        DeviceFiles.plantConfirmedFirstUploadMatching(storage)
         assertEquals(listOf(null, null), storage.fetches.bankTransactionsOf(checking).map { it.status })
         storage.comparisons.applyChangeSet(BudgetReadToStore(budget, null, listOf(read("ynab-1", -42500)), ChangeCursor("1"), emptyMap(), now))
 
