@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import slussen.app.ui.Formats
+import slussen.app.ui.BalancesUi
+import slussen.app.ui.CardChip
 import slussen.app.ui.ReadAgain
 import slussen.app.ui.Texts
 import slussen.app.ui.UiServices
@@ -62,19 +64,17 @@ data class BankAccountCard(
     /** The Bank Account the card opens (`budget.html` → `bank-account.html`). */
     val bankAccountId: Long,
     val name: String,
-    val type: String,
+    /** Its type, and what of it is not yet uploaded or waits for a decision (BR-003, S-B-137). */
+    val chips: List<CardChip>,
     val health: String,
     val freshness: String,
-    val counts: String,
-    val balance: String,
+    val balances: BalancesUi,
     val blocked: List<BlockedLine>,
     /** UC-001 A21: the balance its last Fetch reported in another currency, or null. */
     val balanceNotice: String? = null,
     /** UC-008 A2 (UX-24): the remedy of an outdated Account Balance, a Fetch of its Data Provider; null otherwise. */
     val balanceRemedy: String? = null,
-    /** The line that opens its screen: where what waits for its Review Decision is decided, when something does (UC-004). */
-    val opens: String = Texts.OPEN_BANK_TRANSACTIONS,
-    /** UC-005 (review B6 F8): its Bank Transactions in Guessed Transfers, which are decided in the Transfers; null while none is. */
+    /** UC-005 (review B6 F8): the way to the Transfers, where its Guessed Transfers are decided; null while it has none. */
     val inTransfers: String? = null,
 )
 
@@ -243,21 +243,20 @@ class BudgetViewModel(private val services: UiServices, private val budgetId: Lo
                     )
                 },
                 bankAccounts = workspace.bankAccounts.map { account ->
+                    val guessed = guessedByBankAccount[account.bankAccountId] ?: 0
                     BankAccountCard(
                         bankAccountId = account.bankAccountId,
                         name = account.name,
-                        type = formats.type(account.type),
+                        // UX-27 (review B6 F8): of what waits, the Transfer Legs of Guessed Transfers are decided in the Transfers, the rest on the Bank Account.
+                        chips = Texts.cardChips(formats.type(account.type), account.notYetUploaded, account.notComparedYet, guessed, account.balance),
                         health = if (account.fileFormatId != null) Texts.fileHealth(account.health, formats) else Texts.health(account.health, formats),
                         freshness = if (account.fileFormatId != null) FileImportTexts.freshness(account.freshness, formats) else freshness(account.freshness, formats),
-                        counts = Texts.counts(account.notYetUploaded, account.notComparedYet),
-                        balance = Texts.balance(account.balance, formats, now),
+                        balances = Texts.balances(account.balance, formats, now),
                         blocked = lines(account.blocked, account.dataProviderId?.let(ServiceKey::dataProvider)) +
                             notListedLine(account.bankAccountId in notListed, account.name, workspace.budgetAppName),
                         balanceNotice = account.balanceInOtherCurrency?.let { Texts.balanceInOtherCurrencyNotice(it, formats) },
                         balanceRemedy = Texts.balanceRemedy(account.balance),
-                        // UX-27 (review B6 F8): of what waits, the Transfer Legs of Guessed Transfers are decided in the Transfers, the rest on the Bank Account.
-                        opens = Texts.openBankAccount((account.notYetUploaded.waitingForDecision - (guessedByBankAccount[account.bankAccountId] ?: 0)).coerceAtLeast(0)),
-                        inTransfers = Texts.inGuessedTransfers(guessedByBankAccount[account.bankAccountId] ?: 0),
+                        inTransfers = Texts.DECIDE_IN_THE_TRANSFERS.takeIf { guessed > 0 },
                     )
                 },
                 // UC-008 BR-003: What is counted here though its Bank Account moved on, so that the counts equal the sum of the lines.

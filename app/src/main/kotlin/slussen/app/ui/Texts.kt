@@ -46,9 +46,6 @@ import java.time.Instant
 
 /** The texts the screens show for the core's results, in Slussen's glossary terms. */
 object Texts {
-    /** UC-008 step 5: the line of a Bank Account card that opens its own screen (`budget.html` → `bank-account.html`). */
-    const val OPEN_BANK_TRANSACTIONS = "Bank Transactions and their statuses ›"
-
     /**
      * UC-008 BR-003, UC-004, UC-005: where the transactions waiting for a decision are decided, on a Budget tab; null while
      * none waits.
@@ -70,19 +67,29 @@ object Texts {
     fun decideOnOverview(waiting: Int, budgetName: String): String? =
         if (waiting == 0) null else "Waiting for your decision: open $budgetName to decide."
 
-    /** UC-008 step 5: the line of a Bank Account card that opens its own screen, where what waits for a decision is decided. */
-    fun openBankAccount(waiting: Int): String = when (waiting) {
-        0 -> OPEN_BANK_TRANSACTIONS
-        1 -> "Decide on the 1 waiting for your Review Decision ›"
-        else -> "Decide on the $waiting waiting for your Review Decision ›"
+    /**
+     * UC-008 BR-003 (`budget.html#household`, S-B-137): the chips of a Bank Account's card, its type first. The
+     * [guessedLegs] of what waits are decided in the Transfers (UC-005), the rest on the Bank Account (UC-004). A count
+     * of none is left out, unless the card would then say nothing of what is to upload.
+     */
+    fun cardChips(type: String, counts: NotYetUploaded, notComparedYet: Int, guessedLegs: Int, balance: BalanceComparison): List<CardChip> {
+        val waiting = (counts.waitingForDecision - guessedLegs).coerceAtLeast(0)
+        val said = listOfNotNull(
+            CardChip("Eligible ${counts.eligible}", ChipTone.Good).takeIf { counts.eligible > 0 },
+            CardChip("Waiting for a decision: $waiting", ChipTone.Attention).takeIf { waiting > 0 },
+            CardChip("Guessed Transfer $guessedLegs", ChipTone.Attention).takeIf { guessedLegs > 0 },
+            CardChip("Not compared yet: $notComparedYet", ChipTone.Plain).takeIf { notComparedYet > 0 },
+            CardChip("Balances match", ChipTone.Good).takeIf { balancesMatch(balance) },
+        )
+        return listOf(CardChip(type, ChipTone.Plain)) + said.ifEmpty { listOf(CardChip("Eligible 0", ChipTone.Plain)) }
     }
 
-    /** UC-005, UX-27: a Bank Account's Bank Transactions in Guessed Transfers, decided in the Transfers; null while none is. */
-    fun inGuessedTransfers(legs: Int): String? = when (legs) {
-        0 -> null
-        1 -> "1 in a Guessed Transfer waits for your Transfer Decision: open the Transfers ›"
-        else -> "$legs in Guessed Transfers wait for your Transfer Decision: open the Transfers ›"
-    }
+    /** UC-008 BR-005: only a difference that is shown and is zero says that the balances match. */
+    private fun balancesMatch(balance: BalanceComparison): Boolean =
+        balance is BalanceComparison.Compared && balance.difference.thousandths == 0L
+
+    /** UC-005, UX-27: the way from a Bank Account's card to the Transfers, where its Guessed Transfers are decided. */
+    const val DECIDE_IN_THE_TRANSFERS = "Decide in the Transfers ›"
 
     /** UC-008 BR-006, BR-009: the Blocked Reason of First Upload Matching. */
     const val UPLOADS_WAIT_FOR_FIRST_UPLOAD_MATCHING = "Uploads wait for First Upload Matching"
@@ -822,38 +829,67 @@ object Texts {
 
     /**
      * The Account Balance next to its Budget Account's balance: the Bank balance as of the time the Data Provider reported
-     * it, the Budget Account balance read at the time of the Budget App's read (UX-08).
+     * it, the Budget Account balance read at the time of the Budget App's read (UX-08), and what is said of a difference
+     * that is hidden or cannot be shown (UC-008 A2, A3, A4).
      */
-    fun balance(balance: BalanceComparison, formats: Formats, now: Instant): String {
-        fun bank(amount: Amount, at: Instant?) = "Bank balance ${formats.amount(amount)}" + (at?.let { " as of ${formats.moment(it, now)}" } ?: "")
-        fun budgetAccount(amount: Amount, at: Instant?) =
-            "Budget Account balance ${formats.amount(amount)}" + (at?.let { " read ${formats.moment(it, now)}" } ?: "")
+    fun balances(balance: BalanceComparison, formats: Formats, now: Instant): BalancesUi {
+        fun bank(amount: Amount, at: Instant?) = BalanceLine("Bank balance", formats.amount(amount), at?.let { "as of ${formats.moment(it, now)}" })
+        fun budgetAccount(amount: Amount?, at: Instant?) =
+            if (amount == null) BalanceLine("Budget Account balance", NOT_KNOWN, null, known = false)
+            else BalanceLine("Budget Account balance", formats.amount(amount), at?.let { "read ${formats.moment(it, now)}" })
         return when (balance) {
-            is BalanceComparison.Compared -> listOf(
-                bank(balance.accountBalance, balance.accountBalanceReadAt),
-                budgetAccount(balance.budgetAccountBalance, balance.budgetAccountBalanceReadAt),
-                "Difference ${formats.difference(balance.difference)}",
-            ).joinToString(" · ")
-            is BalanceComparison.Outdated -> listOf(
-                bank(balance.accountBalance, balance.accountBalanceReadAt),
-                balance.budgetAccountBalance?.let { budgetAccount(it, balance.budgetAccountBalanceReadAt) } ?: "Budget Account balance not known",
-                "Account Balance outdated · difference hidden",
-            ).joinToString(" · ")
-            is BalanceComparison.CurrencyMismatch ->
+            is BalanceComparison.Compared -> BalancesUi(
+                listOf(
+                    bank(balance.accountBalance, balance.accountBalanceReadAt),
+                    budgetAccount(balance.budgetAccountBalance, balance.budgetAccountBalanceReadAt),
+                    BalanceLine("Difference", formats.difference(balance.difference), null),
+                ),
+            )
+            is BalanceComparison.Outdated -> BalancesUi(
+                listOf(
+                    bank(balance.accountBalance, balance.accountBalanceReadAt),
+                    budgetAccount(balance.budgetAccountBalance, balance.budgetAccountBalanceReadAt),
+                ),
+                "Account Balance outdated · difference hidden", warns = true,
+            )
+            is BalanceComparison.CurrencyMismatch -> BalancesUi(
+                emptyList(),
                 "Bank Account in ${balance.bankAccountCurrency.code}, Budget in ${balance.budgetCurrency.code} · " +
-                    "currency mismatch · difference hidden"
-            is BalanceComparison.NotKnown -> listOf(
-                balance.accountBalance?.takeIf { balance.accountBalanceKnown }?.let { bank(it, balance.accountBalanceReadAt) }
-                    ?: "Account Balance not known",
-                balance.budgetAccountBalance?.takeIf { balance.budgetAccountBalanceKnown }?.let { budgetAccount(it, balance.budgetAccountBalanceReadAt) }
-                    ?: "Budget Account balance not known",
+                    "currency mismatch · difference hidden",
+                warns = true,
+            )
+            is BalanceComparison.NotKnown -> BalancesUi(
+                listOf(
+                    balance.accountBalance?.takeIf { balance.accountBalanceKnown }?.let { bank(it, balance.accountBalanceReadAt) }
+                        ?: BalanceLine("Account Balance", NOT_KNOWN, null, known = false),
+                    budgetAccount(balance.budgetAccountBalance?.takeIf { balance.budgetAccountBalanceKnown }, balance.budgetAccountBalanceReadAt),
+                ),
                 "no difference shown",
-            ).joinToString(" · ")
+            )
         }
     }
+
+    /** The [balances] in one line, as the Bank Account's own screen shows them. */
+    fun balance(balance: BalanceComparison, formats: Formats, now: Instant): String = balances(balance, formats, now).let { shown ->
+        (shown.lines.map { listOfNotNull(it.name, it.value, it.time).joinToString(" ") } + listOfNotNull(shown.note)).joinToString(" · ")
+    }
+
+    private const val NOT_KNOWN = "not known"
 
     /** UC-008 A2 (UX-24): the remedy of an outdated Account Balance, a Fetch of its Data Provider and nothing else; else null. */
     fun balanceRemedy(balance: BalanceComparison): String? = (balance as? BalanceComparison.Outdated)?.let {
         "Fetch ${it.dataProviderName?.let { name -> "to ask $name" } ?: "again"} for a newer one; nothing else is needed."
     }
 }
+
+/** What a chip of a card says by its colour, beside its words. */
+enum class ChipTone { Plain, Good, Attention }
+
+/** A chip of a Bank Account's card (`budget.html`). */
+data class CardChip(val text: String, val tone: ChipTone)
+
+/** One balance, or the difference, with the time it was read; [known] false where the value says that it is not known. */
+data class BalanceLine(val name: String, val value: String, val time: String?, val known: Boolean = true)
+
+/** The balances of a Bank Account (UC-008 step 7), and the [note] on a difference that is hidden or not shown; it [warns] when something is wrong with it. */
+data class BalancesUi(val lines: List<BalanceLine>, val note: String? = null, val warns: Boolean = false)

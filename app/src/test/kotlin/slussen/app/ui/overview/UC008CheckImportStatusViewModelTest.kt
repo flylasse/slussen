@@ -8,6 +8,13 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import slussen.app.ui.BalanceLine
+import slussen.app.ui.BalancesUi
+import slussen.app.ui.CardChip
+import slussen.app.ui.ChipTone
+import slussen.app.ui.Texts
+import slussen.core.status.BalanceComparison
+import slussen.core.status.NotYetUploaded
 import slussen.app.ui.MainDispatcherExtension
 import slussen.app.ui.UiFixture
 import slussen.app.ui.budget.BudgetViewModel
@@ -404,8 +411,18 @@ class UC008CheckImportStatusViewModelTest {
         assertEquals("Source Health: Failed 2026-10-15 13:00 · Fetch Schedule", source.health)
         assertEquals("Freshness: data as of 2026-10-14 08:00", source.freshness)
         val account = ui.bankAccounts.single()
-        assertEquals("Bank balance 5,135.28 as of 13:00 · Budget Account balance 4,140.05 read 14:00 · Difference +995.23", account.balance)
-        assertEquals("Checking", account.type)
+        assertEquals(
+            BalancesUi(
+                listOf(
+                    BalanceLine("Bank balance", "5,135.28", "as of 13:00"),
+                    BalanceLine("Budget Account balance", "4,140.05", "read 14:00"),
+                    BalanceLine("Difference", "+995.23", null),
+                ),
+            ),
+            account.balances,
+        )
+        // S-B-137: with nothing to upload and balances that differ, the card says that nothing is Eligible, and not that they match.
+        assertEquals(listOf(CardChip("Checking", ChipTone.Plain), CardChip("Eligible 0", ChipTone.Plain)), account.chips)
     }
 
     @Test
@@ -418,8 +435,12 @@ class UC008CheckImportStatusViewModelTest {
         val account = BudgetViewModel(fixture.services, budgetId("Household")).also { it.load() }.state.value!!.bankAccounts.single()
 
         assertEquals(
-            "Bank balance 5,135.28 as of 10-13 22:00 · Budget Account balance 4,140.05 read 14:00 · Account Balance outdated · difference hidden",
-            account.balance,
+            BalancesUi(
+                listOf(BalanceLine("Bank balance", "5,135.28", "as of 10-13 22:00"), BalanceLine("Budget Account balance", "4,140.05", "read 14:00")),
+                "Account Balance outdated · difference hidden",
+                warns = true,
+            ),
+            account.balances,
         )
         assertEquals("Fetch to ask Kestrel Feeds for a newer one; nothing else is needed.", account.balanceRemedy)
     }
@@ -432,8 +453,35 @@ class UC008CheckImportStatusViewModelTest {
 
         val account = BudgetViewModel(fixture.services, budgetId("Household")).also { it.load() }.state.value!!.bankAccounts.single()
 
-        assertEquals("Account Balance not known · Budget Account balance 4,140.05 read 14:00 · no difference shown", account.balance)
+        assertEquals(
+            BalancesUi(
+                listOf(BalanceLine("Account Balance", "not known", null, known = false), BalanceLine("Budget Account balance", "4,140.05", "read 14:00")),
+                "no difference shown",
+            ),
+            account.balances,
+        )
         assertNull(account.balanceRemedy)
+    }
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "Main Success Scenario", businessRules = ["BR-005"])
+    @DisplayName("Step 7, BR-005 (S-B-137): the card says that the balances match at a shown difference of zero, and never when they differ by less than is shown, when the Account Balance is outdated, not known or in another currency")
+    fun balancesMatchOnlyAtAShownDifferenceOfZero() {
+        val now = slice.clock.instant()
+        val balance = amount(4140, 50)
+        fun chips(comparison: BalanceComparison) = Texts.cardChips("Checking", NotYetUploaded(0, 0), 0, 0, comparison)
+
+        assertEquals(
+            listOf(CardChip("Checking", ChipTone.Plain), CardChip("Balances match", ChipTone.Good)),
+            chips(BalanceComparison.Compared(balance, balance, slussen.pluginapi.value.Amount(0), now, now)),
+        )
+        listOf(
+            BalanceComparison.Compared(amount(4140, 54), balance, slussen.pluginapi.value.Amount(4), now, now),
+            BalanceComparison.Outdated(balance, balance, now, now),
+            BalanceComparison.NotKnown(false, true, null, balance),
+            BalanceComparison.NotKnown(false, false, null, null),
+            BalanceComparison.CurrencyMismatch(USD, slussen.pluginapi.value.CurrencyCode("EUR")),
+        ).forEach { assertEquals(listOf("Checking", "Eligible 0"), chips(it).map(CardChip::text), it.toString()) }
     }
 
     @Test
@@ -479,7 +527,8 @@ class UC008CheckImportStatusViewModelTest {
         val account = ui.bankAccounts.single()
         assertEquals("Source Health: Fetched 2026-10-15 14:00 · started by you", account.health)
         assertEquals("Freshness: data as of 2026-10-15 14:00", account.freshness)
-        assertEquals("Bank balance 5,135.28 as of 14:00 · Budget Account balance 4,140.05 read 14:00 · Difference +995.23", account.balance)
+        assertEquals(listOf("as of 14:00", "read 14:00", null), account.balances.lines.map { it.time })
+        assertEquals(listOf("5,135.28", "4,140.05", "+995.23"), account.balances.lines.map { it.value })
         assertTrue(account.blocked.isEmpty())
         assertEquals("Source Health: Fetched 2026-10-15 14:00 · started by you", ui.sources.single().health)
         // UC-006 step 1 (`budget.html`): Review Upload Plan replaces the line of the version without Uploads.

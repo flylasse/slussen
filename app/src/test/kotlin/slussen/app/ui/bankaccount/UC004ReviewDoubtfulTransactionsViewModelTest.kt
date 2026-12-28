@@ -354,18 +354,22 @@ class UC004ReviewDoubtfulTransactionsViewModelTest {
             tab().decide,
         )
         // Review B6 F8: a card counts only what its Bank Account screen decides, and leads to the Transfers for its Guessed Transfers.
-        assertEquals("Decide on the 5 waiting for your Review Decision ›", tab().bankAccounts.single { it.name == "Kestrel Checking" }.opens)
-        assertEquals("1 in a Guessed Transfer waits for your Transfer Decision: open the Transfers ›", tab().bankAccounts.single { it.name == "Kestrel Checking" }.inTransfers)
-        assertEquals("Bank Transactions and their statuses ›", tab().bankAccounts.single { it.name == "Pinecrest Rewards Card" }.opens)
-        assertEquals("2 in Guessed Transfers wait for your Transfer Decision: open the Transfers ›", tab().bankAccounts.single { it.name == "Pinecrest Rewards Card" }.inTransfers)
-        assertEquals("Bank Transactions and their statuses ›", tab().bankAccounts.single { it.name == "Kestrel Reserve" }.opens)
-        assertNull(tab().bankAccounts.single { it.name == "Kestrel Reserve" }.inTransfers)
+        // S-B-137: the whole card leads there, and its chips say what waits.
+        fun chips(name: String) = tab().bankAccounts.single { it.name == name }.chips.map { it.text }
+        fun toTransfers(name: String) = tab().bankAccounts.single { it.name == name }.inTransfers
+        val checking = chips("Kestrel Checking")
+        assertEquals(listOf("Waiting for a decision: 5", "Guessed Transfer 1", "Not compared yet: 1"), checking.drop(2))
+        assertEquals("Decide in the Transfers ›", toTransfers("Kestrel Checking"))
+        assertEquals(listOf("Guessed Transfer 2"), chips("Pinecrest Rewards Card").filterNot { it.startsWith("Eligible") }.drop(1))
+        assertEquals("Decide in the Transfers ›", toTransfers("Pinecrest Rewards Card"))
+        assertTrue(chips("Kestrel Reserve").none { it.startsWith("Waiting") || it.startsWith("Guessed") })
+        assertNull(toTransfers("Kestrel Reserve"))
         val overview = OverviewViewModel(fixture.services).also { it.load() }
         assertEquals("Waiting for your decision: open Household to decide.", overview.state.value!!.budgets.single { it.name == "Household" }.decide)
 
         checking(open = "possible").choose(ReviewChoice.ImportAnyway)
 
-        assertEquals("Decide on the 4 waiting for your Review Decision ›", tab().bankAccounts.single { it.name == "Kestrel Checking" }.opens)
+        assertTrue("Waiting for a decision: 4" in chips("Kestrel Checking"))
     }
 
     private fun holdTheLane(): Pair<CompletableDeferred<Unit>, kotlinx.coroutines.Job> {

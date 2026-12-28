@@ -2,17 +2,23 @@ package slussen.app.ui.budget
 
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import slussen.app.ui.components.Balances
 import slussen.app.ui.components.BlockedReasonLine
 import slussen.app.ui.components.BudgetAppLine
 import slussen.app.ui.components.Banner
+import slussen.app.ui.components.CardLink
+import slussen.app.ui.components.Chips
 import slussen.app.ui.components.FirstUploadMatchingBanner
 import slussen.app.ui.components.Muted
 import slussen.app.ui.components.NavigationLine
@@ -86,22 +92,23 @@ fun BudgetScreen(
         }
         item { SectionTitle("Bank Accounts") }
         items(ui.bankAccounts) { account ->
-            SlussenCard {
-                Text(account.name, color = SlussenColors.Text, fontWeight = FontWeight.SemiBold)
-                Muted("${account.type} · ${account.counts}")
-                Muted(account.health)
-                Muted(account.freshness)
-                Text(account.balance, color = SlussenColors.Text, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
-                // A21 of UC-001 (`bank-account.html#balance-other-currency`): both currencies, nothing converted.
+            // Step 5 of UC-008 (`budget.html#household` → `bank-account.html`, S-B-137): the whole card opens the Bank Account, where what waits for its Review Decision is decided.
+            SlussenCard(opens = "open this Bank Account", onOpen = { onBankAccount(account.bankAccountId) }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(account.name, color = SlussenColors.Text, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                    Text("›", color = SlussenColors.Text2, fontSize = 20.sp, modifier = Modifier.padding(start = 8.dp).clearAndSetSemantics {})
+                }
+                Chips(account.chips)
+                Balances(account.balances)
                 // A2 of UC-008 (UX-24): an outdated Account Balance names its remedy.
                 account.balanceRemedy?.let { Muted(it) }
+                // A21 of UC-001 (`bank-account.html#balance-other-currency`): both currencies, nothing converted.
                 account.balanceNotice?.let { Text(it, color = SlussenColors.Amber, fontSize = 12.sp) }
+                Muted(account.health)
+                Muted(account.freshness)
                 account.blocked.forEach { BlockedReasonLine(it.text, it.action, onRemedy, it.advice) }
-                // Step 5 of UC-008 (`bank-account.html`): the way to the Bank Account's own screen with its Bank Transactions.
-                // For UC-004: where it has transactions waiting for a decision, the line says so; they are decided there.
-                NavigationLine(account.opens, null) { onBankAccount(account.bankAccountId) }
                 // Review B6 F8: its Guessed Transfers are decided in the Transfers (UC-005).
-                account.inTransfers?.let { NavigationLine(it, null, onTransfers) }
+                account.inTransfers?.let { CardLink(it, onTransfers) }
             }
         }
         // UC-008 BR-003: A send counted in this Budget though its Bank Account is mapped elsewhere now stands on a line of its own (`budget.html#sent-before-the-move`).

@@ -146,7 +146,7 @@ When an Account Balance is older than 36 hours (36 by default, a number the Oper
 
 ### BR-005: Balance Difference
 
-The difference is the Account Balance minus the balance of the Budget Account as the Budget App last reported it (UC-003), both in the Budget's currency, shown with the time each balance was read: for the Account Balance, the time the Data Provider says it was reported ("balance as of …").
+The difference is the Account Balance minus the balance of the Budget Account as the Budget App last reported it (UC-003), both in the Budget's currency, shown with the time each balance was read: for the Account Balance, the time the Data Provider says it was reported ("balance as of …"). Slussen says that the balances match only where it shows a difference and that difference is zero; never where the difference is hidden or a balance is not known (S-B-137).
 
 ### BR-006: Blocked Reasons and Their Remedies
 

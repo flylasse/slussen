@@ -499,7 +499,7 @@ class UC003CompareWithTheBudgetAppViewModelTest {
             ui.notComparedYet,
         )
         assertEquals("Read $name again to bring them up to date; nothing else is needed.", ui.readAgainNote)
-        assertEquals("Checking · Eligible 0 · waiting for a decision 0 · not compared yet 1", ui.bankAccounts.single().let { "${it.type} · ${it.counts}" })
+        assertEquals(listOf("Checking", "Not compared yet: 1"), ui.bankAccounts.single().chips.map { it.text })
         assertEquals(0, slice.feeds.fetches)
     }
 }

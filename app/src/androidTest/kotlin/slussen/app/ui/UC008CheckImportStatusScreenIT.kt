@@ -4,6 +4,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.hasScrollAction
@@ -18,6 +21,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
+import slussen.app.ui.budget.BankAccountCard
 import slussen.app.ui.budget.BlockedLine
 import slussen.app.ui.budget.BudgetScreen
 import slussen.app.ui.budget.BudgetUi
@@ -177,6 +181,44 @@ class UC008CheckImportStatusScreenIT {
     }
 
     @Test
+    @UseCase(id = "UC-008", scenario = "Main Success Scenario", businessRules = ["BR-006"])
+    @DisplayName("Steps 5-8 (budget.html#household, S-B-137): the card of a Bank Account is one button that opens it, wherever it is tapped, while its remedy and the way to the Transfers keep their own taps")
+    fun theWholeCardOpensTheBankAccount() = compose.use {
+        val taps = mutableListOf<String>()
+        val ui = BudgetUi(
+            title = "Household", subtitle = "Budget · USD · from stored data", counts = "Eligible 0 · waiting for a decision 1", sources = emptyList(),
+            bankAccounts = listOf(
+                BankAccountCard(
+                    bankAccountId = 7, name = "Kestrel Checking",
+                    chips = listOf(CardChip("Checking", ChipTone.Plain), CardChip("Guessed Transfer 1", ChipTone.Attention)),
+                    health = "Source Health: no Fetch yet", freshness = "Freshness: no data yet",
+                    balances = BalancesUi(listOf(BalanceLine("Bank balance", "5,135.28", "as of 13:00"))),
+                    blocked = listOf(BlockedLine("Blocked: Kestrel Checking, Fetch failed", RemedyAction("Fetch again", true, ServiceKey.dataProvider(1), null))),
+                    inTransfers = "Decide in the Transfers ›",
+                ),
+            ),
+        )
+        setContent {
+            SlussenTheme {
+                BudgetScreen(ui, onRemedy = { taps += it.title }, onStartFirstUploadMatching = {}, onBankAccount = { taps += "Bank Account $it" }, onTransfers = { taps += "Transfers" })
+            }
+        }
+
+        onNode(hasScrollAction()).performScrollToNode(hasText("Kestrel Checking"))
+        val button = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
+        onNode(hasText("Kestrel Checking") and hasText("5,135.28") and button).assertExists()
+        onNodeWithText("Kestrel Checking", useUnmergedTree = true).performClick()
+        onNodeWithText("5,135.28", useUnmergedTree = true).performClick()
+        onNodeWithText("Guessed Transfer 1", useUnmergedTree = true).performClick()
+        assertEquals(List(3) { "Bank Account 7" }, taps)
+        taps.clear()
+        onNode(hasScrollAction()).performScrollToNode(hasText("Decide in the Transfers ›"))
+        onNodeWithText("Fetch again").performClick()
+        onNodeWithText("Decide in the Transfers ›").performClick()
+        assertEquals(listOf("Fetch again", "Transfers"), taps)
+    }
+
+    @Test
     @UseCase(id = "UC-008", scenario = "A6: Operator Takes the Remedy", businessRules = ["BR-006"])
     @DisplayName("A6: a Blocked Reason shows its remedy; entering credentials and fetching again are available, granting a Bank Consent is not and says so plainly (P9-13)")
     fun remediesAreShown() = compose.use {
@@ -306,9 +348,10 @@ class UC008CheckImportStatusScreenIT {
             }
         }
 
-        // Kestrel Checking has Bank Transactions that wait for a Review Decision, so its line says so (Texts.openBankAccount).
-        onNode(hasScrollAction()).performScrollToNode(hasText("waiting for your Review Decision ›", substring = true))
-        onAllNodesWithText("waiting for your Review Decision ›", substring = true).onFirst().performClick()
+        // S-B-137: a tap on the card opens it, wherever it lands; here on its first line, its name.
+        onNode(hasScrollAction()).performScrollToNode(hasText("Kestrel Checking"))
+        onNodeWithText("Bank Transactions and their statuses", substring = true).assertDoesNotExist()
+        onNodeWithText("Kestrel Checking", useUnmergedTree = true).performClick()
         assertEquals(scenario.bankAccount("Kestrel Checking"), opened)
         onNodeWithText("Household → Budget Account Checking · Kestrel Bank · Kestrel Feeds").assertExists()
         onNodeWithText("Newest first · 2026-09-29 to 2026-10-16").assertExists()
