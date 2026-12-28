@@ -388,7 +388,7 @@ sealed interface ProviderTransaction {
   transaction like any other: the core stores it and gives it its Transaction Status, so that nothing disappears
   (NFR-002). A part that knows no such lines keeps the default, `false`; `:provider-enablebanking` does.
   `:provider-simplefin` knows two kinds of such lines, both only when the Bank's name holds the word `Fidelity`, upper
-  and lower case alike.
+  and lower case alike. Spaces before the payee's text, and more than one in a row, do not count.
 
   *A dividend put back into the cash (S-B-132)*, when all of these hold:
   1. the Bank's name is Fidelity's, as above;

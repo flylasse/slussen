@@ -227,6 +227,15 @@ class SimpleFinDataProviderTest : DataProviderFetchContractTest() {
 
     @Test
     @UseCase(id = "UC-003", scenario = "A8: Cash Position Move", businessRules = ["BR-022"])
+    @DisplayName("BR-022 (ADR-001 §4.1): spaces before the text, and more than one in a row, do not hide such a line")
+    fun spacesDoNotHideACashPositionMove() {
+        assertTrue(move("Fidelity", "  PURCHASE  INTO CORE   ACCOUNT EXAMPLE CASH FUND", -50_000))
+        assertTrue(move("Fidelity", " REDEMPTION FROM\tCORE ACCOUNT", 12_340))
+        assertTrue(move("Fidelity", " REINVESTMENT   FIDELITY GOVERNMENT CASH RESERVES (FDRXX)", -4_500))
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "A8: Cash Position Move", businessRules = ["BR-022"])
     @DisplayName("BR-022 (ADR-001 §4.1, S-B-133): no other line is a move into or out of the core account: at another Bank or where no Bank is named, the contribution and the payment behind it, other purchases and redemptions, and a text that only holds the words")
     fun anyOtherPurchaseOrRedemptionIsNoCashPositionMove() {
         val into = "PURCHASE INTO CORE ACCOUNT EXAMPLE CASH FUND (EXMPX) (Cash)"

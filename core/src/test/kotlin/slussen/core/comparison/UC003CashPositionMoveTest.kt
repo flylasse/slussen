@@ -127,7 +127,7 @@ class UC003CashPositionMoveTest {
 
     @Test
     @UseCase(id = "UC-003", scenario = "A8: Cash Position Move", businessRules = ["BR-022"])
-    @DisplayName("BR-022 (S-B-133): lines into and out of the core account, stored as New before the part knew them, become Cash Position Move at the next Comparison and leave the Upload Plan, one that comes in too, and pair with nothing; the contribution and the payment behind them stay")
+    @DisplayName("BR-022 (S-B-133): lines into and out of the core account, stored as New or as a Transfer Leg before the part knew them, become Cash Position Move at the next Comparison and leave the Upload Plan, one that comes in too, and pair with nothing; the contribution and the payment behind them stay")
     fun movesIntoAndOutOfTheCoreAccountStoredEarlier() = runTest {
         scenario.serve()
         val custody = bankAccount("Aurora Health", "Reserve Savings", "Aurora Custody")
@@ -136,10 +136,12 @@ class UC003CashPositionMoveTest {
         val into = scenario.store("into", custody, oct14, amount(-50), "PURCHASE INTO CORE ACCOUNT")
         val payment = scenario.store("payment", custody, oct13, amount(-12), "EXAMPLE PHARMACY")
         val from = scenario.store("from", custody, oct13, amount(12), "REDEMPTION FROM CORE ACCOUNT")
+        val fromAlone = scenario.store("from-alone", custody, oct13, amount(9), "REDEMPTION FROM CORE ACCOUNT")
         val transferOut = scenario.store("transfer-out", checking, oct13, amount(-12), "INTERNET TRANSFER")
         scenario.answerHousehold(emptyList())
         compare()
         assertEquals(TransactionStatus.New, status(into))
+        assertEquals(TransactionStatus.New, status(fromAlone))
         assertEquals(TransactionStatus.TransferLeg, status(from))
 
         slice.feeds.cashPositionMoves = { bank, payee, _ ->
@@ -147,13 +149,13 @@ class UC003CashPositionMoveTest {
         }
         compare()
 
-        assertEquals(listOf(TransactionStatus.CashPositionMove), listOf(into, from).map(::status).distinct())
+        assertEquals(listOf(TransactionStatus.CashPositionMove), listOf(into, from, fromAlone).map(::status).distinct())
         assertEquals(listOf(TransactionStatus.New), listOf(contribution, payment, transferOut).map(::status).distinct())
         assertNull(transferId(from))
         assertEquals(setOf(contribution, payment, transferOut), planned())
         val shown = slice.bankAccountTransactions.of(custody).weeks.flatMap { it.lines }.associateBy { it.key.id }
-        assertEquals(setOf(contribution, into, payment, from), shown.keys)
-        assertEquals(listOf(StatusReason.CashPositionMove), listOf(into, from).map { shown.getValue(it).reason }.distinct())
+        assertEquals(setOf(contribution, into, payment, from, fromAlone), shown.keys)
+        assertEquals(listOf(StatusReason.CashPositionMove), listOf(into, from, fromAlone).map { shown.getValue(it).reason }.distinct())
     }
 
     @Test

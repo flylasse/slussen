@@ -359,8 +359,8 @@ object BankAccountTexts {
         TransactionStatus.BeforeStartDate ->
             "Dated before the Start Date of its Bank Account" + (boundaries.startDate?.let { ", ${formats.date(it)}" } ?: "") + ". Never offered for Upload."
         TransactionStatus.CashPositionMove ->
-            "The Bank only moved money within this Bank Account's own cash, such as a dividend put back into it. The balance did not " +
-                "change, so it is never offered for Upload."
+            "The Bank only moved money within this Bank Account's own cash, such as a dividend put back into the fund that " +
+                "holds it, or money put into that fund or taken from it. The balance did not change, so it is never offered for Upload."
         TransactionStatus.InTheFuture -> "Dated after today. A later Comparison looks at it again once its date comes."
         else -> "As the latest Comparison left it."
     }

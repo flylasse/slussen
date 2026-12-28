@@ -812,8 +812,8 @@ class UC008CheckImportStatusViewModelTest {
         assertEquals("open it and take your Review Decision.", sheet.statuses.single { it.status == "Needs Review" }.now)
         assertEquals("Dated before the Start Date of its Bank Account, 2026-10-01. Never offered for Upload.", sheet.statuses.single { it.status == "Before Start Date" }.meaning)
         assertEquals(
-            "The Bank only moved money within this Bank Account's own cash, such as a dividend put back into it. The balance did not " +
-                "change, so it is never offered for Upload.",
+            "The Bank only moved money within this Bank Account's own cash, such as a dividend put back into the fund that " +
+                "holds it, or money put into that fund or taken from it. The balance did not change, so it is never offered for Upload.",
             sheet.statuses.single { it.status == "Cash Position Move" }.meaning,
         )
         assertEquals("no action is needed.", sheet.statuses.single { it.status == "Cash Position Move" }.now)

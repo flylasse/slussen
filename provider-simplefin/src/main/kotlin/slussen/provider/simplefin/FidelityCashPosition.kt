@@ -23,10 +23,15 @@ internal object FidelityCashPosition {
     /** Money put into or taken from the core account, which is the cash position itself: any fund, either sign. */
     private val CORE_ACCOUNT = Regex("""^(purchase into|redemption from) core account\b""", RegexOption.IGNORE_CASE)
 
-    fun onlyMovedBy(bankName: String?, payee: String?, amount: Amount): Boolean =
-        bankName != null && BANK.containsMatchIn(bankName) &&
-            payee != null && (isDividendPutBack(payee, amount) || CORE_ACCOUNT.containsMatchIn(payee))
+    private val SPACES = Regex("""\s+""")
 
-    private fun isDividendPutBack(payee: String, amount: Amount): Boolean =
-        payee.startsWith(REINVESTMENT, ignoreCase = true) && payee.contains(CASH_FUND, ignoreCase = true) && amount.thousandths < 0
+    fun onlyMovedBy(bankName: String?, payee: String?, amount: Amount): Boolean {
+        if (bankName == null || payee == null || !BANK.containsMatchIn(bankName)) return false
+        // The payee is the feed's text as delivered, so its spaces are not to be relied on.
+        val text = payee.trim().replace(SPACES, " ")
+        return isDividendPutBack(text, amount) || CORE_ACCOUNT.containsMatchIn(text)
+    }
+
+    private fun isDividendPutBack(text: String, amount: Amount): Boolean =
+        text.startsWith(REINVESTMENT, ignoreCase = true) && text.contains(CASH_FUND, ignoreCase = true) && amount.thousandths < 0
 }
