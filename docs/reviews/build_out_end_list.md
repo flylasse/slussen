@@ -220,7 +220,7 @@ All 111 rows of plan §6 (S-B-01 to S-B-111). "Status" says whether you have alr
 | S-B-134 | The audit's finding 6: the details of a transaction whose send has an unknown outcome and that is sent again say so, instead of "Eligible: No". | UC-008 BR-003 | Approved 2026-12-27 ("Yes, do all of it") |
 | S-B-135 | G-62: Settings follows the device's notification setting when you come back to Slussen. | UC-001 BR-014 | Approved 2026-12-27 ("Yes, do all of it") |
 | S-B-136 | G-63: Start Over says nothing of Bank Consents when none was stored. | UC-010 A12, ADR-002 §3 | Approved 2026-12-27 ("Yes, do all of it") |
-| S-B-137 | The card of a Bank Account on a Budget's tab as the mockup has it: chips, balances in bold on lines of their own, and a tap anywhere on it opens the Bank Account. | UC-008 BR-003, BR-005 | Built at your request; for you to see |
+| S-B-137 | The card of a Bank Account on a Budget's tab as the mockup has it: chips, balances in bold on lines of their own, and a tap anywhere on it opens the Bank Account. | UC-008 BR-003, BR-005 | Approved 2026-12-27 ("Yes, approve the cards") |
 
 ### Rows amended by later rows
 
