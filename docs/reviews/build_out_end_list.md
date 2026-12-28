@@ -4,7 +4,7 @@ For the merge of draft PR #37 (branch `build-out`). Drawn from `docs/build_out_p
 
 **Answered on 2026-12-11:** every S-B row approved as amended (S-B-63 and S-B-85 subject to §7 A1's audit); the answers to the questions are in the plan's §0 (2026-12-11). New rows from those answers, S-B-112 to S-B-116, are in group L, approved the same day. S-B-117 and S-B-118, from live cases 13 and 8, are in group M, proposed; S-B-119, from case 28, approved on 2026-12-26 and built; G-53 decided the same day as the reader change, S-B-120, built. S-B-121, from checklist row D3, approved on 2026-12-26 and built. S-B-122 to S-B-126, from the audit A1, approved on 2026-12-26 and built; S-B-127, from live case 31, and S-B-128 to S-B-131, from the questions G-55, G-50, G-56 and G-57, approved on 2026-12-26 and built.
 
-**New on 2026-12-27:** S-B-132 and S-B-133 (the lines of the HSA on the SimpleFIN feed that only move its own cash) are built and proposed, to approve; G-65 is to be settled before the HSA is uploaded from the feed.
+**New on 2026-12-27:** S-B-132 and S-B-133 (the lines of the HSA on the SimpleFIN feed that only move its own cash) are built and proposed, to approve. They are on the phone, and G-65 is settled: the real lines are recognised.
 
 ## 1. How to use this list
 
@@ -331,7 +331,6 @@ The plan's G table has no column of its own for a question. Each row records a g
 | G-37 | The choice of Bank Account for a file has no mockup state. A file is read whole into memory. | "For which Bank Account is the file?" | A mockup state; streaming the conversion. The device checks are in §7. |
 | G-62 | With Settings open, you switch Slussen's notifications off or on in the phone's settings and come back: the line about it is still the old one until you enter Settings again. | As described. | Read it again whenever Slussen comes back to the foreground. |
 | G-63 | After a Start Over with no Bank Consent stored, the card says "Every Bank Consent was confirmed as ended." | As described. | Leave the sentence out when there was none (a field in the record of Start Over). |
-| G-65 | No real line of the feed was seen when the rules were built. | A line worded otherwise shows as New and would be uploaded. | Look on the phone, before the first Upload of the HSA, at one reinvestment, one purchase and one redemption, each with the line it belongs to. |
 
 ### Already settled
 
