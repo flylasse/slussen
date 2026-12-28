@@ -325,6 +325,8 @@ The plan's G table has no column of its own for a question. Each row records a g
 | G-31 | While a read is owed, the banner names both possible causes. `settings.html#upload-running` was waiting for Wave 4; not confirmed built. | As described. | Naming the one cause needs a stored field. |
 | G-32 | Small points of the description lists (two entries may match the same texts; removing asks no confirmation). | As described. | A stricter duplicate check; text. |
 | G-37 | The choice of Bank Account for a file has no mockup state. A file is read whole into memory. | "For which Bank Account is the file?" | A mockup state; streaming the conversion. The device checks are in §7. |
+| G-62 | With Settings open, you switch Slussen's notifications off or on in the phone's settings and come back: the line about it is still the old one until you enter Settings again. | As described. | Read it again whenever Slussen comes back to the foreground. |
+| G-63 | After a Start Over with no Bank Consent stored, the card says "Every Bank Consent was confirmed as ended." | As described. | Leave the sentence out when there was none (a field in the record of Start Over). |
 
 ### Already settled
 
