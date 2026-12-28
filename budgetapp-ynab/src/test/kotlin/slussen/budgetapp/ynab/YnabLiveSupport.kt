@@ -27,11 +27,13 @@ import slussen.pluginapi.diagnostic.SlussenLog
 import slussen.pluginapi.testfixtures.TestRequestContext
 import slussen.pluginapi.value.Amount
 import slussen.pluginapi.value.Secret
+import java.io.File
 import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.LocalDateTime
+import java.util.Properties
 
 /**
  * What the live tests of ADR-005 §7 (E-10) share: the two test-only properties of ADR-003 §4, handed to the test task
@@ -130,6 +132,51 @@ internal class YnabLive {
         val payee = if (payeeId == null) """"payee_name":"E10 typed entry"""" else """"payee_id":"$payeeId""""
         val body = """{"transaction":{"account_id":"$account","date":"$date","amount":$amount,$payee,"memo":"$memo","cleared":"uncleared","approved":false}}"""
         return data(created("budgets/$budget/transactions", body, expect = 201)).getValue("transaction").jsonObject.text("id")
+    }
+
+    /** Where a case keeps what a later run or case reads, under the module's `build/` folder: no secret, never committed. */
+    fun stage(name: String) = File("build/live-e10/$name.properties")
+
+    fun saved(name: String): Properties? = stage(name).takeIf { it.exists() }?.let { file -> Properties().apply { file.inputStream().use { load(it) } } }
+
+    fun save(name: String, values: Map<String, String>) {
+        stage(name).parentFile.mkdirs()
+        Properties().apply {
+            values.forEach { (key, value) -> setProperty(key, value) }
+            stage(name).outputStream().use { store(it, "E-10 $name: no secret; never committed") }
+        }
+    }
+
+    /**
+     * What case [case] (8: a payment, 32: a linked transfer) waits for the Operator to approve in YNAB's screens: a
+     * transaction typed by hand and Slussen's create YNAB matched to it. Set up once and saved, so that the case can be
+     * run again until the Operator has approved it; the case deletes the saved state once it passed.
+     */
+    fun matchToApprove(case: Int): Properties = saved("case$case") ?: run {
+        val accounts = openAccounts()
+        val date = today.minusDays(6)
+        val amount = runAmount(case, 0)
+        val memo = "E10 $run case $case typed"
+        val typed = typedEntry(accounts.first, amount, date, memo, payeeId = if (case == 32) transferPayeeOf(accounts.second) else null)
+        val typedSide = lookup(typed)?.transferLink?.transactionReference
+        val cursor = changes(null).next
+        val item = item(accounts.first, case, 1, amount, date = date, other = if (case == 32) accounts.second else null)
+        val sent = (create(item).single() as? ItemOutcome.Created)?.reference ?: fail("expected Created")
+        if (changes(cursor).transactions.none { it.reference == sent && it.matchedReference == typed }) fail<Unit>("YNAB did not match the create of case $case to the typed transaction")
+        save(
+            "case$case",
+            mapOf(
+                "account" to accounts.first, "second" to accounts.second, "date" to date.toString(), "amount" to amount.toString(), "memo" to memo, "typed" to typed,
+                "typedSide" to typedSide.orEmpty(), "cursor" to cursor.value, "sent" to sent, "importIdentifier" to item.importIdentifier,
+            ),
+        )
+        saved("case$case")!!
+    }
+
+    /** What the Operator looks for in YNAB's screens to approve the match of [matchToApprove]. */
+    fun whatToApprove(match: Properties): String {
+        val name = accounts().single { it.text("id") == match.getProperty("account") }.text("name")
+        return "in YNAB, open the throwaway Budget, in the Budget Account \"$name\" find the matched transaction of ${-match.getProperty("amount").toLong() / 1000.0} dated ${match.getProperty("date")} with the memo \"${match.getProperty("memo")}\" and approve the match"
     }
 
     /** Approves one transaction of the throwaway Budget through YNAB's public interface, not in its screens. */

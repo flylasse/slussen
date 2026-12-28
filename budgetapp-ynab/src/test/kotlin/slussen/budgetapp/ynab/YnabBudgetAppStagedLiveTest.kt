@@ -13,11 +13,9 @@ import slussen.pluginapi.budgetapp.ChangeCursor
 import slussen.pluginapi.budgetapp.ItemOutcome
 import slussen.pluginapi.budgetapp.ReadState
 import slussen.pluginapi.testfixtures.UseCase
-import java.io.File
-import java.util.Properties
 
 /**
- * The live tests of ADR-005 §7, E-10 cases 18 to 29, against the Operator's throwaway YNAB Budget (C-011): the cases of
+ * The live tests of ADR-005 §7, E-10 cases 18 to 29 and 32, against the Operator's throwaway YNAB Budget (C-011): the cases of
  * the second review of the Upload protocol (W4-R1 (a) to (g)) and of the audit of Wave 4 ((1) to (5)). Tagged `live`:
  * `gradlew check` never runs them, and no agent runs them (ADR-004 §2). The Operator runs them on his machine, one at a
  * time, with the two properties of ADR-003 §4 set outside the repository:
@@ -34,19 +32,6 @@ class YnabBudgetAppStagedLiveTest {
     private val live = YnabLive()
 
     private fun created(outcome: ItemOutcome): String = (outcome as? ItemOutcome.Created)?.reference ?: fail("expected Created, was $outcome")
-
-    /** Where a case keeps what a later case reads, under the checkout's `build/` folder: no secret, never committed. */
-    private fun stage(name: String) = File("build/live-e10/$name.properties")
-
-    private fun saved(name: String): Properties? = stage(name).takeIf { it.exists() }?.let { file -> Properties().apply { file.inputStream().use { load(it) } } }
-
-    private fun save(name: String, values: Map<String, String>) {
-        stage(name).parentFile.mkdirs()
-        Properties().apply {
-            values.forEach { (key, value) -> setProperty(key, value) }
-            stage(name).outputStream().use { store(it, "E-10 $name: no secret; never committed") }
-        }
-    }
 
     /** A Budget Account of the throwaway Budget made for one case, which the Operator creates in YNAB's screens when it is missing. */
     private fun accountForCase(name: String): String =
@@ -124,7 +109,7 @@ class YnabBudgetAppStagedLiveTest {
         val cursor = live.changes(null).next
         val item = live.item(accounts.first, 21, 1, live.runAmount(21, 1))
         val reference = created(live.create(item).single())
-        save("case21", mapOf("reference" to reference, "importIdentifier" to item.importIdentifier, "account" to accounts.first, "amount" to item.amount.thousandths.toString()))
+        live.save("case21", mapOf("reference" to reference, "importIdentifier" to item.importIdentifier, "account" to accounts.first, "amount" to item.amount.thousandths.toString()))
 
         live.waitFor("in YNAB, move the transaction of ${-item.amount.thousandths / 1000.0} with the memo \"${item.memo}\" to another Budget Account of the throwaway Budget") {
             live.lookup(reference)?.takeIf { it.budgetAccountReference != accounts.first }
@@ -201,7 +186,7 @@ class YnabBudgetAppStagedLiveTest {
     @DisplayName("E-10 (25, the audit of Wave 4 (1)): after case 21's move by hand, a create with the same import_id into the original Budget Account: whether YNAB refuses or accepts it is printed")
     fun theMovedImportIdentifierAgain() {
         live.openAccounts()
-        val moved = saved("case21") ?: fail("Run case 21 (aTransactionMovedByHand) first; it saves what this case needs under build/live-e10/.")
+        val moved = live.saved("case21") ?: fail("Run case 21 (aTransactionMovedByHand) first; it saves what this case needs under build/live-e10/.")
         val item = live.item(moved.getProperty("account"), 25, 1, moved.getProperty("amount").toLong()).copy(importIdentifier = moved.getProperty("importIdentifier"))
 
         val outcome = live.create(item).single()
@@ -279,7 +264,7 @@ class YnabBudgetAppStagedLiveTest {
         val account = accountForCase("E10 case 29")
         val cursor = live.changes(null).next
         val written = created(live.create(live.item(account, 29, 1, live.runAmount(29, 1))).single())
-        save("case29", mapOf("cursor" to cursor.value))
+        live.save("case29", mapOf("cursor" to cursor.value))
 
         live.waitFor("in YNAB, delete the Budget Account \"E10 case 29\" of the throwaway Budget") {
             live.accounts().firstOrNull { it.text("id") == account }.let { if (it == null || it["deleted"].toString() == "true") true else null }
@@ -287,6 +272,56 @@ class YnabBudgetAppStagedLiveTest {
         println("E-10 (29): the Budget Accounts read lists it ${live.accounts().firstOrNull { it.text("id") == account }?.let { "with deleted ${it["deleted"]}" } ?: "no more"}")
         println("E-10 (29): without a cursor: ${live.changes(null).transactions.firstOrNull { it.reference == written }?.state ?: "not reported"}")
         println("E-10 (29): by the saved cursor: ${live.changes(ChangeCursor(cursor.value)).transactions.firstOrNull { it.reference == written }?.state ?: "not reported"}")
-        stage("case29").delete()
+        live.stage("case29").delete()
+    }
+
+    /** Sets up what cases 8 and 32 wait for, so that the Operator can approve both in one visit to YNAB's screens. */
+    @Test
+    @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-003", "BR-005"])
+    @DisplayName("E-10 (8, 32), set up: a payment and a linked transfer, each matched by YNAB to one typed by hand, wait for the Operator's approval in YNAB's screens")
+    fun matchesToApprove() {
+        listOf(8, 32).forEach { println("E-10 ($it): ${live.whatToApprove(live.matchToApprove(it))}") }
+    }
+
+    /**
+     * E-10 (32), the audit A1's finding 5: Slussen keeps the Transfer Counterpart it recorded first. That would name a
+     * hidden transaction only if the matched import had another side of its own. It passes when, before and after the
+     * approval in YNAB's screens, the typed other side is the only one, still linked to the typed transfer.
+     */
+    @Test
+    @UseCase(id = "UC-005", scenario = "Main Success Scenario", businessRules = ["BR-009", "BR-010"])
+    @DisplayName("E-10 (32, the audit A1's finding 5): a linked transfer matched to one typed by hand, the match approved in YNAB's screens: every transaction of it is printed, and the typed transfer's other side is the only Transfer Counterpart before and after")
+    fun aMatchedTransferApprovedByHand() {
+        val match = live.matchToApprove(32)
+        val amount = match.getProperty("amount").toLong()
+        val typed = match.getProperty("typed")
+        val typedSide = match.getProperty("typedSide")
+        val sent = match.getProperty("sent")
+        val names = mapOf(typed to "the typed leg", typedSide to "the typed other side", sent to "the sent leg")
+
+        fun check(state: String) {
+            val byCursor = live.changes(ChangeCursor(match.getProperty("cursor"))).transactions
+            val full = live.changes(null).transactions
+            listOf("by cursor" to byCursor, "without a cursor" to full).forEach { (read, transactions) ->
+                val rows = transactions.filter { it.reference in names || (it.amount.thousandths == amount || it.amount.thousandths == -amount) && it.date.toString() == match.getProperty("date") }
+                rows.forEach {
+                    println(
+                        "E-10 (32), $state, $read: ${names[it.reference] ?: "ANOTHER transaction"} in the ${if (it.budgetAccountReference == match.getProperty("account")) "first" else "second"} Budget Account: ${it.state::class.simpleName}, approved ${it.approved}, cleared ${it.cleared}, " +
+                            "Import Identifier ${if (it.importIdentifier == match.getProperty("importIdentifier")) "the import's" else if (it.importIdentifier == null) "none" else "another"}, " +
+                            "matched to ${it.matchedReference?.let { r -> names[r] ?: "another transaction" } ?: "none"}, linked to ${it.transferLink?.let { l -> names[l.transactionReference] ?: "another transaction" } ?: "none"}",
+                    )
+                }
+                assertTrue(rows.all { it.reference in names }, "$state, $read: a transaction of this transfer beside the three known ones")
+            }
+            assertEquals(null, byCursor.firstOrNull { it.reference == sent }?.transferLink, "$state: the sent leg holds a link of its own")
+            assertEquals(typedSide, full.firstOrNull { it.reference == typed }?.transferLink?.transactionReference, "$state: the typed leg's link")
+            assertEquals(ReadState.Present, full.firstOrNull { it.reference == typedSide }?.state, "$state: the typed other side")
+        }
+
+        fun approved() = live.changes(ChangeCursor(match.getProperty("cursor"))).transactions.firstOrNull { it.amount.thousandths == amount && it.approved }
+        if (approved() == null) check("pending")
+        live.waitFor(live.whatToApprove(match)) { approved() }
+        check("approved in YNAB's screens")
+        live.stage("case32").delete()
     }
 }
