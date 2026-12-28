@@ -494,7 +494,7 @@ One booked, non-zero transaction of a Bank Account as delivered by a Data Provid
 - Within one Bank Account, two Bank Transactions never have the same `stable_reference` or the same `import_identifier`.
 - `occurrence_number` is 1 for every transaction that has a `stable_reference`.
 - `reference_kind` is None exactly when `stable_reference` is empty; it is Derived only for a transaction from a Transaction File.
-- A transaction that its Data Provider's part knows as a Cash Position Move and that has not been sent has `status` Cash Position Move, stays visible with that reason, is a Transfer Leg of no detected Transfer and is never an Eligible Transaction (UC-003 BR-022; S-B-132, proposed).
+- A transaction that its Data Provider's part knows as a Cash Position Move and that has not been sent has `status` Cash Position Move, stays visible with that reason, is a Transfer Leg of no detected Transfer and is never an Eligible Transaction (UC-003 BR-022; S-B-132).
 - A transaction dated before the `start_date` of its Bank Account that has not been sent has `status` Before Start Date, stays visible with that reason and is never an Eligible Transaction.
 - A transaction without a `stable_reference` has `status` Needs Review until the Operator decides; it is never merged with another transaction. A delivered transaction that Slussen cannot interpret is not a Bank Transaction but an `UNREADABLE_TRANSACTION`.
 - A transaction dated outside the Upload Window, or for a transaction from a Transaction File outside the file upload window (`OPERATOR_SETTINGS.file_upload_window_days`), that has not been sent has `status` Too Old or In The Future and stays visible, also when it leaves the window while waiting for a Review Decision.

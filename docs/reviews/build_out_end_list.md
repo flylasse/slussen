@@ -4,7 +4,7 @@ For the merge of draft PR #37 (branch `build-out`). Drawn from `docs/build_out_p
 
 **Answered on 2026-12-11:** every S-B row approved as amended (S-B-63 and S-B-85 subject to §7 A1's audit); the answers to the questions are in the plan's §0 (2026-12-11). New rows from those answers, S-B-112 to S-B-116, are in group L, approved the same day. S-B-117 and S-B-118, from live cases 13 and 8, are in group M, proposed; S-B-119, from case 28, approved on 2026-12-26 and built; G-53 decided the same day as the reader change, S-B-120, built. S-B-121, from checklist row D3, approved on 2026-12-26 and built. S-B-122 to S-B-126, from the audit A1, approved on 2026-12-26 and built; S-B-127, from live case 31, and S-B-128 to S-B-131, from the questions G-55, G-50, G-56 and G-57, approved on 2026-12-26 and built.
 
-**New on 2026-12-27:** S-B-132 and S-B-133 (the lines of the HSA on the SimpleFIN feed that only move its own cash) are built and proposed, to approve. They are on the phone, and G-65 is settled: the real lines are recognised.
+**New on 2026-12-27:** S-B-132 and S-B-133 (the lines of the HSA on the SimpleFIN feed that only move its own cash) are built and approved ("Yes, approve both"). They are on the phone, and G-65 is settled: the real lines are recognised.
 
 ## 1. How to use this list
 
@@ -215,8 +215,8 @@ All 111 rows of plan §6 (S-B-01 to S-B-111). "Status" says whether you have alr
 | S-B-129 | G-50: a transaction that was never sent gets back its earlier time of sending, so an earlier Import Anyway still counts and the outcome shown later says not sent. | UC-006 A8, ADR-007 §6 | Approved 2026-12-26 ("Yes, do all of it") |
 | S-B-130 | G-56: no more "its other side did not arrive" when the other side had been uploaded already. | UC-005 A5 | Approved 2026-12-26 ("Yes, do all of it") |
 | S-B-131 | G-57: a transfer YNAB matched to one it already held says so, and that nothing is cleared, instead of "Next plan". | UC-006 A11 | Approved 2026-12-26 ("Yes, do all of it") |
-| S-B-132 | The HSA on the SimpleFIN feed: the line that puts a dividend back into the account's own cash is shown as Cash Position Move and never uploaded; the dividend itself is. No decision of yours can upload it. Only a Bank whose name holds Fidelity, a line beginning with REINVESTMENT, the fund (FDRXX), and money out. | UC-003 A8, BR-001, BR-022; UC-004 BR-006; UC-005 BR-002, BR-016; ADR-001 §4.1 | **Proposed 2026-12-27**, to approve |
-| S-B-133 | The same for the lines that put money into the HSA's core account or take it from there (G-64): only a Bank whose name holds Fidelity, and a line beginning with PURCHASE INTO CORE ACCOUNT or REDEMPTION FROM CORE ACCOUNT. The contribution or payment behind them is uploaded. | UC-003 BR-022; ADR-001 §4.1 | Decided 2026-12-27 ("do what's needed"); the wording **proposed**, to approve |
+| S-B-132 | The HSA on the SimpleFIN feed: the line that puts a dividend back into the account's own cash is shown as Cash Position Move and never uploaded; the dividend itself is. No decision of yours can upload it. Only a Bank whose name holds Fidelity, a line beginning with REINVESTMENT, the fund (FDRXX), and money out. | UC-003 A8, BR-001, BR-022; UC-004 BR-006; UC-005 BR-002, BR-016; ADR-001 §4.1 | Approved 2026-12-27 ("Yes, approve both") |
+| S-B-133 | The same for the lines that put money into the HSA's core account or take it from there (G-64): only a Bank whose name holds Fidelity, and a line beginning with PURCHASE INTO CORE ACCOUNT or REDEMPTION FROM CORE ACCOUNT. The contribution or payment behind them is uploaded. | UC-003 BR-022; ADR-001 §4.1 | Approved 2026-12-27 ("Yes, approve both") |
 
 ### Rows amended by later rows
 

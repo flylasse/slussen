@@ -380,7 +380,7 @@ sealed interface ProviderTransaction {
   balance was reported (SimpleFIN `balance-date`), or null when it gives none; the core stores it as
   `ACCOUNT_BALANCE.reported_at`, or the time it received the answer when it is null. A balance in another currency
   than the Bank Account's is not stored (UC-001 A21); that is a core rule, not the plug-in's.
-- **A Cash Position Move (S-B-132, S-B-133, UC-003 BR-022, proposed).** Some Banks list a move within a Bank Account's own cash
+- **A Cash Position Move (S-B-132, S-B-133, UC-003 BR-022).** Some Banks list a move within a Bank Account's own cash
   position as a transaction, although the Bank Account's balance does not change. `movesOnlyCashPosition` says whether
   a stored transaction is one, from the Bank the Data Provider names for its Bank Account (`provider_bank_id`; null
   when it names none), its payee as delivered and its amount. It is a pure function of these three, sends no request
@@ -1483,5 +1483,5 @@ or the Budget App, or writes, runs through the coordinator in `:core` `operation
   (`CredentialsRefusedOnSending`; a call cancelled before its first request is `NotSent`).
 - Build-out, the questions left by the audit A1 (2026-12-26), the Operator's approval: S-B-127 approved; S-B-128:
   §4.2.3 (`matchedReference` stored, and what it decides).
-- The Operator's request of 2026-12-27, proposed: S-B-132: §4.1 (`movesOnlyCashPosition`, and the lines SimpleFIN's part
+- The Operator's request of 2026-12-27, approved the same day: S-B-132: §4.1 (`movesOnlyCashPosition`, and the lines SimpleFIN's part
   knows as Cash Position Moves); S-B-133: §4.1 (the moves into and out of the cash position).
