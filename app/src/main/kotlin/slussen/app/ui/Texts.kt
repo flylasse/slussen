@@ -70,7 +70,7 @@ object Texts {
     /**
      * UC-008 BR-003 (`budget.html#household`, S-B-137): the chips of a Bank Account's card, its type first. The
      * [guessedLegs] of what waits are decided in the Transfers (UC-005), the rest on the Bank Account (UC-004). A count
-     * of none is left out, unless the card would then say nothing of what is to upload.
+     * of none is left out; "Eligible 0" stands where there would be nothing beside the type.
      */
     fun cardChips(type: String, counts: NotYetUploaded, notComparedYet: Int, guessedLegs: Int, balance: BalanceComparison): List<CardChip> {
         val waiting = (counts.waitingForDecision - guessedLegs).coerceAtLeast(0)

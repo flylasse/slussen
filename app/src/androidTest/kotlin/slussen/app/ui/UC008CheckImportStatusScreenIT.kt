@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
@@ -207,6 +208,7 @@ class UC008CheckImportStatusScreenIT {
         onNode(hasScrollAction()).performScrollToNode(hasText("Kestrel Checking"))
         val button = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
         onNode(hasText("Kestrel Checking") and hasText("5,135.28") and button).assertExists()
+        assertEquals("open this Bank Account", onNodeWithText("Kestrel Checking").fetchSemanticsNode().config[SemanticsActions.OnClick].label)
         onNodeWithText("Kestrel Checking", useUnmergedTree = true).performClick()
         onNodeWithText("5,135.28", useUnmergedTree = true).performClick()
         onNodeWithText("Guessed Transfer 1", useUnmergedTree = true).performClick()

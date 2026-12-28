@@ -464,6 +464,23 @@ class UC008CheckImportStatusViewModelTest {
     }
 
     @Test
+    @UseCase(id = "UC-008", scenario = "Main Success Scenario", businessRules = ["BR-003"])
+    @DisplayName("Step 6, BR-003 (S-B-137): the chips of a card count what is Eligible, what waits for a decision and what is in a Guessed Transfer apart, and together as the Budget does")
+    fun theChipsCountWhatIsNotYetUploaded() {
+        val chips = Texts.cardChips("Checking", NotYetUploaded(eligible = 5, waitingForDecision = 6), notComparedYet = 0, guessedLegs = 2, BalanceComparison.NotKnown(false, false, null, null))
+
+        assertEquals(
+            listOf(
+                CardChip("Checking", ChipTone.Plain),
+                CardChip("Eligible 5", ChipTone.Good),
+                CardChip("Waiting for a decision: 4", ChipTone.Attention),
+                CardChip("Guessed Transfer 2", ChipTone.Attention),
+            ),
+            chips,
+        )
+    }
+
+    @Test
     @UseCase(id = "UC-008", scenario = "Main Success Scenario", businessRules = ["BR-005"])
     @DisplayName("Step 7, BR-005 (S-B-137): the card says that the balances match at a shown difference of zero, and never when they differ by less than is shown, when the Account Balance is outdated, not known or in another currency")
     fun balancesMatchOnlyAtAShownDifferenceOfZero() {
