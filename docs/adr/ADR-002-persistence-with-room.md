@@ -288,7 +288,7 @@ safe by its order and by the start intent of §6, not by a transaction. In this 
    gate holds the request back does not stop Start Over; its Bank is named in the result.
 2. **Record the obligation.** `slussen.start-intent` is written as §6 step 3 writes it (a temporary file, flushed,
    renamed, the directory flushed), with the cause New Installation on its first line, `Start Over` on its second, the
-   number of Banks of step 1 on its third, and one line for each of them, in the same write: why its Bank Consent was
+   number of Banks of step 1 on its third (or `none` when no Bank Consent was stored, S-B-136), and one line for each of them, in the same write: why its Bank Consent was
    not confirmed as ended, its Data Provider's name and its name, each within the length the entity model gives it. A
    Bank whose names do not fit that form is left out, still counted. From then on every start resumes from it (§6
    step 1). When it cannot be written, nothing is deleted and Start Over is answered as not done.
