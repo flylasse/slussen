@@ -273,6 +273,8 @@ interface DataProvider {
     val credentials: CredentialCapability              // §4.5
     val bankConsent: BankConsentCapability?            // non-null exactly when profile.needsBankConsent
     suspend fun fetch(request: FetchRequest, context: RequestContext): FetchResponse
+    fun movesOnlyCashPosition(bankName: String?, payee: String?, amount: Amount): Boolean = false
+        // whether a transaction only moves money within its Bank Account's own cash position (UC-003 BR-022, S-B-132)
 }
 
 data class DataProviderProfile(
@@ -378,6 +380,25 @@ sealed interface ProviderTransaction {
   balance was reported (SimpleFIN `balance-date`), or null when it gives none; the core stores it as
   `ACCOUNT_BALANCE.reported_at`, or the time it received the answer when it is null. A balance in another currency
   than the Bank Account's is not stored (UC-001 A21); that is a core rule, not the plug-in's.
+- **A Cash Position Move (S-B-132, UC-003 BR-022, proposed).** Some Banks list a move within a Bank Account's own cash
+  position as a transaction, although the Bank Account's balance does not change. `movesOnlyCashPosition` says whether
+  a stored transaction is one, from the Bank the Data Provider names for its Bank Account (`provider_bank_id`; null
+  when it names none), its payee as delivered and its amount. It is a pure function of these three, sends no request
+  and answers the same every time, since the core asks it again at every Comparison. The plug-in still delivers such a
+  transaction like any other: the core stores it and gives it its Transaction Status, so that nothing disappears
+  (NFR-002). A part that knows no such lines keeps the default, `false`; `:provider-enablebanking` does.
+  `:provider-simplefin` answers `true` only when all of these hold, upper and lower case alike:
+  1. the Bank's name holds the word `Fidelity`;
+  2. the payee begins with `REINVESTMENT `, the beginning §4.3.1 asks of the same line in the HSA CSV export;
+  3. the payee names, in parentheses, the fund that is the cash position: `(FDRXX)`, Fidelity Government Cash Reserves.
+     A reinvestment into any other fund does take money out of the cash position, so it stays an ordinary transaction;
+  4. the amount is negative.
+
+  SimpleFIN gives no cash balance per line, so the check of the cash balance of §4.3.1 cannot be made here; the fund's
+  symbol stands in for it. The dividend itself (`DIVIDEND RECEIVED …`) is never one: it is the money that came in. An
+  invented example: `REINVESTMENT FIDELITY GOVERNMENT CASH RESERVES (FDRXX) (Cash)` with −4.50 is a Cash Position Move,
+  `DIVIDEND RECEIVED FIDELITY GOVERNMENT CASH RESERVES (FDRXX) (Cash)` with 4.50 is not. A line that meets not all four
+  conditions is shown and offered like any other transaction: where the rule fails, it fails visibly.
 - **SimpleFIN's error list (S-T-03, issue #11).** SimpleFIN's checklist asks an application to show the messages of
   `errlist` to the user. Slussen deviates on purpose: no Data Provider text leaves the plug-in (NFR-012). The plug-in
   maps `con.auth` to `SignInNeeded` for each Bank Account of that connection, and `act.failed` and `act.missingdata`
@@ -1450,3 +1471,5 @@ or the Budget App, or writes, runs through the coordinator in `:core` `operation
   (`CredentialsRefusedOnSending`; a call cancelled before its first request is `NotSent`).
 - Build-out, the questions left by the audit A1 (2026-12-26), the Operator's approval: S-B-127 approved; S-B-128:
   §4.2.3 (`matchedReference` stored, and what it decides).
+- The Operator's request of 2026-12-27, proposed: S-B-132: §4.1 (`movesOnlyCashPosition`, and the lines SimpleFIN's part
+  knows as Cash Position Moves).
