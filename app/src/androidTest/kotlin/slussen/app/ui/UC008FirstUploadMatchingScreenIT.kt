@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
 import de.mannodermaus.junit5.compose.createComposeExtension
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -73,9 +74,10 @@ class UC008FirstUploadMatchingScreenIT {
         onNodeWithText("Care Fund").assertExists()
         // A9 step 3 (review C4 item 5): not enabled until the acknowledgement is ticked.
         onNodeWithText("Confirm First Upload Matching").assertIsNotEnabled()
-        onNodeWithText("I have looked at the result and checked", substring = true).performClick()
+        onNodeWithText("I have looked at the result and checked", substring = true).performScrollTo().performClick()
 
-        onNodeWithText("Confirm First Upload Matching").assertIsEnabled().performClick()
+        // On a phone the control lies below the screen's edge: a click there reaches nothing.
+        onNodeWithText("Confirm First Upload Matching").assertIsEnabled().performScrollTo().performClick()
         waitUntilExactlyOneExists(hasText("First Upload Matching confirmed · Uploads available again"))
         onNodeWithText("Back").performClick()
         assertTrue(left)
