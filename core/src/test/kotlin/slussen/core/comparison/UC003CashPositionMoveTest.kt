@@ -6,6 +6,8 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
+import slussen.core.identity.ImportIdentifierInput
+import slussen.core.identity.ImportIdentifierProtocol
 import slussen.core.port.BankAccountType
 import slussen.core.port.JournalEventKind
 import slussen.core.port.ReviewChoice
@@ -16,6 +18,8 @@ import slussen.core.review.ReviewOutcome
 import slussen.core.status.NotYetUploaded
 import slussen.core.status.StatusReason
 import slussen.core.transfer.TransferChoice
+import slussen.core.upload.Preparation
+import slussen.core.upload.UploadScope
 import slussen.pluginapi.testfixtures.UseCase
 import slussen.testing.EveryStatusScenario
 import slussen.testing.ExampleData.amount
@@ -57,6 +61,19 @@ class UC003CashPositionMoveTest {
         assertTrue(slice.comparison.readAgain() is ComparisonStart.Ran)
     }
 
+    /** The Bank Transactions an Upload Plan of Household, prepared now, would write. */
+    private suspend fun planned(): Set<Long> {
+        val household = slice.connectionStore.budgets().single { it.name == "Household" }.id
+        // The scenario stores Import Identifiers of version 1, which no plan holds (ADR-008 §2a); every one gets its own of version 2, the lines put back too.
+        val keys = slice.connectionStore.bankAccountList.associate { it.id to it.importIdentifierKey }
+        slice.importStatusStore.bankTransactions.replaceAll {
+            it.copy(importIdentifier = ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(keys.getValue(it.bankAccountId), "example-feeds", "TX-${it.id}")))
+        }
+        val prepared = slice.uploads.prepare(UploadScope.WholeBudget(household))
+        assertTrue(prepared is Preparation.Prepared, "$prepared")
+        return (prepared as Preparation.Prepared).items.mapNotNull { it.storedBankTransaction }.toSet()
+    }
+
     private suspend fun counts(): NotYetUploaded {
         val household = slice.connectionStore.budgets().single { it.name == "Household" }.id
         return slice.status.workspace(household).summary.notYetUploaded
@@ -87,6 +104,8 @@ class UC003CashPositionMoveTest {
         val line = lines.single { it.key.id == putBack }
         assertEquals(StatusReason.CashPositionMove, line.reason)
         assertEquals(false, line.eligible)
+        // The Upload Plan itself holds the dividend and the two ordinary ones, never the line put back.
+        assertEquals(setOf(dividend, elsewhere, unnamed), planned())
     }
 
     @Test
@@ -140,6 +159,7 @@ class UC003CashPositionMoveTest {
         scenario.serve()
         val custody = bankAccount("Aurora Health", "Reserve Savings", "Aurora Custody")
         val putBack = scenario.store("put-back", custody, oct14, amount(-4, 500), "REINVESTMENT EXAMPLE CASH FUND")
+        val ordinary = scenario.store("ordinary", custody, oct13, amount(9), "CONTRIBUTION")
         val decided = scenario.store("decided", custody, oct13, amount(-5), "REINVESTMENT EXAMPLE CASH FUND", reference = null)
         slice.copyStore.reviewDecisions += StoredReviewDecision(decided, ReviewChoice.ImportAnyway, null, slice.clock.instant())
         scenario.answerHousehold(emptyList())
@@ -149,7 +169,11 @@ class UC003CashPositionMoveTest {
         assertEquals(TransactionStatus.CashPositionMove, status(decided))
         assertEquals(ReviewOutcome.NotOffered(emptyList()), slice.review.decide(putBack, ReviewChoice.ImportAnyway))
         assertEquals(1, slice.copyStore.reviewDecisions.size)
-        assertEquals(NotYetUploaded(0, 0), counts())
+        assertEquals(NotYetUploaded(1, 0), counts())
+        assertEquals(ReviewOutcome.Stored(null, TransactionStatus.CashPositionMove), slice.review.clear(decided))
+        assertTrue(slice.copyStore.reviewDecisions.isEmpty())
+        slice.copyStore.reviewDecisions += StoredReviewDecision(decided, ReviewChoice.ImportAnyway, null, slice.clock.instant())
+        assertEquals(setOf(ordinary), planned())
     }
 
     @Test
@@ -221,5 +245,31 @@ class UC003CashPositionMoveTest {
         assertEquals(TransactionStatus.CashPositionMove, status(putBackToo))
         assertEquals(transferId(confirmed), transferId(putBackToo))
         assertEquals(NotYetUploaded(1, 0), counts())
+        assertEquals(setOf(received), planned())
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "A8: Cash Position Move", businessRules = ["BR-022"])
+    @DisplayName("UC-005 BR-016, UC-003 BR-022: choosing another Budget Account never pairs with a Cash Position Move; the Transfer becomes a Lonely Transfer towards it, which can be uploaded")
+    fun neverTheOtherSideOfAChosenBudgetAccount() = runTest {
+        partKnowsReinvestments()
+        scenario.serve()
+        val checking = bankAccount("Kestrel Checking", "Checking", "Kestrel Bank")
+        val putBack = scenario.store("put-back", bankAccount("Aurora Health", "Reserve Savings", "Aurora Custody"), oct14, amount(-4, 500), "REINVESTMENT EXAMPLE CASH FUND")
+        val accounts = slice.connectionStore.budgets().flatMap { it.budgetAccounts }.associate { it.name to it.id }
+        scenario.addBankAccount("Pinecrest Card", "Rewards Card", BankAccountType.CreditCard)
+        slice.connectionStore.link(checking, transferPartner = accounts.getValue("Rewards Card"))
+        val received = scenario.store("received", checking, oct14, amount(4, 500), "INTERNET TRANSFER")
+        scenario.answerHousehold(emptyList())
+        compare()
+        assertEquals(TransactionStatus.TransferLeg, status(received))
+
+        slice.transferDecisions.decide(received, TransferChoice.ChooseBudgetAccount(accounts.getValue("Reserve Savings"), keep = false))
+
+        assertEquals(TransferDecision.BudgetAccountChosen, slice.copyStore.transfers.single().decision)
+        assertNull(transferId(putBack))
+        assertEquals(TransactionStatus.CashPositionMove, status(putBack))
+        assertEquals(TransactionStatus.TransferLeg, status(received))
+        assertEquals(setOf(received), planned())
     }
 }

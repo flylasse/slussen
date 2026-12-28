@@ -241,7 +241,8 @@ object TransferDecisionRules {
         val ofChosen = data.bankAccounts.first { !it.retired && it.mapping?.budgetAccountId == choice.budgetAccountId }
         // UC-005 BR-016: The Bank Transactions that could be the other side are those of the Bank Account mapped to the chosen Budget Account that have the opposite amount and are dated within the transfer pairing days of the Transfer Leg that stays.
         val candidates = data.bankTransactions
-            .filter { it.bankAccountId == ofChosen.id && it.status != null && it.id != stays.id }
+            // UC-003 BR-022: A Cash Position Move is never the other side of a Transfer, also not of its own any more.
+            .filter { it.bankAccountId == ofChosen.id && it.status != null && it.status != TransactionStatus.CashPositionMove && it.id != stays.id }
             .filter { TransferRules.couldBeOtherSide(stays, it, windows.transferPairingDays) }
             .map { candidate ->
                 val transfer = data.transfers.firstOrNull { it.id == candidate.transferId }

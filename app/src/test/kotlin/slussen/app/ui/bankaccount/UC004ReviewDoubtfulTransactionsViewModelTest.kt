@@ -478,6 +478,22 @@ class UC004ReviewDoubtfulTransactionsViewModelTest {
     }
 
     @Test
+    @UseCase(id = "UC-004", scenario = "A6: Change or Clear an Earlier Decision", businessRules = ["BR-006"])
+    @DisplayName("BR-006 (UC-003 BR-022): a Review Decision on a Cash Position Move is shown as kept without effect, with clearing and no choice")
+    fun aDecisionOnACashPositionMoveHasNoEffect() {
+        runBlocking { scenario.compareEveryStatus(withCashPositionMove = true) }
+        slice.copyStore.reviewDecisions += slussen.core.port.StoredReviewDecision(scenario.transaction("cash-move"), ReviewChoice.ImportAnyway, null, slice.clock.instant())
+        val screen = slussen.app.ui.bankaccount.BankAccountViewModel(fixture.services, scenario.bankAccount("Kestrel Reserve")).also { it.load() }
+
+        screen.open(key("cash-move"))
+
+        val sheet = screen.review()
+        assertEquals("It is Cash Position Move, which is never uploaded, so your decision has no effect. You can clear it.", sheet.line("Kept"))
+        assertTrue(sheet.choices.isEmpty())
+        assertTrue(sheet.clear != null)
+    }
+
+    @Test
     @UseCase(id = "UC-004", scenario = "A5: Re-upload a Deleted Transaction", businessRules = ["BR-001", "BR-002"])
     @DisplayName("UC-003 A4, BR-001 (#no-longer-holds): an Already Present decision whose Budget App Transaction was deleted is Decision No Longer Holds, says why, and offers Import Anyway, Defer and Re-upload, and Already Present only while an Import still resembles it")
     fun aDecisionThatNoLongerHolds() {
