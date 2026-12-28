@@ -475,7 +475,9 @@ object ReviewRules {
         if (standing.locked) return null to RuledOutcome(ReviewOutcome.Locked)
         if (standing.decision == null) return null to RuledOutcome(ReviewOutcome.NothingToClear)
         // UC-004 BR-001: Clearing the Re-upload of "It is not" is the withdrawal of that answer, under the conditions of A13.
-        if (standing.setAsideReUpload) return withdrawUnknownOutcome(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed)
+        if (standing.setAsideReUpload) {
+            return withdrawUnknownOutcome(storedBankTransaction, data, windows, budgetAppRefusesReusedImportIdentifier, notListed, budgetAppLinksTransfers, linkedTo)
+        }
         return written(standing, decision = null, named = null, data, windows)
     }
 

@@ -254,6 +254,22 @@ class SettingsViewModel(private val services: UiServices) : ViewModel() {
         }
     }
 
+    // UC-001 BR-014: Settings reads this when it is opened and again whenever Slussen comes back to the foreground.
+    /** Slussen came back to the foreground: what the device holds for the Fetch Schedule's line may have changed meanwhile; everything else stays. */
+    fun backInTheForeground() {
+        if (mutableState.value == null) return
+        viewModelScope.launch {
+            try {
+                readDevice()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                return@launch
+            }
+            publish(notReadAgain = mutableState.value?.notReadAgain)
+        }
+    }
+
     /** The lines under the Fetch Schedule (`#fetch-schedule`, `#notifications-off`). */
     private fun fetchScheduleNotes(): List<String> = listOfNotNull(
         if (scheduleNotSet) SettingTexts.scheduleNotSet() else nextScheduledFetch?.let { SettingTexts.nextScheduledFetch(services.formats.dateTime(it)) },

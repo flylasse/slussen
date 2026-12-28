@@ -107,6 +107,9 @@ class StartNotFinished(message: String, val startingOver: Boolean) : IllegalStat
 /** The second line of a start intent that Start Over recorded (ADR-002 §3 O-17 step 2). */
 internal const val START_OVER_LINE = "Start Over"
 
+/** The third line of that record, in place of a number of Banks, when no Bank Consent was stored (O-17 step 2). */
+private const val NONE_STORED_LINE = "none"
+
 /**
  * The second line of a start intent that the running process wrote when it found `slussen.db` unreadable (ADR-002 §8
  * step 4): the next start sets that file aside whatever its own check finds.
@@ -130,6 +133,7 @@ private fun entryOf(notEnded: ConsentNotEnded): String? {
 
 /** The record of Start Over's lines 3 onwards, or a record whose list is not known when its number cannot be read. */
 private fun recordOf(lines: List<String>): StartOverRecord {
+    if (lines.firstOrNull()?.trim() == NONE_STORED_LINE && lines.drop(1).all { it.isEmpty() }) return StartOverRecord(emptyList(), complete = true, noneStored = true)
     val count = lines.firstOrNull()?.trim()?.toIntOrNull()?.takeIf { it >= 0 } ?: return StartOverRecord(null, complete = false)
     val entries = lines.drop(1).filter { it.isNotEmpty() }
     val read = entries.mapNotNull { line ->
@@ -200,9 +204,10 @@ internal fun replaceWith(from: File, to: File): Boolean =
  */
 class FileStartOverStore(private val files: StartFiles, private val flushDirectory: (File) -> Unit = ::flushDirectoryOf) : StartOverStore {
     // UC-006 BR-017: From the record of Start Over on, every start opens a First Upload Matching with cause New Installation.
-    override suspend fun recordStartOver(notEnded: List<ConsentNotEnded>) = withContext(Dispatchers.IO) {
+    override suspend fun recordStartOver(notEnded: List<ConsentNotEnded>, noneStored: Boolean) = withContext(Dispatchers.IO) {
         // A12 step 4 of UC-010: the Banks to name are written with the record, in the same write; one whose names do not fit is left out and counted.
-        val lines = listOf(FirstUploadMatchingCause.NewInstallation.text, START_OVER_LINE, notEnded.size.toString()) + notEnded.mapNotNull(::entryOf)
+        val banks = if (noneStored && notEnded.isEmpty()) NONE_STORED_LINE else notEnded.size.toString()
+        val lines = listOf(FirstUploadMatchingCause.NewInstallation.text, START_OVER_LINE, banks) + notEnded.mapNotNull(::entryOf)
         synchronized(StartIntentLock) {
             writeIntentDurably(files, lines.joinToString("\n") + "\n", flushDirectory, files.startOverIntentTemporary)
         }

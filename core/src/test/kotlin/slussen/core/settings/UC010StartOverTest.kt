@@ -286,6 +286,7 @@ class UC010StartOverTest {
 
         val result = restarted.await()
         assertEquals(listOf(ConsentNotEnded(nordvik, ExampleData.openBankingProfile.name, NotEndedBecause.EndedAtDataProviderOnly)), result.notEnded)
+        assertEquals(false, slice.startOverStore.recordedNoneStored)
         assertEquals(result.notEnded, slice.startOverStore.recordedNotEnded, "the Banks are written with the record itself (ADR-002 §3 O-17 step 2)")
         assertTrue(recordedAfterEnding, "the obligation is recorded only after every Bank Consent was asked (ADR-002 §3 O-17 steps 1-2)")
         assertTrue(slice.startOverStore.recorded)
@@ -404,6 +405,28 @@ class UC010StartOverTest {
     }
 
     private val provider = ExampleData.openBankingProfile.name
+
+    @Test
+    @UseCase(id = "UC-010", scenario = "A12: Start Over")
+    @DisplayName("A12 step 4 (S-B-136): with no Bank Consent stored the record says that none was; with every one confirmed as ended it does not")
+    fun theRecordTellsNoneStoredFromAllEnded() = runTest {
+        revokeAnswers(aurora to RevokeResult.Ended, nordvik to RevokeResult.Ended)
+        startOverInBackground()
+        assertEquals(emptyList<Any>(), restarted.await().notEnded)
+        assertEquals(false, slice.startOverStore.recordedNoneStored)
+
+        val fresh = TestSlice()
+        val freshRestarted = CompletableDeferred<StartOverResult>()
+        backgroundScope.launch {
+            fresh.startOver.startOver(restart = {
+                freshRestarted.complete(it)
+                awaitCancellation()
+            })
+        }
+        freshRestarted.await()
+        assertEquals(emptyList<Any>(), fresh.startOverStore.recordedNotEnded)
+        assertEquals(true, fresh.startOverStore.recordedNoneStored)
+    }
 
     @Test
     @UseCase(id = "UC-010", scenario = "A12: Start Over", requirements = ["NFR-023"])

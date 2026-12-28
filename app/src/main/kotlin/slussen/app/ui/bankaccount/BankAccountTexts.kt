@@ -289,7 +289,14 @@ object BankAccountTexts {
                 // UC-005 BR-010: a Transfer Leg that an earlier rule gave its status stays a Transfer Leg of its Transfer.
                 line.transfer?.takeUnless { reason is StatusReason.TransferLeg || reason is StatusReason.GuessedTransfer }
                     ?.let { DetailLine("Transfer", transfer(it, line, formats, today)) },
-                DetailLine("Eligible", if (line.eligible) "Yes, for the next Upload Plan" else "No"),
+                DetailLine(
+                    "Eligible",
+                    when {
+                        line.eligible -> "Yes, for the next Upload Plan"
+                        line.sentAgain -> "Yes, sent again under the same Import Identifier"
+                        else -> "No"
+                    },
+                ),
             )
         }
         return TransactionSheetUi(

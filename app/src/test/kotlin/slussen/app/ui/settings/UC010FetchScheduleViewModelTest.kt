@@ -105,6 +105,29 @@ class UC010FetchScheduleViewModelTest {
         assertEquals(listOf(nextAbout(7)), settings().fetchSchedule().notes)
     }
 
+    @Test
+    @UseCase(id = "UC-010", scenario = "A6: Change the Fetch Schedule", businessRules = ["BR-002"])
+    @DisplayName("UC-001 BR-014 (S-B-135): Settings left open reads again whether notifications are allowed when Slussen comes back to the foreground, both ways, and keeps an open dialog; before Settings was read it does nothing")
+    fun notificationsAreReadAgainInTheForeground() {
+        fixture.scheduleWork.alreadyScheduled(Duration.ofHours(12), slice.clock.instant().plus(Duration.ofHours(7)))
+        val viewModel = settings()
+        assertEquals(listOf(nextAbout(7)), viewModel.fetchSchedule().notes)
+        viewModel.startEditingFetchPeriod()
+
+        fixture.notificationsAllowed = false
+        viewModel.backInTheForeground()
+        assertEquals(listOf(nextAbout(7), notificationsOff), viewModel.fetchSchedule().notes)
+        assertTrue(viewModel.state.value!!.numberEditor != null)
+
+        fixture.notificationsAllowed = true
+        viewModel.backInTheForeground()
+        assertEquals(listOf(nextAbout(7)), viewModel.fetchSchedule().notes)
+
+        val notRead = SettingsViewModel(fixture.services)
+        notRead.backInTheForeground()
+        assertEquals(null, notRead.state.value)
+    }
+
     private val notSet = "The device did not take the new schedule now; Slussen sets it at its next start. Nothing else is needed."
 
     @Test

@@ -10,8 +10,8 @@ import slussen.core.consent.ConsentNotEnded
 interface StartOverStore {
     /**
      * Writes the record with [notEnded], the Banks whose Bank Consent was not confirmed as ended, in the same write (O-17
-     * step 2), so that the start that deletes shows them. Returns only once it is durable; throws, having deleted nothing,
+     * step 2), so that the start that deletes shows them; [noneStored] when no Bank Consent was stored at all. Returns only once it is durable; throws, having deleted nothing,
      * when it cannot be written.
      */
-    suspend fun recordStartOver(notEnded: List<ConsentNotEnded>)
+    suspend fun recordStartOver(notEnded: List<ConsentNotEnded>, noneStored: Boolean = false)
 }

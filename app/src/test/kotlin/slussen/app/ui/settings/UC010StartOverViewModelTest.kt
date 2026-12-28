@@ -268,6 +268,8 @@ class UC010StartOverViewModelTest {
 
         val allEnded = StartedOverNotice().apply { atStart(StartOverRecord(emptyList(), complete = true)) }
         assertEquals(StartOverTexts.EVERY_CONSENT_ENDED, allEnded.card.value?.text)
+        val noneStored = StartedOverNotice().apply { atStart(StartOverRecord(emptyList(), complete = true, noneStored = true)) }
+        assertEquals("Everything it stored was deleted.", noneStored.card.value?.text, "S-B-136: nothing is said of Bank Consents when none was stored")
         val notKnown = StartedOverNotice().apply { atStart(StartOverRecord(null, complete = false)) }
         assertEquals(StartOverTexts.NAMES_NOT_KNOWN, notKnown.card.value?.text)
         val partly = StartedOverNotice().apply { atStart(StartOverRecord(listOf(ConsentNotEnded(aurora, provider, NotEndedBecause.NotConfirmed)), complete = false)) }

@@ -137,6 +137,9 @@ class ImportStatus(
         )
     }
 
+    /** The Outcome Unknown Bank Transactions the counts take as Eligible Transactions (UC-008 BR-003), whichever Budget they are counted in. */
+    suspend fun unknownSendsSentAgain(): Set<Long> = unknownOrNone().filter { it.eligible }.map { it.storedBankTransaction }.toSet()
+
     /**
      * The Outcome Unknown Bank Transactions as the counts take them, or none when the stored data they are worked out from
      * cannot be read: the rest of the import status is shown all the same, and the screens and the New Transaction

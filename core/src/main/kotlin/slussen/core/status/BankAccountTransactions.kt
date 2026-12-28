@@ -195,6 +195,8 @@ data class TransactionLine(
     val reason: StatusReason,
     val eligible: Boolean,
     val transfer: TransferShown?,
+    /** UC-008 BR-003: Outcome Unknown and counted as an Eligible Transaction: it is sent again under the same Import Identifier. */
+    val sentAgain: Boolean = false,
 )
 
 /** The headings of the list, newest first (UX-17, UX-D2): a heading, never a filter. */
@@ -324,7 +326,9 @@ class BankAccountTransactions(
             null
         }
         val transactions = ground?.data?.bankTransactions?.filter { it.bankAccountId == bankAccountId } ?: fetches.bankTransactionsOf(bankAccountId)
-        val lines = transactions.map { line(it, transactions, ground, bankAccounts) } +
+        // UC-008 BR-003: the details of a Bank Transaction that is Outcome Unknown agree with the counts.
+        val sentAgain = if (transactions.any { it.status == TransactionStatus.OutcomeUnknown }) status.unknownSendsSentAgain() else emptySet()
+        val lines = transactions.map { line(it, transactions, ground, bankAccounts).copy(sentAgain = it.id in sentAgain) } +
             fetches.unreadableTransactionsOf(bankAccountId).map(::unreadableLine)
         val dated = lines.mapNotNull { it.bookedDate }
         return BankAccountTransactionsView(

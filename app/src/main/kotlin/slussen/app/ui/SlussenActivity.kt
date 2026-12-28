@@ -43,6 +43,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import slussen.app.SlussenApplication
 import slussen.app.ui.bankaccount.BankAccountScreen
@@ -550,6 +552,7 @@ fun SlussenScreens(services: UiServices, consentAnswers: ConsentAnswers, started
                     val startOverVm: StartOverViewModel = viewModel(key = "start-over") { StartOverViewModel(services) }
                     val startOverUi by startOverVm.state.collectAsState()
                     LaunchedEffect(current) { vm.load() }
+                    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.backInTheForeground() }
                     val notOpened = vm.notOpened.collectAsState().value
                     val settingsUi = vm.state.collectAsState().value
                     // NFR-023: Settings whose stored data cannot be read says so, with Try again.

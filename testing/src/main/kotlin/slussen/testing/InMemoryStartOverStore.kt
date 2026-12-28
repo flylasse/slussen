@@ -18,10 +18,15 @@ class InMemoryStartOverStore : StartOverStore {
     var recordedNotEnded: List<ConsentNotEnded>? = null
         private set
 
-    override suspend fun recordStartOver(notEnded: List<ConsentNotEnded>) {
+    /** Whether the record says that no Bank Consent was stored. */
+    var recordedNoneStored: Boolean? = null
+        private set
+
+    override suspend fun recordStartOver(notEnded: List<ConsentNotEnded>, noneStored: Boolean) {
         beforeRecord()
         if (fails) throw IllegalStateException("The invented start intent of this test cannot be written.")
         recordedNotEnded = notEnded
+        recordedNoneStored = noneStored
         recorded = true
     }
 }

@@ -36,9 +36,9 @@ interface StartState {
 
 /**
  * The Banks a Start Over recorded with itself (ADR-002 §3 O-17 steps 2, 6): [notEnded] null when the list could not be
- * read, and [complete] false when an entry was left out or could not be read.
+ * read, and [complete] false when an entry was left out or could not be read. [noneStored]: no Bank Consent was stored.
  */
-data class StartOverRecord(val notEnded: List<ConsentNotEnded>?, val complete: Boolean)
+data class StartOverRecord(val notEnded: List<ConsentNotEnded>?, val complete: Boolean, val noneStored: Boolean = false)
 
 /** The size of the data Slussen includes in device backups, and the limit Android sets (ADR-002 §5, C-015). */
 interface BackupSizeMonitor {

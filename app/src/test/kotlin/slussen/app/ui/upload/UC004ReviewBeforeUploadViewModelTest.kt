@@ -83,6 +83,23 @@ class UC004ReviewBeforeUploadViewModelTest : UploadScreensFixture() {
         )
     }
 
+    private fun eligible(screen: BankAccountViewModel) = screen.state.value.ui!!.sheet!!.details.single { it.name == "Eligible" }.text
+
+    @Test
+    @UseCase(id = "UC-004", scenario = "Main Success Scenario")
+    @DisplayName("UC-008 BR-003 (S-B-134, the audit's finding 6): a send of unknown outcome that the counts take as Eligible says that it is sent again under the same Import Identifier, not that it is not Eligible")
+    fun anUnknownSendThatIsSentAgainSaysSo() {
+        val grocer = grocer()
+        sent(grocer, "Checking", SentRecordOutcome.Unknown)
+        compare()
+        val screen = bankAccountScreen(grocer.bankAccountId)
+
+        screen.open(TransactionKey(unreadable = false, id = grocer.id))
+
+        assertEquals("Outcome Unknown", screen.state.value.ui!!.weeks.flatMap { it.lines }.single { it.key.id == grocer.id }.status)
+        assertEquals("Yes, sent again under the same Import Identifier", eligible(screen))
+    }
+
     @Test
     @UseCase(id = "UC-004", scenario = "A13: Unknown Outcome That Cannot Be Retried", businessRules = ["BR-001"])
     @DisplayName("UC-004 A13: a send of unknown outcome to a Budget no longer served is never in a plan; its sheet offers It is in the Budget App and It is not, and the answer is stored")
@@ -95,6 +112,7 @@ class UC004ReviewBeforeUploadViewModelTest : UploadScreensFixture() {
 
         screen.open(TransactionKey(unreadable = false, id = grocer.id))
 
+        assertEquals("No", eligible(screen), "S-B-134: one that is never sent again is not Eligible")
         val review = screen.state.value.ui!!.sheet!!.review!!
         assertEquals(UnknownOutcomeUi("It is in $app", "It is not", null), review.unknownOutcome)
         assertTrue(review.lines.any { it.name == "Outcome Unknown" && it.text.contains("Slussen cannot send it there again") }, review.lines.toString())

@@ -66,7 +66,8 @@ object StartOverTexts {
     const val NOTHING_DELETED_YET = "Nothing is deleted yet. Slussen then deletes everything and starts again by itself."
     const val STATEMENT_NOT_READ = "Not started over: the stored data could not be read. Nothing was deleted. Try again."
     const val CARD_TITLE = "Slussen started over"
-    const val EVERY_CONSENT_ENDED = "Everything it stored was deleted. Every Bank Consent was confirmed as ended."
+    private const val DELETED = "Everything it stored was deleted."
+    const val EVERY_CONSENT_ENDED = "$DELETED Every Bank Consent was confirmed as ended."
     const val NAMES_NOT_KNOWN = "Everything it stored was deleted. Which Bank Consents were not confirmed as ended is not known: " +
         "check each at its Bank; one not ended stays there until it expires."
     const val LIST_NOT_COMPLETE = " The list may not be complete: check each Bank Consent at its Bank."
@@ -147,7 +148,7 @@ object StartOverTexts {
     fun card(record: StartOverRecord): StartedOverCardUi {
         val banks = record.notEnded ?: return StartedOverCardUi(CARD_TITLE, NAMES_NOT_KNOWN)
         val tail = if (record.complete) "" else LIST_NOT_COMPLETE
-        if (banks.isEmpty()) return StartedOverCardUi(CARD_TITLE, (if (record.complete) EVERY_CONSENT_ENDED else "Everything it stored was deleted.") + tail)
+        if (banks.isEmpty()) return StartedOverCardUi(CARD_TITLE, (if (record.complete && !record.noneStored) EVERY_CONSENT_ENDED else DELETED) + tail)
         val (notReached, notConfirmed) = banks.partition { it.because in notContacted }
         val parts = listOfNotNull(
             notConfirmed.takeIf { it.isNotEmpty() }?.let { "Not confirmed as ended at the Bank: ${named(it)}." },

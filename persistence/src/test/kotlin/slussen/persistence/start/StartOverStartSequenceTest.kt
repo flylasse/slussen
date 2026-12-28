@@ -247,6 +247,20 @@ class StartOverStartSequenceTest {
 
     @Test
     @UseCase(id = "UC-010", scenario = "A12: Start Over")
+    @DisplayName("O-17 step 2 (S-B-136): the record tells that no Bank Consent was stored from every one confirmed as ended; both delete everything and name no Bank")
+    fun noneStoredIsToldFromAllEnded() {
+        storedData()
+        runBlocking { FileStartOverStore(files, flush).recordStartOver(emptyList(), noneStored = true) }
+        assertEquals("none", files.intent.readLines()[2])
+        assertEquals(StartOverRecord(emptyList(), complete = true, noneStored = true), sequence().run().startOver)
+
+        recordStartOver()
+        assertEquals("0", files.intent.readLines()[2])
+        assertEquals(StartOverRecord(emptyList(), complete = true, noneStored = false), sequence().run().startOver)
+    }
+
+    @Test
+    @UseCase(id = "UC-010", scenario = "A12: Start Over")
     @DisplayName("O-17 step 2: a name longer than its stored length, or one that cannot be written as one entry, is left out and counted, never shortened or guessed; the record then says the list is not complete")
     fun aNameThatDoesNotFitIsLeftOutAndCounted() {
         recordStartOver(notEnded + ConsentNotEnded("B".repeat(101), provider, NotEndedBecause.NotConfirmed) + ConsentNotEnded("Two\nLines", provider, NotEndedBecause.NotConfirmed))
