@@ -275,6 +275,24 @@ class UC003CompareWithTheBudgetAppPersistenceIT {
     }
 
     @Test
+    @UseCase(id = "UC-003", scenario = "A8: Cash Position Move", businessRules = ["BR-022"])
+    @DisplayName("A8, BR-022 (O-5): the names of the stored Banks are read with the data of a Comparison, and the status Cash Position Move is stored and read back after a restart")
+    fun cashPositionMoveIsStored() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        val (budget, checking) = household(storage)
+        storage.comparisons.applyChangeSet(BudgetReadToStore(budget, null, emptyList(), ChangeCursor("1"), emptyMap(), now))
+        assertEquals(storage.connections.banks().associate { it.id to it.name }, storage.comparisons.comparisonDataOf(setOf(budget)).bankNames)
+        val fuel = windows.copy(cashPositionMoves = { _, _, payee, _ -> payee == "Harbor Fuel" })
+
+        storage.comparisons.applyComparison(setOf(budget)) { data -> ComparisonRules.conclude(data, fuel) }
+        storage.close()
+
+        val restarted = SlussenStorage.open(DeviceFiles.context, clock)
+        assertEquals(listOf(TransactionStatus.New, TransactionStatus.CashPositionMove), restarted.fetches.bankTransactionsOf(checking).map { it.status })
+        restarted.close()
+    }
+
+    @Test
     @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-020"])
     @DisplayName("ADR-007 §3a (O-5): a Comparison whose conclusions fail leaves no status and the Comparison-pending marker set, so they are concluded again from the stored copy")
     fun o5IsAllOrNothing() = runBlocking {

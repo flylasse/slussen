@@ -1,6 +1,7 @@
 package slussen.core.transfer
 
 import slussen.core.comparison.Comparison
+import slussen.core.comparison.CashPositionMoves
 import slussen.core.comparison.ComparisonWindows
 import slussen.core.journal.DecisionJournal
 import slussen.core.operation.OperationKind
@@ -40,9 +41,11 @@ class TransferDecisions(
     private val clock: Clock,
     /** The Matching Date Window the Budget App's part declares (C-009), the default and floor of the Operator Setting (UC-010 BR-012). */
     private val matchingDateWindowDays: Int,
+    /** The Cash Position Moves the Data Providers' parts know (UC-003 BR-022), the same as the Comparison's. */
+    private val cashPositionMoves: CashPositionMoves,
 ) {
     private suspend fun windows(): ComparisonWindows =
-        ComparisonWindows.of(settings.current(), matchingDateWindowDays, clock.instant().atZone(clock.zone).toLocalDate())
+        ComparisonWindows.of(settings.current(), matchingDateWindowDays, clock.instant().atZone(clock.zone).toLocalDate(), cashPositionMoves)
 
     /** The served Budget the Bank Account of the Bank Transaction [storedBankTransaction] is mapped into, or null. */
     private suspend fun budgetOf(storedBankTransaction: StoredBankTransaction): StoredBudget? {

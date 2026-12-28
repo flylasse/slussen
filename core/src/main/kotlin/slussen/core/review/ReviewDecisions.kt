@@ -1,6 +1,7 @@
 package slussen.core.review
 
 import slussen.core.comparison.ComparisonRules
+import slussen.core.comparison.CashPositionMoves
 import slussen.core.comparison.ComparisonWindows
 import slussen.core.journal.DecisionJournal
 import slussen.core.operation.OperationCoordinator
@@ -58,6 +59,8 @@ class ReviewDecisions(
     private val matchingDateWindowDays: Int,
     /** Whether the Budget App refuses a reused Import Identifier, declared by its part (UC-006 BR-007). */
     private val budgetAppRefusesReusedImportIdentifier: Boolean,
+    /** The Cash Position Moves the Data Providers' parts know (UC-003 BR-022), the same as the Comparison's. */
+    private val cashPositionMoves: CashPositionMoves,
     /** UC-004 A13: the Budget Accounts the Budget App's latest list lacked, known to the process that read it (G-45). */
     private val notListed: () -> Set<Long> = { emptySet() },
     /** Whether the Budget App links transfers, declared by its part (ADR-001 §4.2.2): an unknown linked send is retried only then (UC-004 A13). */
@@ -69,7 +72,7 @@ class ReviewDecisions(
     private val linkedSends: suspend () -> Map<Long, Long>? = { null },
 ) {
     private suspend fun windows(): ComparisonWindows =
-        ComparisonWindows.of(settings.current(), matchingDateWindowDays, clock.instant().atZone(clock.zone).toLocalDate())
+        ComparisonWindows.of(settings.current(), matchingDateWindowDays, clock.instant().atZone(clock.zone).toLocalDate(), cashPositionMoves)
 
     // UC-003 BR-021: A Bank Transaction with a Sent Record is compared in the Budget of its Sent Record's Budget Account while the Budget it is mapped into has not been read, or it is mapped into none.
     /**

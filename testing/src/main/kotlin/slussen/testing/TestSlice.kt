@@ -152,6 +152,7 @@ class TestSlice(
     val review = ReviewDecisions(
         connectionStore, copyStore, copyStore, coordinator, settings, journal, clock,
         plugins.budgetApp.profile.matchingDateWindowDays, plugins.budgetApp.profile.refusesReusedImportIdentifier,
+        plugins.cashPositionMoves,
         notListed = { comparisonNotices.budgetAccountsNotListed() },
         budgetAppLinksTransfers = plugins.budgetApp.profile.supportsLinkedTransfers,
         linkedSends = { uploadStore.linkedSends() },
@@ -159,6 +160,7 @@ class TestSlice(
     /** UC-005: the Transfer Decisions, on the stored data the Comparison concludes from. */
     val transferDecisions = TransferDecisions(
         connectionStore, copyStore.transferStore, copyStore, comparison, settings, journal, clock, plugins.budgetApp.profile.matchingDateWindowDays,
+        plugins.cashPositionMoves,
     )
     /** The log the Bank Consent operations write to, kept for tests that search it (UC-007 BR-006). */
     val consentLog = RecordingSlussenLog(detailedLogging = true)
@@ -214,11 +216,13 @@ class TestSlice(
     /** UC-008 step 5: the transactions of one Bank Account with their statuses and reasons, weeks from Monday. */
     val bankAccountTransactions = BankAccountTransactions(
         status, connectionStore, importStatusStore, copyStore, settings, plugins.budgetApp.profile.matchingDateWindowDays, clock,
-        DayOfWeek.MONDAY,
+        plugins.cashPositionMoves, DayOfWeek.MONDAY,
     )
 
     /** UC-005 step 1: the Transfers of one Budget with why each is guessed and whether it is eligible. */
-    val budgetTransfers = BudgetTransfers(status, connectionStore, copyStore, settings, plugins.budgetApp.profile.matchingDateWindowDays, clock)
+    val budgetTransfers = BudgetTransfers(
+        status, connectionStore, copyStore, settings, plugins.budgetApp.profile.matchingDateWindowDays, clock, plugins.cashPositionMoves,
+    )
 
     /** O-6 of UC-006 on the stored copy, the Sent Records and the coordinator's mode of the slice. */
     val uploadStore = InMemoryUploadStore(copyStore, coordinatorStore, stateVersion, connectionStore) { importStatusStore.bankTransactions }

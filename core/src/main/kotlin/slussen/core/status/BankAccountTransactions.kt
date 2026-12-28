@@ -1,6 +1,7 @@
 package slussen.core.status
 
 import slussen.core.comparison.ComparisonRules
+import slussen.core.comparison.CashPositionMoves
 import slussen.core.comparison.ComparisonWindows
 import slussen.core.comparison.EligibleTransactions
 import slussen.core.port.BankAccountType
@@ -143,6 +144,9 @@ sealed interface StatusReason {
     /** UC-001 A17, UC-003 BR-012: an Unreadable Transaction, never uploaded, with the [reason] it could not be read. */
     data class Unreadable(val reason: String) : StatusReason
 
+    /** UC-003 BR-022: the Bank only moved money within the Bank Account's own cash position. */
+    data object CashPositionMove : StatusReason
+
     /** UC-003 BR-018: dated before the Start Date [startDate] of its Bank Account. */
     data class BeforeStartDate(val startDate: LocalDate) : StatusReason
 
@@ -273,6 +277,8 @@ class BankAccountTransactions(
     private val settings: OperatorSettingsStore,
     private val matchingDateWindowDays: Int,
     private val clock: Clock,
+    /** The Cash Position Moves the Data Providers' parts know (UC-003 BR-022), the same as the Comparison's. */
+    private val cashPositionMoves: CashPositionMoves,
     private val firstDayOfWeek: DayOfWeek = DayOfWeek.MONDAY,
 ) {
     /** What the reasons of one Bank Account are derived from: the stored data a Comparison concludes from, and its windows. */
@@ -309,7 +315,7 @@ class BankAccountTransactions(
         val names = budgets.flatMap { it.budgetAccounts }.associate { it.id to it.name }
         val current = settings.current()
         val today = clock.instant().atZone(clock.zone).toLocalDate()
-        val windows = ComparisonWindows.of(current, matchingDateWindowDays, today)
+        val windows = ComparisonWindows.of(current, matchingDateWindowDays, today, cashPositionMoves)
         val inBudget = status.bankAccountInBudget(bankAccountId)
         // Step 2 of UC-003: only the Bank Transactions of a Bank Account that is mapped and not a Retired Account are compared.
         val ground = if (!bankAccount.retired && budget != null) {
@@ -451,6 +457,7 @@ class BankAccountTransactions(
             }
             TransactionStatus.PossibleImportByOtherPath, TransactionStatus.NeedsReview ->
                 doubtOf(transaction, status, ofBankAccount, ground.held, windows, ground::entry, ground.neverNew[transaction.id])
+            TransactionStatus.CashPositionMove -> StatusReason.CashPositionMove
             TransactionStatus.BeforeStartDate -> bankAccount.startDate?.takeIf { transaction.bookedDate.isBefore(it) }
                 ?.let { StatusReason.BeforeStartDate(it) } ?: StatusReason.AsStored(status)
             TransactionStatus.TooOld -> {
@@ -618,6 +625,7 @@ class BankAccountTransactions(
             TransactionStatus.MergedInBudgetApp,
             TransactionStatus.TooOld,
             TransactionStatus.BeforeStartDate,
+            TransactionStatus.CashPositionMove,
             TransactionStatus.InTheFuture,
         )
     }

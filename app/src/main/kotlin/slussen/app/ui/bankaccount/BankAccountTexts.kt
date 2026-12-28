@@ -130,6 +130,7 @@ object BankAccountTexts {
             is StatusReason.ResemblesOtherImport, is StatusReason.ResemblesUnsupportedSlussenImport, is StatusReason.NoStableReference,
             is StatusReason.HeldForReview -> doubt(reason)
             is StatusReason.Unreadable -> "Slussen could not read it (${reason.reason}); never uploaded"
+            StatusReason.CashPositionMove -> "Moved by the Bank within this Bank Account's own cash; the balance did not change, so it is never uploaded"
             is StatusReason.BeforeStartDate -> "Before the Start Date ${formats.date(reason.startDate)} of this Bank Account"
             is StatusReason.TooOld ->
                 "Before the ${if (reason.fileUploadWindow) "file upload window" else "Upload Window"}, which starts ${day(reason.windowStartsOn)}"
@@ -357,6 +358,9 @@ object BankAccountTexts {
                 "Fetched because the fetch period (${boundaries.fetchPeriodDays} days) reaches further back; not offered for Upload."
         TransactionStatus.BeforeStartDate ->
             "Dated before the Start Date of its Bank Account" + (boundaries.startDate?.let { ", ${formats.date(it)}" } ?: "") + ". Never offered for Upload."
+        TransactionStatus.CashPositionMove ->
+            "The Bank only moved money within this Bank Account's own cash, such as a dividend put back into it. The balance did not " +
+                "change, so it is never offered for Upload."
         TransactionStatus.InTheFuture -> "Dated after today. A later Comparison looks at it again once its date comes."
         else -> "As the latest Comparison left it."
     }

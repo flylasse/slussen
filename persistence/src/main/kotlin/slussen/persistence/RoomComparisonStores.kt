@@ -338,6 +338,7 @@ class RoomComparisonStore(
             transferCounterparts = dao.transferCounterparts().map { it.stored() },
             firstUploadMatchingOpen = dao.firstUploadMatchingOpen(),
             firstUploadMatchingAwaitsComparison = dao.firstUploadMatchingAwaitsComparison(),
+            bankNames = connections.banks().associate { it.id to it.name },
         )
     }
 

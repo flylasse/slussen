@@ -175,7 +175,9 @@ object ReviewDecisionTexts {
             decision.noLongerHolds?.let { add(DetailLine("No longer holds", noLongerHolds(it, budgetAppName))) }
             // UC-004 BR-006: a rule before the decision gives the status; the decision is kept and followed again later.
             val status = sheet.status
-            if (status == TransactionStatus.BeforeStartDate || status == TransactionStatus.TooOld || status == TransactionStatus.InTheFuture) {
+            if (status == TransactionStatus.CashPositionMove || status == TransactionStatus.BeforeStartDate || status == TransactionStatus.TooOld ||
+                status == TransactionStatus.InTheFuture
+            ) {
                 add(
                     DetailLine(
                         "Kept",

@@ -212,10 +212,11 @@ class CompositionRoot(private val log: SlussenLog, private val detailedLogging: 
             // Step 5 of UC-008: the weeks of a Bank Account's list start on the device locale's first day (survey §5 guess 6).
             bankAccountTransactions = BankAccountTransactions(
                 status, storage.connections, storage.fetches, storage.comparisons, storage.settings,
-                registered.budgetApp.profile.matchingDateWindowDays, clock, WeekFields.of(Locale.getDefault()).firstDayOfWeek,
+                registered.budgetApp.profile.matchingDateWindowDays, clock, registered.cashPositionMoves, WeekFields.of(Locale.getDefault()).firstDayOfWeek,
             ),
             transfers = BudgetTransfers(
                 status, storage.connections, storage.comparisons, storage.settings, registered.budgetApp.profile.matchingDateWindowDays, clock,
+                registered.cashPositionMoves,
             ),
             fetch = fetch,
             // For UC-002: Import a Transaction File through the File Pre-processor of its File Format, with its Comparison (step 9).
@@ -228,6 +229,7 @@ class CompositionRoot(private val log: SlussenLog, private val detailedLogging: 
             review = ReviewDecisions(
                 storage.connections, storage.reviews, storage.comparisons, coordinator, storage.settings, journal, clock,
                 registered.budgetApp.profile.matchingDateWindowDays, registered.budgetApp.profile.refusesReusedImportIdentifier,
+                registered.cashPositionMoves,
                 notListed = { comparisonNotices.budgetAccountsNotListed() },
                 // A13 of UC-004: an unknown linked send is retried only by a Budget App that links transfers (ADR-001 §4.2.2).
                 budgetAppLinksTransfers = registered.budgetApp.profile.supportsLinkedTransfers,
@@ -236,7 +238,7 @@ class CompositionRoot(private val log: SlussenLog, private val detailedLogging: 
             ),
             transferDecisions = TransferDecisions(
                 storage.connections, storage.transfers, storage.comparisons, comparison, storage.settings, journal, clock,
-                registered.budgetApp.profile.matchingDateWindowDays,
+                registered.budgetApp.profile.matchingDateWindowDays, registered.cashPositionMoves,
             ),
             comparison = comparison,
             formats = Formats(clock.zone),

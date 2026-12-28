@@ -9,6 +9,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -181,6 +182,37 @@ class SimpleFinDataProviderTest : DataProviderFetchContractTest() {
         assertEquals(24, limit.requests)
         assertTrue("https://beta-bridge.simplefin.org/info/developers" in limit.source, limit.source)
         assertTrue("SimpleFIN Bridge Developer Guide" in limit.source, limit.source)
+    }
+
+    private fun move(bank: String?, payee: String?, thousandths: Long) =
+        SimpleFinDataProvider(SilentLog).movesOnlyCashPosition(bank, payee, Amount(thousandths))
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "A8: Cash Position Move", businessRules = ["BR-022"])
+    @DisplayName("BR-022 (ADR-001 §4.1): a dividend put back into Fidelity's cash fund is a Cash Position Move, upper and lower case alike")
+    fun aReinvestmentIntoTheCashFundIsACashPositionMove() {
+        assertTrue(move("Fidelity", "REINVESTMENT FIDELITY GOVERNMENT CASH RESERVES (FDRXX) (Cash)", -4_500))
+        assertTrue(move("Fidelity Investments", "Reinvestment Fidelity Government Cash Reserves (fdrxx)", -10))
+        assertTrue(move("FIDELITY HSA", "REINVESTMENT CASH (FDRXX)", -1_000))
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "A8: Cash Position Move", businessRules = ["BR-022"])
+    @DisplayName("BR-022 (ADR-001 §4.1): any other line is none: the dividend itself, a reinvestment into another fund, at another Bank or where no Bank is named, one that comes in, one without a payee, and the purchases into and redemptions from the core account (G-64)")
+    fun anyOtherLineIsNoCashPositionMove() {
+        val line = "REINVESTMENT FIDELITY GOVERNMENT CASH RESERVES (FDRXX) (Cash)"
+        assertFalse(move("Fidelity", "DIVIDEND RECEIVED FIDELITY GOVERNMENT CASH RESERVES (FDRXX) (Cash)", 4_500))
+        assertFalse(move("Fidelity", "REINVESTMENT EXAMPLE INDEX FUND (EXMPX) (Cash)", -4_500))
+        assertFalse(move("Fidelity", "REINVESTMENT FDRXX", -4_500))
+        assertFalse(move("Fidelity", "CARD PURCHASE REINVESTMENT SHOP (FDRXX)", -4_500))
+        assertFalse(move("Kestrel Bank", line, -4_500))
+        assertFalse(move("Infidelity Example Bank", line, -4_500))
+        assertFalse(move(null, line, -4_500))
+        assertFalse(move("Fidelity", line, 4_500))
+        assertFalse(move("Fidelity", line, 0))
+        assertFalse(move("Fidelity", null, -4_500))
+        assertFalse(move("Fidelity", "PURCHASE INTO CORE ACCOUNT FIDELITY GOVERNMENT CASH RESERVES (FDRXX) (Cash)", -4_500))
+        assertFalse(move("Fidelity", "REDEMPTION FROM CORE ACCOUNT FIDELITY GOVERNMENT CASH RESERVES (FDRXX) (Cash)", 4_500))
     }
 
     @Test

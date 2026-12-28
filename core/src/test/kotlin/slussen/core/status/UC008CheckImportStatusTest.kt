@@ -752,7 +752,7 @@ class UC008CheckImportStatusTest {
     @UseCase(id = "UC-008", scenario = "Main Success Scenario")
     @DisplayName("Step 5 (survey risk 2): after a real Comparison, every Transaction Status this build can give is shown on its Bank Account, and the reason shown for each line agrees with its stored status, with what it was compared with: the Typed Entry, the Import by an Other Import Path, the unsupported Slussen Import, the other side of its Transfer, the boundary of its date")
     fun everyStatusShowsAReasonThatAgreesWithIt() = runTest {
-        scenario.compareEveryStatus()
+        scenario.compareEveryStatus(withCashPositionMove = true)
         val stored = slice.importStatusStore.bankTransactions.associate { it.id to it.status }
 
         val views = listOf("Kestrel Checking", "Pinecrest Rewards Card", "Kestrel Reserve").map { view(it) }
@@ -777,6 +777,7 @@ class UC008CheckImportStatusTest {
                 TransactionStatus.MergedInBudgetApp -> line.reason is StatusReason.MergedInBudgetApp
                 TransactionStatus.BeforeStartDate -> line.reason is StatusReason.BeforeStartDate
                 TransactionStatus.TooOld -> line.reason is StatusReason.TooOld
+                TransactionStatus.CashPositionMove -> line.reason == StatusReason.CashPositionMove
                 TransactionStatus.InTheFuture -> line.reason == StatusReason.InTheFuture
                 TransactionStatus.TransferLeg -> line.reason is StatusReason.TransferLeg
                 TransactionStatus.GuessedTransfer -> line.reason is StatusReason.GuessedTransfer

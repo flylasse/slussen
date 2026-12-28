@@ -22,6 +22,15 @@ public interface DataProvider {
     public val bankConsent: BankConsentCapability?
 
     public suspend fun fetch(request: FetchRequest, context: RequestContext): FetchResponse
+
+    /**
+     * Whether a transaction this Data Provider delivered is a Cash Position Move (UC-003 BR-022, ADR-001 §4.1): a line by
+     * which the Bank only moves money within the Bank Account's own cash position, so that its balance does not change.
+     * [bankName] is the Bank this Data Provider names for the Bank Account, null when it names none, and [payee] the text
+     * as delivered. Pure: it sends no request and answers the same for the same three every time, since the core asks it
+     * again at every Comparison. True only for a line the part is sure of; a part that knows no such lines keeps false.
+     */
+    public fun movesOnlyCashPosition(bankName: String?, payee: String?, amount: Amount): Boolean = false
 }
 
 public data class DataProviderProfile(

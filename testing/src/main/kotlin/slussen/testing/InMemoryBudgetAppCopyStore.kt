@@ -417,6 +417,7 @@ class InMemoryBudgetAppCopyStore(
             transferCounterparts = transferCounterparts.toList(),
             firstUploadMatchingOpen = firstUploadMatching?.checks?.any { it.confirmedAt == null } == true,
             firstUploadMatchingAwaitsComparison = firstUploadMatching?.checks?.any { it.confirmedAt == null && it.comparedAt == null } == true,
+            bankNames = connections.bankList.associate { it.id to it.name },
         )
     }
 

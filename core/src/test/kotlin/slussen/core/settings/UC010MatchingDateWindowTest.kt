@@ -83,7 +83,7 @@ class UC010MatchingDateWindowTest {
 
         assertEquals(366, damaged.matchingDateWindowOf(14))
         assertEquals(60 + 366, ComparisonRules.readBackDays(damaged, 14))
-        assertEquals(366, ComparisonWindows.of(damaged, 14, today).matchingDateWindowDays)
+        assertEquals(366, ComparisonWindows.of(damaged, 14, today, slussen.core.comparison.CashPositionMoves.NONE).matchingDateWindowDays)
     }
 
     @Test

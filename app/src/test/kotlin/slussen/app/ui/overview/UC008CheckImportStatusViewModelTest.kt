@@ -728,6 +728,21 @@ class UC008CheckImportStatusViewModelTest {
 
     @Test
     @UseCase(id = "UC-008", scenario = "Main Success Scenario")
+    @DisplayName("Step 5 (UC-003 BR-022): a Cash Position Move is in the list with its status and its reason, not Eligible, and its details say so")
+    fun aCashPositionMoveSaysWhy() {
+        runBlocking { scenario.compareEveryStatus(withCashPositionMove = true) }
+        val screen = bankAccountScreen("Kestrel Reserve")
+
+        val line = screen.ui().line("cash-move")
+        assertEquals("Cash Position Move", line.status)
+        assertEquals("Moved by the Bank within this Bank Account's own cash; the balance did not change, so it is never uploaded", line.reason)
+        assertFalse(line.eligible)
+        screen.open(line.key)
+        assertEquals("No", screen.ui().sheet!!.details.single { it.name == "Eligible" }.text)
+    }
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "Main Success Scenario")
     @DisplayName("Step 5 (bank-account.html#tx-match, review-decision.html#possible-import, #unreadable): a tap opens the read-only details of a line: the Typed Entry it may pair with, the Import it resembles, what of an Unreadable Transaction could be read; no decision is offered, and Close returns to the list")
     fun linesOpenReadOnlyDetails() {
         runBlocking { scenario.compareEveryStatus() }
@@ -781,7 +796,8 @@ class UC008CheckImportStatusViewModelTest {
         assertEquals(
             listOf(
                 "New", "Match For Typed Entry", "Already In Budget App", "Possible Import By Other Path", "Needs Review", "Transfer Leg",
-                "Guessed Transfer", "Deleted In Budget App", "Merged In Budget App", "Too Old", "Before Start Date", "In The Future",
+                "Guessed Transfer", "Deleted In Budget App", "Merged In Budget App", "Too Old", "Before Start Date",
+                "Cash Position Move", "In The Future",
                 "Deferred", "Decision No Longer Holds", "Held Transfer",
             ),
             sheet.statuses.map { it.status },
@@ -795,6 +811,12 @@ class UC008CheckImportStatusViewModelTest {
         assertEquals("no action is needed.", tooOld.now)
         assertEquals("open it and take your Review Decision.", sheet.statuses.single { it.status == "Needs Review" }.now)
         assertEquals("Dated before the Start Date of its Bank Account, 2026-10-01. Never offered for Upload.", sheet.statuses.single { it.status == "Before Start Date" }.meaning)
+        assertEquals(
+            "The Bank only moved money within this Bank Account's own cash, such as a dividend put back into it. The balance did not " +
+                "change, so it is never offered for Upload.",
+            sheet.statuses.single { it.status == "Cash Position Move" }.meaning,
+        )
+        assertEquals("no action is needed.", sheet.statuses.single { it.status == "Cash Position Move" }.now)
         assertEquals("Nothing is written to $budgetApp until you confirm an Upload Plan.", sheet.closing)
         assertEquals(
             "$budgetApp holds a Typed Entry of the same amount within the Matching Date Window in effect (10 days). A possible pairing, " +

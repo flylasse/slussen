@@ -28,14 +28,29 @@ import slussen.core.transfer.TransferDetection
 import slussen.core.transfer.TransferRules
 import slussen.core.transfer.TransfersDetected
 import slussen.core.transfer.TransfersKept
+import slussen.pluginapi.value.Amount
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 
 /**
- * The days a Comparison judges by: the Upload Window, the file upload window, the transfer pairing days and the Lonely
+ * What the Data Providers' parts say of the lines they know (UC-003 BR-022): whether a Bank Transaction read through the
+ * Data Provider with the id `dataProviderId` is a Cash Position Move (`DataProvider.movesOnlyCashPosition`).
+ */
+fun interface CashPositionMoves {
+    fun knows(dataProviderId: Long, bankName: String?, payee: String?, amount: Amount): Boolean
+
+    companion object {
+        /** No Data Provider's part knows such a line. */
+        val NONE = CashPositionMoves { _, _, _, _ -> false }
+    }
+}
+
+/**
+ * What a Comparison judges by beside the stored data. The days: the Upload Window, the file upload window, the transfer pairing days and the Lonely
  * Transfer grace period and the Matching Date Window (Operator Settings, UC-010; the Matching Date Window follows the
- * Budget App's own rule, BR-012), and today in the device's time zone.
+ * Budget App's own rule, BR-012), and today in the device's time zone. And the Cash Position Moves the Data Providers'
+ * parts know ([cashPositionMoves], BR-022).
  */
 data class ComparisonWindows(
     val uploadWindowDays: Int,
@@ -44,17 +59,19 @@ data class ComparisonWindows(
     val transferPairingDays: Int,
     val lonelyTransferGraceDays: Int,
     val today: LocalDate,
+    val cashPositionMoves: CashPositionMoves = CashPositionMoves.NONE,
 ) {
     companion object {
         // UC-010 BR-012: Slussen pairs by date within the Matching Date Window of the Operator Settings, by default and at least the value the Budget App's part declares.
         /** [declaredMatchingDateWindowDays] is the Budget App part's `matchingDateWindowDays`, the default and floor of the setting. */
-        fun of(settings: OperatorSettings, declaredMatchingDateWindowDays: Int, today: LocalDate) = ComparisonWindows(
+        fun of(settings: OperatorSettings, declaredMatchingDateWindowDays: Int, today: LocalDate, cashPositionMoves: CashPositionMoves) = ComparisonWindows(
             uploadWindowDays = settings.uploadWindowDays,
             fileUploadWindowDays = settings.fileUploadWindowDays,
             matchingDateWindowDays = settings.matchingDateWindowOf(declaredMatchingDateWindowDays),
             transferPairingDays = settings.transferPairingDays,
             lonelyTransferGraceDays = settings.lonelyTransferGraceDays,
             today = today,
+            cashPositionMoves = cashPositionMoves,
         )
     }
 }
@@ -212,12 +229,15 @@ object ComparisonRules {
         parts.forEach { part -> part.candidates.values.forEach { statuses[it.transaction.id] = it.own } }
         val candidates = parts.flatMap { it.candidates.entries }.associate { it.key to it.value }
         // UC-005 BR-015: A Transfer that has a Transfer Decision keeps its decision, its Transfer Legs and its two Budget Accounts whenever Slussen detects Transfers again.
+        val decided = keptAsStored(data, ground, candidates.keys, parts.flatMap { it.accountIds }.toSet())
+        val decidedIds = decided.map { it.id }.toSet()
         val kept = TransferRules.keep(
-            transfers = keptAsStored(data, ground, candidates.keys, parts.flatMap { it.accountIds }.toSet()),
+            transfers = decided,
             allTransactions = data.bankTransactions,
             bankAccounts = data.bankAccounts,
             sentRecords = ground.records,
-            compared = candidates,
+            // UC-005 BR-002: A Cash Position Move is never taken for the other side of a Transfer, so it joins none; one that is a Transfer Leg of a decided Transfer already stays one.
+            compared = candidates.filterValues { it.own != TransactionStatus.CashPositionMove || it.transaction.transferId in decidedIds },
             sides = parts.map { TransferDetection.sidesOf(it.budget, it.bankAccounts) }.fold(emptyMap()) { all, one -> all + one },
             pairingDays = windows.transferPairingDays,
             counterpartOf = { transfer, legs -> TransferCounterparts.standingOf(ground, transfer, legs) },
@@ -227,7 +247,8 @@ object ComparisonRules {
         val detected = mutableMapOf<Long, TransfersDetected>()
         val neverNew = mutableMapOf<Long, NeverNewFor>()
         parts.forEach { part ->
-            val free = part.candidates.values.filterNot { it.transaction.id in legsOfKept }
+            // UC-005 BR-002: A Cash Position Move moves no money to or from another Bank Account, so it is never made a Transfer Leg.
+            val free = part.candidates.values.filterNot { it.transaction.id in legsOfKept || it.own == TransactionStatus.CashPositionMove }
             // UC-005 BR-005: A Bank Transaction that was uploaded as an ordinary transaction is no Transfer Leg and never the other side of a Transfer.
             val (uploadedAsOrdinary, fresh) = free.partition { TransferRules.uploadedAsOrdinary(it.transaction.id, ground.records) }
             // UC-005 BR-001: Slussen always detects Transfers; no setting switches detection off.
@@ -391,6 +412,8 @@ object ComparisonRules {
             )
             return OwnStatus(TransactionStatus.OutcomeUnknown, beforeTransferLeg = true, neverNew = reasons, reasonsOnly = true)
         }
+        // UC-003 BR-022: A Bank Transaction its Data Provider's part knows as a line by which the Bank only moves money within the Bank Account's own cash position is Cash Position Move.
+        if (movesOnlyCashPosition(transaction, bankAccount, windows, ground)) return before(TransactionStatus.CashPositionMove)
         // UC-003 BR-018: A Bank Transaction dated before the Start Date of its Bank Account is Before Start Date.
         bankAccount.startDate?.let { startDate -> if (transaction.bookedDate.isBefore(startDate)) return before(TransactionStatus.BeforeStartDate) }
         // UC-003 BR-011: Outside the Upload Window, or the file upload window for a file-imported Bank Account, a Bank Transaction is Too Old or In The Future.
@@ -446,6 +469,16 @@ object ComparisonRules {
         // UC-003 BR-006: A Bank Transaction for which its Budget Account holds a Typed Entry of the same amount within the Matching Date Window is Match For Typed Entry.
         if (resembling.any { it.enteredBy == EnteredBy.TypedEntry }) return OwnStatus(TransactionStatus.MatchForTypedEntry, beforeTransferLeg = false, laterThanASide = true)
         return OwnStatus(TransactionStatus.New, beforeTransferLeg = false, laterThanASide = true)
+    }
+
+    /**
+     * BR-022: what the part of the Data Provider that reads the transactions of [bankAccount] says of [transaction], by the
+     * Bank it names for the Bank Account (`provider_bank_id`), the payee and the amount. False for a Bank Account fed by
+     * Transaction Files, whose File Pre-processor judges its lines (ADR-001 §4.3.1).
+     */
+    private fun movesOnlyCashPosition(transaction: StoredBankTransaction, bankAccount: StoredBankAccount, windows: ComparisonWindows, ground: SentGround): Boolean {
+        val dataProviderId = bankAccount.dataProviderId ?: return false
+        return windows.cashPositionMoves.knows(dataProviderId, bankAccount.providerBankId?.let(ground.data.bankNames::get), transaction.payee, transaction.amount)
     }
 
     // UC-003 BR-001: The reasons that say never New: held only in another Budget Account (BR-003), resembling Slussen's own Import no one holds or one in a form not supported (BR-008), a Typed Entry while a First Upload Matching is open (BR-006).

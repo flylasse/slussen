@@ -184,6 +184,8 @@ data class ComparisonData(
      * taken then (UC-004 A12, S-B-89).
      */
     val firstUploadMatchingAwaitsComparison: Boolean = false,
+    /** The name of every stored Bank by its id: what a Data Provider names for a Bank Account (`provider_bank_id`, UC-003 BR-022). */
+    val bankNames: Map<Long, String> = emptyMap(),
 )
 
 /**

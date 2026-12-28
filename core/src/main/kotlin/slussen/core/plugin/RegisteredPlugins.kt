@@ -2,6 +2,7 @@ package slussen.core.plugin
 
 import slussen.core.port.DataProviderRegistration
 import slussen.core.port.FileFormatRegistration
+import slussen.core.comparison.CashPositionMoves
 import slussen.core.comparison.ComparisonRules
 import slussen.core.port.PluginRegistryStore
 import slussen.core.port.ReadPeriodAtStart
@@ -36,6 +37,11 @@ class RegisteredPlugins(
 
     /** Every service whose credentials the Operator enters: the Budget App first, then each Data Provider. */
     val serviceKeys: List<ServiceKey> get() = listOf(ServiceKey.budgetApp) + dataProviders.map { it.key }
+
+    /** UC-003 BR-022: the lines each Data Provider's part knows as Cash Position Moves, asked of the part that reads the Bank Account. */
+    val cashPositionMoves: CashPositionMoves = CashPositionMoves { dataProviderId, bankName, payee, amount ->
+        dataProviders.firstOrNull { it.stored.id == dataProviderId }?.plugin?.movesOnlyCashPosition(bankName, payee, amount) == true
+    }
 
     fun nameOf(key: ServiceKey): String =
         if (key == ServiceKey.budgetApp) budgetApp.profile.name else dataProvider(key).stored.name

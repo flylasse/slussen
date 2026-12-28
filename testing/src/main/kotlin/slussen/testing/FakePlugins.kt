@@ -32,6 +32,7 @@ import slussen.pluginapi.request.RequestContext
 import slussen.pluginapi.request.RequestGate
 import slussen.pluginapi.request.RequestKind
 import slussen.pluginapi.request.RequestSummary
+import slussen.pluginapi.value.Amount
 import slussen.pluginapi.value.Secret
 import java.time.LocalDate
 
@@ -190,6 +191,11 @@ class FakeDataProvider(
 
     /** What the Data Provider answers once the gate admitted the request. */
     var fetchAnswer: (FetchRequest) -> FetchResponse = { error("No Fetch answer scripted (UC-001).") }
+
+    /** The Cash Position Moves the invented part knows (UC-003 BR-022); none unless a test says so. */
+    var cashPositionMoves: (bankName: String?, payee: String?, amount: Amount) -> Boolean = { _, _, _ -> false }
+
+    override fun movesOnlyCashPosition(bankName: String?, payee: String?, amount: Amount): Boolean = cashPositionMoves(bankName, payee, amount)
 
     /** False for a part whose requests cannot show the Bank that the Operator is present, so that each is unattended (S-B-46). */
     var showsPresence: Boolean = true

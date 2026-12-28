@@ -10,6 +10,7 @@ import slussen.pluginapi.provider.FetchRequest
 import slussen.pluginapi.provider.FetchResponse
 import slussen.pluginapi.provider.RequestLimitDeclaration
 import slussen.pluginapi.request.RequestContext
+import slussen.pluginapi.value.Amount
 
 /**
  * The SimpleFIN Data Provider (ADR-001 §1, §4.1): its declarations (ADR-001 §4.1, O-P2-42, S-31, S-34), its
@@ -53,4 +54,8 @@ class SimpleFinDataProvider internal constructor(
     override val bankConsent: BankConsentCapability? = null
 
     override suspend fun fetch(request: FetchRequest, context: RequestContext): FetchResponse = fetching.fetch(request, context)
+
+    /** The one line this part knows: a dividend put back into the fund that is the cash position ([CashFundReinvestment]). */
+    override fun movesOnlyCashPosition(bankName: String?, payee: String?, amount: Amount): Boolean =
+        CashFundReinvestment.isOne(bankName, payee, amount)
 }

@@ -264,7 +264,7 @@ object ReviewRules {
     /** The statuses of UC-003 BR-001 that stand before the reasons that say never New. */
     private val EARLIER = setOf(
         TransactionStatus.AlreadyInBudgetApp, TransactionStatus.DeletedInBudgetApp, TransactionStatus.MergedInBudgetApp, TransactionStatus.OutcomeUnknown,
-        TransactionStatus.BeforeStartDate, TransactionStatus.TooOld, TransactionStatus.InTheFuture,
+        TransactionStatus.CashPositionMove, TransactionStatus.BeforeStartDate, TransactionStatus.TooOld, TransactionStatus.InTheFuture,
     )
 
     // UC-004 BR-001: "It is in the Budget App" can be withdrawn at any time (A13); "It is not" only while its Re-upload has no Sent Record and nothing of the other side of its Transfer was decided or sent since.

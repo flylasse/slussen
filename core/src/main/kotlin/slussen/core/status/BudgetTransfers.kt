@@ -1,6 +1,7 @@
 package slussen.core.status
 
 import slussen.core.comparison.ComparisonRules
+import slussen.core.comparison.CashPositionMoves
 import slussen.core.comparison.ComparisonWindows
 import slussen.core.comparison.EligibleTransactions
 import slussen.core.port.ComparisonData
@@ -188,6 +189,8 @@ class BudgetTransfers(
     private val settings: OperatorSettingsStore,
     private val matchingDateWindowDays: Int,
     private val clock: Clock,
+    /** The Cash Position Moves the Data Providers' parts know (UC-003 BR-022), the same as the Comparison's. */
+    private val cashPositionMoves: CashPositionMoves,
 ) {
     /** What the Transfers of one Budget are derived from: the stored data a Comparison concludes from, and its windows. */
     private class Ground(
@@ -243,7 +246,7 @@ class BudgetTransfers(
         val budget = budgets.single { it.id == budgetId && it.served }
         val summary = status.summaryOf(budgetId) ?: error("Budget $budgetId is not served")
         val current = settings.current()
-        val windows = ComparisonWindows.of(current, matchingDateWindowDays, clock.instant().atZone(clock.zone).toLocalDate())
+        val windows = ComparisonWindows.of(current, matchingDateWindowDays, clock.instant().atZone(clock.zone).toLocalDate(), cashPositionMoves)
         val data = comparisons.comparisonDataOf(setOf(budgetId))
         val ground = Ground(
             budget, data, windows, ComparisonRules.transfersOf(budgetId, data, windows),

@@ -136,6 +136,7 @@ enum class TransactionStatus(val text: String) {
     HeldTransfer("Held Transfer"),
     ArrivedAsTransferCounterpart("Arrived As Transfer Counterpart"),
     TransferCounterpartChanged("Transfer Counterpart Changed"),
+    CashPositionMove("Cash Position Move"),
 }
 
 /** The `Values:` of `UNREADABLE_TRANSACTION.status`. */
