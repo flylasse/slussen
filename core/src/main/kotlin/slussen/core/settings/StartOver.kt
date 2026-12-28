@@ -107,7 +107,7 @@ class StartOver(
                 ?: return@runAlone if (asked.isEmpty()) StartOverOutcome.StoredDataNotRead else StartOverOutcome.NotReadWhileEnding(asked.toList())
             // ADR-002 §3 O-17 step 2: the obligation is recorded durably with the Banks to name; from here every start finishes Start Over.
             try {
-                // UC-010 A12 step 4: none stored is told apart from every one confirmed as ended.
+                // A12 step 4 of UC-010: none stored is told apart from every one confirmed as ended.
                 store.recordStartOver(notEnded, noneStored = asked.isEmpty() && notEnded.isEmpty())
             } catch (cancelled: CancellationException) {
                 throw cancelled
