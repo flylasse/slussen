@@ -55,7 +55,7 @@ class SimpleFinDataProvider internal constructor(
 
     override suspend fun fetch(request: FetchRequest, context: RequestContext): FetchResponse = fetching.fetch(request, context)
 
-    /** The one line this part knows: a dividend put back into the fund that is the cash position ([CashFundReinvestment]). */
+    /** The lines this part knows: a dividend put back into the cash, and a move into or out of the core account ([FidelityCashPosition]). */
     override fun movesOnlyCashPosition(bankName: String?, payee: String?, amount: Amount): Boolean =
-        CashFundReinvestment.isOne(bankName, payee, amount)
+        FidelityCashPosition.onlyMovedBy(bankName, payee, amount)
 }

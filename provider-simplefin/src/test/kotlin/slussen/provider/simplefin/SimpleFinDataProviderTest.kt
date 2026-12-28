@@ -198,7 +198,7 @@ class SimpleFinDataProviderTest : DataProviderFetchContractTest() {
 
     @Test
     @UseCase(id = "UC-003", scenario = "A8: Cash Position Move", businessRules = ["BR-022"])
-    @DisplayName("BR-022 (ADR-001 §4.1): any other line is none: the dividend itself, a reinvestment into another fund, at another Bank or where no Bank is named, one that comes in, one without a payee, and the purchases into and redemptions from the core account (G-64)")
+    @DisplayName("BR-022 (ADR-001 §4.1): any other line is none: the dividend itself, a reinvestment into another fund, at another Bank or where no Bank is named, one that comes in, and one without a payee")
     fun anyOtherLineIsNoCashPositionMove() {
         val line = "REINVESTMENT FIDELITY GOVERNMENT CASH RESERVES (FDRXX) (Cash)"
         assertFalse(move("Fidelity", "DIVIDEND RECEIVED FIDELITY GOVERNMENT CASH RESERVES (FDRXX) (Cash)", 4_500))
@@ -211,8 +211,37 @@ class SimpleFinDataProviderTest : DataProviderFetchContractTest() {
         assertFalse(move("Fidelity", line, 4_500))
         assertFalse(move("Fidelity", line, 0))
         assertFalse(move("Fidelity", null, -4_500))
-        assertFalse(move("Fidelity", "PURCHASE INTO CORE ACCOUNT FIDELITY GOVERNMENT CASH RESERVES (FDRXX) (Cash)", -4_500))
-        assertFalse(move("Fidelity", "REDEMPTION FROM CORE ACCOUNT FIDELITY GOVERNMENT CASH RESERVES (FDRXX) (Cash)", 4_500))
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "A8: Cash Position Move", businessRules = ["BR-022"])
+    @DisplayName("BR-022 (ADR-001 §4.1, S-B-133): a purchase into or a redemption from Fidelity's core account is a Cash Position Move, whatever fund or none follows, upper and lower case and either sign alike")
+    fun aMoveIntoOrOutOfTheCoreAccountIsACashPositionMove() {
+        assertTrue(move("Fidelity", "PURCHASE INTO CORE ACCOUNT FIDELITY GOVERNMENT CASH RESERVES (FDRXX) (Cash)", -50_000))
+        assertTrue(move("Fidelity Investments", "REDEMPTION FROM CORE ACCOUNT EXAMPLE CASH FUND (EXMPX) (Cash)", 12_340))
+        assertTrue(move("FIDELITY HSA", "Purchase Into Core Account", -50_000))
+        assertTrue(move("Fidelity", "Redemption from core account", 12_340))
+        assertTrue(move("Fidelity", "PURCHASE INTO CORE ACCOUNT", 50_000))
+        assertTrue(move("Fidelity", "REDEMPTION FROM CORE ACCOUNT", -12_340))
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "A8: Cash Position Move", businessRules = ["BR-022"])
+    @DisplayName("BR-022 (ADR-001 §4.1, S-B-133): no other line is a move into or out of the core account: at another Bank or where no Bank is named, the contribution and the payment behind it, other purchases and redemptions, and a text that only holds the words")
+    fun anyOtherPurchaseOrRedemptionIsNoCashPositionMove() {
+        val into = "PURCHASE INTO CORE ACCOUNT EXAMPLE CASH FUND (EXMPX) (Cash)"
+        val from = "REDEMPTION FROM CORE ACCOUNT EXAMPLE CASH FUND (EXMPX) (Cash)"
+        for (line in listOf(into, from)) {
+            assertFalse(move("Kestrel Bank", line, -50_000))
+            assertFalse(move("Infidelity Example Bank", line, 50_000))
+            assertFalse(move(null, line, -50_000))
+            assertFalse(move("Fidelity", "FEE FOR $line", -50_000))
+        }
+        assertFalse(move("Fidelity", "CONTRIBUTION EXAMPLE EMPLOYER", 50_000))
+        assertFalse(move("Fidelity", "EXAMPLE PHARMACY", -12_340))
+        assertFalse(move("Fidelity", "PURCHASE EXAMPLE INDEX FUND (EXMPX) (Cash)", -50_000))
+        assertFalse(move("Fidelity", "REDEMPTION EXAMPLE INDEX FUND (EXMPX) (Cash)", 50_000))
+        assertFalse(move("Fidelity", "PURCHASE INTO CORE ACCOUNTING SERVICES", -50_000))
     }
 
     @Test
