@@ -402,11 +402,11 @@ sealed interface ProviderTransaction {
   invented example: `REINVESTMENT FIDELITY GOVERNMENT CASH RESERVES (FDRXX) (Cash)` with −4.50 is a Cash Position Move,
   `DIVIDEND RECEIVED FIDELITY GOVERNMENT CASH RESERVES (FDRXX) (Cash)` with 4.50 is not.
 
-  *A move into or out of the core account (S-B-133)*, when the payee begins with `PURCHASE INTO CORE ACCOUNT` or
-  `REDEMPTION FROM CORE ACCOUNT` as whole words, whatever follows. The core account is the cash position itself: the
-  feed lists the money that came in or went out, and then this line, by which the Bank puts it into the core account or
-  takes it from there. No fund is asked for, since the beginning names the core account, and no sign either: a
-  correction of such a line moves the same cash. The CSV export does not have these lines, so §4.3.1 names none. An
+  *A move into or out of the cash position (S-B-133)*, when the payee begins with `PURCHASE INTO CORE ACCOUNT` or
+  `REDEMPTION FROM CORE ACCOUNT` as whole words, whatever follows. Fidelity calls the cash position so: the feed lists
+  the money that came in or went out, and then this line, by which the Bank puts it into the cash position or takes it
+  from there. No fund is asked for, since the beginning names the cash position, and no sign either: a correction of
+  such a line moves the same cash. The CSV export does not have these lines, so §4.3.1 names none. An
   invented example: a contribution of 50.00 and `PURCHASE INTO CORE ACCOUNT EXAMPLE CASH FUND` with −50.00: the
   contribution is an ordinary transaction, the purchase is a Cash Position Move.
 
@@ -1484,4 +1484,4 @@ or the Budget App, or writes, runs through the coordinator in `:core` `operation
 - Build-out, the questions left by the audit A1 (2026-12-26), the Operator's approval: S-B-127 approved; S-B-128:
   §4.2.3 (`matchedReference` stored, and what it decides).
 - The Operator's request of 2026-12-27, proposed: S-B-132: §4.1 (`movesOnlyCashPosition`, and the lines SimpleFIN's part
-  knows as Cash Position Moves); S-B-133: §4.1 (the moves into and out of the core account).
+  knows as Cash Position Moves); S-B-133: §4.1 (the moves into and out of the cash position).
