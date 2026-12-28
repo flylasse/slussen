@@ -56,6 +56,8 @@ This writes nothing twice: such a send is retried only under the same Import Ide
 
 **Proposed:** a live case that approves a matched linked transfer in YNAB's screens and prints all four rows; then let the recorded reference follow the present link if the case confirms it.
 
+**Closed 2026-12-27 without a change** (the operator's decision): live case 32 (`docs/build_out_plan.md` §7 F), approved in YNAB's screens, shows that the matched import has no other side of its own, before or after the approval; the typed other side is the only one.
+
 ### 6. LOW, by reading: two leftovers
 
 - `BankAccountTexts.kt:291` says "Eligible: No" for an Outcome Unknown send that the counts include since 68f5c25. **Proposed:** a wording of its own, such as "Yes, sent again under the same Import Identifier".
