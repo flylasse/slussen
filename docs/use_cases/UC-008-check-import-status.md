@@ -9,7 +9,7 @@
 **Trigger:** Operator opens Slussen  
 **Status:** Approved  
 
-**Requirements:** [FR-003, FR-011, FR-012, FR-032, FR-060, FR-061, FR-062, FR-063, FR-064, FR-065, FR-066, FR-095, FR-103, NFR-005, NFR-018, NFR-019, NFR-023, C-015](../requirements.md)
+**Requirements:** [FR-003, FR-011, FR-012, FR-032, FR-060, FR-061, FR-062, FR-063, FR-064, FR-065, FR-066, FR-095, FR-103, FR-109, NFR-005, NFR-018, NFR-019, NFR-023, C-015](../requirements.md)
 
 ## Preconditions
 
@@ -23,7 +23,7 @@ _None — opening Slussen before any Bank Account is added is handled by A10._
 4. Operator selects a Budget.
 5. Slussen shows only that Budget's Sources, Bank Accounts and Bank Transactions with their Transaction Statuses.
 6. Slussen shows for each Source and Bank Account its Source Health with its time, separately its Freshness, and the number of its Bank Transactions not yet uploaded (BR-003).
-7. Slussen shows each Bank Account's Account Balance next to the balance of its Budget Account in the Budget App, with the difference and the time each balance was read.
+7. Slussen shows the Account Balances of the Bank Accounts mapped into the Budget as one list, under the time they were last checked (BR-013; #39, proposed), and each Bank Account's Account Balance next to the balance of its Budget Account in the Budget App, with the difference and the time each balance was read.
 8. Slussen shows, for every Bank Account or Source that cannot be fetched or uploaded, its Blocked Reason together with the action that removes it or the time it ends.
 
 ## Alternative Flows
@@ -43,7 +43,7 @@ _None — opening Slussen before any Bank Account is added is handled by A10._
 **Trigger:** The Account Balance of a Bank Account is older than the outdated-balance limit (step 7)  
 **Flow:**
 
-1. Slussen hides the difference and marks the Account Balance as outdated.
+1. Slussen hides the difference and marks the Account Balance as outdated, also in the list of BR-013, where it stays.
 2. Use case continues at step 7 for the next Bank Account.
 
 ### A3: Currency Mismatch
@@ -51,7 +51,7 @@ _None — opening Slussen before any Bank Account is added is handled by A10._
 **Trigger:** The Bank Account's currency differs from its Budget's currency (step 7)  
 **Flow:**
 
-1. Slussen hides the difference and shows the Blocked Reason "currency mismatch".
+1. Slussen hides the difference and shows the Blocked Reason "currency mismatch"; in the list of BR-013 the Account Balance stays, with the Bank Account's own currency.
 2. Use case continues at step 7 for the next Bank Account.
 
 ### A4: Balance Not Known
@@ -59,7 +59,7 @@ _None — opening Slussen before any Bank Account is added is handled by A10._
 **Trigger:** No Account Balance is stored for a Bank Account, or the Budget App has not yet reported the balance of its Budget Account (step 7)  
 **Flow:**
 
-1. Slussen shows which balance is not known and shows no difference.
+1. Slussen shows which balance is not known and shows no difference; in the list of BR-013 a Bank Account without an Account Balance stays and says so.
 2. Use case continues at step 7 for the next Bank Account.
 
 ### A5: Recent Fetch Outcomes
@@ -154,7 +154,7 @@ Each Blocked Reason is shown with the action that removes it: missing or expired
 
 ### BR-007: One Budget at a Time
 
-Each Budget, with its own currency, is shown as its own workspace with only its own Sources, Bank Accounts, Bank Transactions and number of Eligible Transactions. The overview of every Budget shows counts and blocked states only and never mixes the transactions of two Budgets.
+Each Budget, with its own currency, is shown as its own workspace with only its own Sources, Bank Accounts, Bank Transactions and number of Eligible Transactions. The overview of every Budget shows counts and blocked states only and never mixes the transactions of two Budgets. It also offers the action that copies the Account Balances of all Budgets as text, each Budget apart (UC-015), and shows no Account Balance itself (#39, proposed).
 
 ### BR-008: Recent Fetches
 
@@ -189,3 +189,11 @@ The notice of A1 names the part that could not be read with the name below, says
 - Stored transactions, decisions and settings: Slussen started from its last good copy, made at an earlier start of Slussen, so anything changed after that copy was made is not in it: the Operator Settings and the Review Decisions and Transfer Decisions went back to that copy too (S-B-115, proposed). The next actions are to check in Settings that the Budgets, Bank Accounts and Account Mappings are as the Operator left them and, while one is open and shown with the notice, the First Upload Matching (BR-009). Without a last good copy Slussen started from empty records with every default, so what was set up before is not in Slussen's records; no Bank Account is then added, so the notice stands above the card of BR-011 and names setting Slussen up again with that card as the next action.
 - Service credentials, Bank Consents and Offered Bank Accounts: this part has no last good copy, so it started empty. The next actions are to enter the credentials of each service again on its page in Settings (UC-014) and to grant each Bank Consent again (UC-007); the Offered Bank Accounts come back with the next Fetch or Bank Consent. Nothing else is affected, and no First Upload Matching is opened.
 - Decision Journal: it has no last good copy, so it started empty and is never said to start from one. Nothing else is affected and no action is needed (NFR-006).
+
+### BR-013: Balance List
+
+Proposed with #39. A Budget shows one concise list of every Bank Account mapped into it, one line each, with the name of its Budget Account in the Budget App, never a Bank Account number, and its Account Balance, a debt as a negative amount, as in the Budget App. A Bank Account whose Account Balance is outdated (A2) or not known (A4) stays in the list and says so; it is never left out, and a balance that is not known is never shown as 0.
+
+The list stands under the time its Bank Accounts were last checked: the start of the most recent Fetch that brought an Account Balance of one of them. A Bank Account whose Account Balance came with another Fetch shows the start of that Fetch on its own line when the two times, as shown, differ. A Fetch that brought no Account Balance of a Bank Account changes no time for it. The time of the check is not the time the balance holds for, which BR-005 shows.
+
+Showing the list uses only stored data (BR-001) and changes nothing in the Budget App: reconciling stays with the Operator.

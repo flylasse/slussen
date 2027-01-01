@@ -22,6 +22,7 @@ rectangle "Slussen" {
     usecase "UC-012\nSet Up an Own Build" as UC012
     usecase "UC-013\nConnect Budgets and Bank Accounts" as UC013
     usecase "UC-014\nManage Service Credentials" as UC014
+    usecase "UC-015\nCopy Balances for Reconciling" as UC015
 }
 
 operator --> UC001
@@ -37,6 +38,7 @@ operator --> UC010
 operator --> UC011
 operator --> UC013
 operator --> UC014
+operator --> UC015
 developer --> UC012
 
 UC001 --> provider
