@@ -136,7 +136,7 @@ On its first start, Slussen opens on the Overview with one card, **Set up Slusse
 |---|---|---|
 | YNAB (the Budget App) | a personal access token; Slussen checks it by listing your Budgets | YNAB's developer settings |
 | SimpleFIN (a Data Provider) | a setup token; Slussen exchanges it once for its access credential and then discards it | SimpleFIN Bridge, New connection |
-| Enable Banking (a Data Provider) | the application id and the private key file of your household's own registered Enable Banking application; you choose the key file with the phone's file picker | your own application registered with Enable Banking: each household registers its own, as Enable Banking requires |
+| Enable Banking (a Data Provider) | the application id and the private key file of your household's own registered Enable Banking application, and the return address you registered there, a web address such as `https://localhost`; you choose the key file with the phone's file picker | your own application registered with Enable Banking: each household registers its own, as Enable Banking requires |
 
 Slussen checks each entry with its service before it stores it, and stores it only on the phone, encrypted with a key that never leaves the phone. Credentials are never in a device backup: after a reinstall or on a new phone, you enter them again. A check of a Data Provider's credentials counts against its Request Limit. Leave a Data Provider your household does not use as it is; it stays listed as not set up.
 

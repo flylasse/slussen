@@ -78,6 +78,7 @@ class UC013ConnectBudgetsAndBankAccountsPersistenceIT {
         identifiedAt = now,
         startDate = startDate,
         budgetAccountId = budgetAccountId,
+        importIdentifierKey = slussen.core.identity.IdentifierKeys.generated(identifier),
     )
 
     @Test

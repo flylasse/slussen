@@ -104,6 +104,7 @@ class UC003CompareWithTheBudgetAppPersistenceIT {
                 identifiedAt = now.minusSeconds(86400),
                 startDate = null,
                 budgetAccountId = budget.budgetAccounts.single { it.name == "Checking" }.id,
+                importIdentifierKey = slussen.core.identity.IdentifierKeys.generated("6f1c2a4e-0b7d-4c1e-9a55-2f8e3b1c0d4a"),
             ),
         ) as AddOutcome.Added
         val fetch = storage.fetches.recordFetch(NewFetch(feeds, now.minusSeconds(3600), StartedBy.Operator, FetchOutcome.Fetched), keep = 60)
@@ -112,6 +113,7 @@ class UC003CompareWithTheBudgetAppPersistenceIT {
                 fetch, added.bankAccountId, FetchResultOutcome.Fetched, 2, balance = null,
                 transactions = DeliveredTransactions(
                     "example-feeds",
+                    null,
                     now.minusSeconds(3600),
                     listOf(
                         DeliveredTransaction("TX-1", oct14, Amount(-42500), usd, "Corner Grocer", null),
@@ -252,6 +254,7 @@ class UC003CompareWithTheBudgetAppPersistenceIT {
     fun conclusionsAreStoredFromTheCopy() = runBlocking {
         val storage = SlussenStorage.open(DeviceFiles.context, clock)
         val (budget, checking) = household(storage)
+        DeviceFiles.plantConfirmedFirstUploadMatching(storage)
         assertEquals(listOf(null, null), storage.fetches.bankTransactionsOf(checking).map { it.status })
         storage.comparisons.applyChangeSet(BudgetReadToStore(budget, null, listOf(read("ynab-1", -42500)), ChangeCursor("1"), emptyMap(), now))
 
@@ -268,6 +271,24 @@ class UC003CompareWithTheBudgetAppPersistenceIT {
         assertFalse(pending(restarted))
         assertEquals(listOf(StoredTransactionCounts(checking, eligible = 2, waitingForDecision = 0)), restarted.importStatus.transactionCounts())
         assertTrue(restarted.comparisons.applyComparison(setOf(budget)) { data -> ComparisonRules.conclude(data, windows) }.isEmpty())
+        restarted.close()
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "A8: Cash Position Move", businessRules = ["BR-022"])
+    @DisplayName("A8, BR-022 (O-5): the names of the stored Banks are read with the data of a Comparison, and the status Cash Position Move is stored and read back after a restart")
+    fun cashPositionMoveIsStored() = runBlocking {
+        val storage = SlussenStorage.open(DeviceFiles.context, clock)
+        val (budget, checking) = household(storage)
+        storage.comparisons.applyChangeSet(BudgetReadToStore(budget, null, emptyList(), ChangeCursor("1"), emptyMap(), now))
+        assertEquals(storage.connections.banks().associate { it.id to it.name }, storage.comparisons.comparisonDataOf(setOf(budget)).bankNames)
+        val fuel = windows.copy(cashPositionMoves = { _, _, payee, _ -> payee == "Harbor Fuel" })
+
+        storage.comparisons.applyComparison(setOf(budget)) { data -> ComparisonRules.conclude(data, fuel) }
+        storage.close()
+
+        val restarted = SlussenStorage.open(DeviceFiles.context, clock)
+        assertEquals(listOf(TransactionStatus.New, TransactionStatus.CashPositionMove), restarted.fetches.bankTransactionsOf(checking).map { it.status })
         restarted.close()
     }
 

@@ -55,8 +55,37 @@ object BudgetAppCopy {
                     ReadState.Deleted -> BudgetAppTransactionState.Deleted
                     is ReadState.Merged -> BudgetAppTransactionState.Merged
                 },
+                matchedReference = transaction.matchedReference,
             )
         }
+    }
+
+    // UC-003 BR-004: A transaction of the copy dated within the read period that a complete first read no longer returns was deleted; one dated before the period stays as last reported.
+    /**
+     * O-4 for a first read (no cursor) of one Budget that the Budget App answered completely: of its stored copy [stored],
+     * every Present transaction dated on or after [from] that the [read] did not return, which O-4 sets to Deleted, but
+     * for those shown to be there still (S-B-122): one that a returned transaction names as its match, or that the stored
+     * match joins to a present transaction dated before [from], which this read never returns (S-B-128), and the other side
+     * linked to it.
+     */
+    fun notReturnedByAFirstRead(
+        read: List<BudgetAppTransactionRead>,
+        stored: List<StoredBudgetAppTransaction>,
+        from: java.time.LocalDate,
+    ): List<StoredBudgetAppTransaction> {
+        val returned = read.map { it.reference }.toSet()
+        val leftOut = stored.filter { it.state == BudgetAppTransactionState.Present && !it.transactionDate.isBefore(from) && it.budgetAppReference !in returned }
+        // UC-003 BR-004: A transaction the read left out is no deletion while a returned transaction, not deleted, names it as the one it is matched to, or a present one of the copy dated before the read period names it or is named by it so, unless that one holds its Import Identifier and so stands for it; the same holds for the other side linked to it.
+        val present = read.filter { it.state == ReadState.Present }
+        val older = stored.filter { it.state == BudgetAppTransactionState.Present && it.transactionDate.isBefore(from) && it.budgetAppReference !in returned }
+        val namedBy = (present.mapNotNull { it.matchedReference } + older.mapNotNull { it.matchedReference }).toSet()
+        val olderReferences = older.map { it.budgetAppReference }.toSet()
+        val heldByThese = (present.mapNotNull { it.importIdentifier } + older.mapNotNull { it.importIdentifier }).toSet()
+        val stillThere = leftOut.filter { it.importIdentifier == null || it.importIdentifier !in heldByThese }
+        val matched = stillThere.filter { it.budgetAppReference in namedBy || it.matchedReference in olderReferences }
+        val kept = matched.map { it.budgetAppReference }.toSet()
+        val linkedToKept = matched.mapNotNull { it.transferLinkReference }.toSet()
+        return leftOut - stillThere.filter { it.budgetAppReference in kept || it.budgetAppReference in linkedToKept || it.transferLinkReference in kept }.toSet()
     }
 
     // UC-003 BR-008: An Import whose Import Identifier begins with Slussen's marker is Slussen's own, never an Import by an Other Import Path.

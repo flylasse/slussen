@@ -22,6 +22,15 @@ public interface DataProvider {
     public val bankConsent: BankConsentCapability?
 
     public suspend fun fetch(request: FetchRequest, context: RequestContext): FetchResponse
+
+    /**
+     * Whether a transaction this Data Provider delivered is a Cash Position Move (UC-003 BR-022, ADR-001 §4.1): a line by
+     * which the Bank only moves money within the Bank Account's own cash position, so that its balance does not change.
+     * [bankName] is the Bank this Data Provider names for the Bank Account, null when it names none, and [payee] the text
+     * as delivered. Pure: it sends no request and answers the same for the same three every time, since the core asks it
+     * again at every Comparison. True only for a line the part is sure of; a part that knows no such lines keeps false.
+     */
+    public fun movesOnlyCashPosition(bankName: String?, payee: String?, amount: Amount): Boolean = false
 }
 
 public data class DataProviderProfile(
@@ -151,6 +160,11 @@ public sealed interface BankAccountResult {
          * UC-001 step 8).
          */
         val balanceReportedAt: Instant? = null,
+        /**
+         * The date the Data Provider gives for [balance] when it gives a date and no time, as the Bank means it, in no
+         * time zone (S-B-139); null whenever [balanceReportedAt] is given. A date is never made into a time here.
+         */
+        val balanceReportedOn: LocalDate? = null,
     ) : BankAccountResult
 
     /**
@@ -169,10 +183,17 @@ public sealed interface BankAccountResult {
     /**
      * Listed but not read. For [NotReadCause.NotSelected], [balance] is the balance the Data Provider gave with the list
      * in the same answer, or null when it gave none; the plug-in sends no further request for it. The core takes it as
-     * the Offered Bank Account's balance and does not store it as an Account Balance (S-35, ADR-001 §4.1). For any other
-     * cause [balance] is null.
+     * the Offered Bank Account's balance and does not store it as an Account Balance (S-35, ADR-001 §4.1). For
+     * [NotReadCause.RefusedByGate] after the gate refused the transactions read for the Unattended Access limit, it is the
+     * balance read before that refusal, which the core stores as the Account Balance (UC-001 A13, S-B-56). For any other
+     * cause [balance] is null. [balanceReportedAt] and [balanceReportedOn] are those of that balance, as for [Read].
      */
-    public data class NotRead(val cause: NotReadCause, val balance: Amount? = null) : BankAccountResult
+    public data class NotRead(
+        val cause: NotReadCause,
+        val balance: Amount? = null,
+        val balanceReportedAt: Instant? = null,
+        val balanceReportedOn: LocalDate? = null,
+    ) : BankAccountResult
 }
 
 /** Why a delivered Bank Account was not read. */

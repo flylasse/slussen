@@ -81,9 +81,15 @@ public data class BudgetRead(
     val name: String,
     val currency: CurrencyCode,
     val budgetAccounts: List<BudgetAccountRead>,
-)
+) {
+    /** Shows no reference or name (ADR-006 §2, C2 review item 7). */
+    override fun toString(): String = "BudgetRead(budgetAccounts=${budgetAccounts.size})"
+}
 
-public data class BudgetAccountRead(val reference: String, val name: String, val balance: Amount)
+public data class BudgetAccountRead(val reference: String, val name: String, val balance: Amount) {
+    /** Shows no reference, name or balance (ADR-006 §2, NFR-007). */
+    override fun toString(): String = "BudgetAccountRead"
+}
 
 public sealed interface TransactionLookup {
     public data class Found(val transaction: BudgetAppTransactionRead) : TransactionLookup
@@ -112,7 +118,16 @@ public data class BudgetAppTransactionRead(
     val state: ReadState,
     val cleared: Boolean,
     val approved: Boolean,
-)
+    /**
+     * The transaction the Budget App matched this one to, whether or not the match is approved, or null. A read without a
+     * cursor can leave that one out, and a matched linked transfer holds no link of its own (S-B-122, S-B-128).
+     */
+    val matchedReference: String? = null,
+) {
+    /** Shows no reference, date, amount, payee, memo or Import Identifier (ADR-006 §2, NFR-007, C2 review item 7). */
+    override fun toString(): String =
+        "BudgetAppTransactionRead(entry=$entry, linked=${transferLink != null}, state=${state::class.simpleName}, cleared=$cleared, approved=$approved)"
+}
 
 /**
  * Typed (entered by hand), Imported (written by an importer), TransferSide (created by the Budget App as the other side
@@ -120,14 +135,20 @@ public data class BudgetAppTransactionRead(
  */
 public enum class EntryKind { Typed, Imported, TransferSide }
 
-public data class TransferLink(val transactionReference: String, val budgetAccountReference: String)
+public data class TransferLink(val transactionReference: String, val budgetAccountReference: String) {
+    /** Shows no reference (ADR-006 §2). */
+    override fun toString(): String = "TransferLink"
+}
 
 public sealed interface ReadState {
     public data object Present : ReadState
 
     public data object Deleted : ReadState
 
-    public data class Merged(val intoReference: String) : ReadState
+    public data class Merged(val intoReference: String) : ReadState {
+        /** Shows no reference (ADR-006 §2). */
+        override fun toString(): String = "Merged"
+    }
 }
 
 /** Writing (ADR-001 §4.2.4). Every created transaction awaits the Operator's approval in the Budget App (F-5). */
@@ -154,27 +175,59 @@ public data class CreateItem(
     val cleared: Boolean,
     /** The other Budget Account, for a linked transfer. */
     val transferBudgetAccountReference: String?,
-)
+) {
+    /** Shows no reference, Import Identifier, date, amount, payee or memo (ADR-006 §2, NFR-007, NFR-008). */
+    override fun toString(): String = "CreateItem(cleared=$cleared, linkedTransfer=${transferBudgetAccountReference != null})"
+}
 
 public sealed interface CreateResult {
     /** One outcome per item, in the order of the items. */
     public data class Answered(val outcomes: List<ItemOutcome>) : CreateResult
 
-    /** Nothing was sent. */
+    /** The Budget App refused the credentials before any item was in a request: every item was certainly not sent. */
     public data object CredentialsRefused : CreateResult
 
-    /** Nothing was sent. */
+    /**
+     * The Budget App refused the credentials to a request that held items (S-B-125): one outcome per item, in the order
+     * of the items, `Unknown` for each that was in it and `NotSent` for each that was in none.
+     */
+    public data class CredentialsRefusedOnSending(val outcomes: List<ItemOutcome>) : CreateResult
+
+    /** The gate refused a request before any item was in one: every item was certainly not sent. */
     public data class StoppedByGate(val reason: RefusalReason) : CreateResult
 }
 
 /** F-2. A refusal because the Import Identifier is already held is [AlreadyPresent], never [Rejected]. */
 public sealed interface ItemOutcome {
-    public data class Created(val reference: String) : ItemOutcome
+    public data class Created(val reference: String) : ItemOutcome {
+        /** Shows no reference of the Budget App (ADR-006 §2). */
+        override fun toString(): String = "Created"
+    }
 
-    public data class AlreadyPresent(val reference: String?) : ItemOutcome
+    public data class AlreadyPresent(val reference: String?) : ItemOutcome {
+        /** Shows no reference of the Budget App (ADR-006 §2). */
+        override fun toString(): String = "AlreadyPresent(reference ${if (reference == null) "not known" else "known"})"
+    }
 
-    /** [reason] is the Budget App's text, shown to the Operator and never journaled or logged (UC-006 A9). */
-    public data class Rejected(val reason: String) : ItemOutcome
+    /**
+     * [reason] is the Budget App's text, shown to the Operator and never journaled or logged (UC-006 A9). [refusal] is
+     * the kind of a refusal the Budget App gave for a reason of its own that is not about the item (a lapsed
+     * subscription, an ended trial, a data limit, an unconfirmed address, another), null when the item itself was refused.
+     */
+    public data class Rejected(val reason: String, val refusal: FailureKind? = null) : ItemOutcome {
+        /** Shows no reason: the Budget App's text may repeat a payee or memo (ADR-006 §4). */
+        override fun toString(): String = "Rejected"
+    }
+
+    /**
+     * The item was in no request the plug-in sent, because a check it makes before sending refused it (ADR-001 §4.2.1
+     * F-2, §4.2.4, §4.2.5, S-B-85): the Budget App cannot hold it. [reason] is the plug-in's own words, shown to the
+     * Operator; it names no value of the item.
+     */
+    public data class NotSent(val reason: String) : ItemOutcome {
+        /** Shows no reason (ADR-006 §2), like the other outcomes. */
+        override fun toString(): String = "NotSent"
+    }
 
     public data object Unknown : ItemOutcome
 }

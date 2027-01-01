@@ -19,6 +19,7 @@ public interface CredentialCapability {
 
 public data class CredentialForm(val fields: List<CredentialField>)
 
+/** One field of the credentials; every field is filled in (S-B-138). */
 public data class CredentialField(val key: String, val kind: FieldKind, val description: String)
 
 /** File is chosen with the device's file picker. */
@@ -33,8 +34,14 @@ public sealed interface CredentialCheck {
     /** What the core stores, encrypted; need not be what the Operator typed. */
     public data class Accepted(val credential: Secret) : CredentialCheck
 
-    /** UC-014 A1. */
+    /** UC-014 A1: the service refused the credentials. */
     public data object Refused : CredentialCheck
+
+    /**
+     * UC-014 A1 (S-B-138): the part's own check refused the value of the field [key], empty or not, before it asked the
+     * gate for anything, so nothing was sent; the screen says so at that field.
+     */
+    public data class RefusedAtField(val key: String) : CredentialCheck
 
     /** UC-014 A2. */
     public data class TransientFailure(val kind: FailureKind) : CredentialCheck

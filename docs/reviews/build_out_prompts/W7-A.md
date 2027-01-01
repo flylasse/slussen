@@ -1,0 +1,17 @@
+# Phase W7-A: the operator's answers of 2026-12-11 (items 5 to 8)
+
+Read `_common.md` in this folder first. The answers: `docs/build_out_plan.md` §0, the line "2026-12-11, the operator's answers to the end list", items 5 to 8 and the G rows they answer (G-43, G-30 with G-49, G-22, G-21) in §6.
+
+Specification first, each change marked `(S-B-nn, proposed)` inline as ADR-007 §4 marks S-B-106; the orchestrator writes the rows in the plan:
+
+- **S-B-112 (G-43):** Start Over is confirmed by typing a word (shown on the dialog), not by two taps; the delete stays disabled until the word is typed exactly. UC-010 A12, `settings.html` (its Start Over states), and the glossary if it names the confirmation.
+- **S-B-113 (G-30, G-49):** the YNAB Matching Date Window becomes an Operator Setting, meant to follow YNAB's own import matching rule: default 10 days, never below 10 (a lower value is refused at the control); raising it owes a full read of the Budget App's read period before any Upload Plan, exactly as a longer Upload Window does (UC-010 step 5, S-B-21, and, while no First Upload Matching is open, S-B-104's Read Period Lengthened if that rule covers the read period's growth; follow what the specification already says for the other windows); lowering it never below 10. Explain it in plain words with an example in the setting's help text, in UC-010 and in the glossary: "YNAB can pair an import with an entry up to that many days apart, so Slussen keeps that many extra days of YNAB: a 30-day Upload Window keeps 40. Too low risks a double upload; too high only reads more. Change it only when YNAB changes its rule." The vision's line on fixed outside limits notes this one exception. G-49's composition check takes its lower bound from this floor. Requirements: a new FR row (Open) or an amended one, as the requirements skill and `lint_specs` require. `settings.html`: a state for the setting.
+- **S-B-114 (G-22):** the backup-size warning says honestly what a lost phone loses since the last backup (Account Mappings, Operator Settings, decisions, and that First Upload Matching only prevents duplicates); no retention rule. UC-008/UC-010 where it is written, `overview.html` or `settings.html` where it is drawn.
+- **S-B-115 (G-21):** the notice after a start from the last good copy also says that Operator Settings and decisions went back to that copy. UC-008 BR-012 and its mockup.
+- **S-B-116 (schema, its own change, as the operator asked for version 7):** `slussen.db` version 8 adds `operator_settings.matching_date_window_days` (default 10, never below 10) with its Migration (all or nothing), its exported schema `8.json`, ADR-002 §2 and §7, and the entity model.
+
+Then build, tests first, each unit test seen failing on a planted fault and then passing: the typed-word confirmation; the setting end to end (the store, Room and in-memory, the Migration 7 to 8 with a Migration test and a device IT compiled, the Settings screen with its help, the floor, the owed read on raising it, the YNAB plug-in reading it instead of its constant, `BudgetAppCompositionCheck`'s floor); the two texts.
+
+Under `docs/`, edit only what these five rows name. Change nothing else.
+
+Gate: the full gate. Report in under 25 lines: the files of each S-B row (so the orchestrator can commit S-B-116 apart), what was built, the faults planted and the tests that caught them, every "Assumed", the gate's result.

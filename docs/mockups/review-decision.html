@@ -374,7 +374,7 @@
 </div>
 </div>
 <div class="state" id="no-longer-holds">
-<div class="step-label"><span class="n">UC-003 A4 · UC-004 BR-001</span><p><b>Decision No Longer Holds</b> returns to the Operator with four choices.</p></div>
+<div class="step-label"><span class="n">UC-003 A4 · UC-004 BR-001</span><p><b>Decision No Longer Holds</b> returns to the Operator with four choices; Already Present only while an Import by an Other Import Path still resembles the Bank Transaction (UC-004 BR-002).</p></div>
 <div class="phone">
 <div class="screen-title"><a class="back" href="bank-account.html#checking">‹</a> Kestrel Checking</div>
 <p class="screen-sub">Household · Review Decision</p>
@@ -401,7 +401,7 @@
 <div class="screen-title"><a class="back" href="bank-account.html#checking">‹</a> Kestrel Checking</div>
 <p class="screen-sub">Household · Review Decision</p>
 <div class="body">
-<div class="ghost"><div class="txrow"><span class="d">10-14</span> <span class="p">Riverside Apothecary</span> <span class="amt">−18.60</span><div class="stc"><span class="chip amber">Possible Import By Other Path</span></div></div><div class="txrow"><span class="d">10-13</span> <span class="p">Card purchase</span> <span class="amt">−12.00</span><div class="stc"><span class="chip amber">Needs Review</span></div></div><div class="txrow"><span class="d">10-14</span> <span class="p">Corner Grocer</span> <span class="amt">−64.18</span><div class="stc"><span class="chip green">New</span></div></div></div><div class="sheet "><div class="grab"></div><h4>Payroll Acme Tools · +2,450.00 USD</h4><p class="ctx">2026-10-10 · Kestrel Checking · Outcome Unknown</p><p class="note">Sent 2026-10-14 15:02, never confirmed · resent in the next Upload Plan · no decision needed</p></div>
+<div class="ghost"><div class="txrow"><span class="d">10-14</span> <span class="p">Riverside Apothecary</span> <span class="amt">−18.60</span><div class="stc"><span class="chip amber">Possible Import By Other Path</span></div></div><div class="txrow"><span class="d">10-13</span> <span class="p">Card purchase</span> <span class="amt">−12.00</span><div class="stc"><span class="chip amber">Needs Review</span></div></div><div class="txrow"><span class="d">10-14</span> <span class="p">Corner Grocer</span> <span class="amt">−64.18</span><div class="stc"><span class="chip green">New</span></div></div></div><div class="sheet "><div class="grab"></div><h4>Payroll Acme Tools · +2,450.00 USD</h4><p class="ctx">2026-10-10 · Kestrel Checking · Outcome Unknown</p><p class="note">Sent 2026-10-14 15:02, never confirmed · resent in the next Upload Plan under the same Import Identifier · no decision needed</p></div>
 </div>
 <div class="nav"><a class="tab" href="overview.html"><span class="ic">◎</span> Overview</a> <a class="tab on" href="budget.html#household"><span class="cur">USD</span> Household<span class="bdg ">9</span></a> <a class="tab" href="budget.html#summer-house"><span class="cur">EUR</span> Summer House<span class="bdg warn">!</span></a> <a class="tab" href="budget.html#care-fund"><span class="cur">USD</span> Care Fund</a> <a class="tab" href="settings.html"><span class="ic">⚙</span> Settings</a></div>
 </div>
@@ -445,7 +445,7 @@
 <p class="lede"></p>
 <div class="flow">
 <div class="state" id="reupload">
-<div class="step-label"><span class="n">UC-004 A5</span><p><b>Re-upload</b> of a deleted transaction, off by default, per Bank Transaction (UC-004 BR-003).</p></div>
+<div class="step-label"><span class="n">UC-004 A5</span><p><b>Re-upload</b> of a deleted transaction, off by default, per Bank Transaction (UC-004 BR-003). One Re-upload covers one send: if that one is deleted in the Budget App too, the switch is off again.</p></div>
 <div class="phone">
 <div class="screen-title"><a class="back" href="bank-account.html#checking">‹</a> Kestrel Checking</div>
 <p class="screen-sub">Household · Review Decision</p>
@@ -478,7 +478,7 @@
 </div>
 </div>
 <div class="state" id="change">
-<div class="step-label"><span class="n">UC-004 A6</span><p><b>Change or clear an earlier decision</b>, any number of times until Upload.</p></div>
+<div class="step-label"><span class="n">UC-004 A6</span><p><b>Change or clear an earlier decision</b>, any number of times until Upload. The choices are those of the Transaction Status the Bank Transaction has without the decision, here Needs Review, and clearing (UC-004 BR-001).</p></div>
 <div class="phone">
 <div class="screen-title"><a class="back" href="bank-account.html#checking">‹</a> Kestrel Checking</div>
 <p class="screen-sub">Household · Review Decision</p>
@@ -489,7 +489,7 @@
 </div>
 </div>
 <div class="state" id="locked">
-<div class="step-label"><span class="n">UC-004 A7</span><p><b>Already uploaded</b>: the decision is locked; no choice.</p></div>
+<div class="step-label"><span class="n">UC-004 A7</span><p><b>Already uploaded</b>: the decision is locked; no choice. The Review Decision on a Transfer Leg is locked only while that Transfer Leg is itself Already In Budget App or Arrived As Transfer Counterpart; an uploaded Transfer does not lock its other Transfer Leg otherwise (UC-004 BR-004).</p></div>
 <div class="phone">
 <div class="screen-title"><a class="back" href="bank-account.html#checking">‹</a> Kestrel Checking</div>
 <p class="screen-sub">Household · Review Decision</p>

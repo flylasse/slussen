@@ -1,5 +1,6 @@
 package slussen.persistence.main
 
+import slussen.core.port.StoredPart
 import slussen.core.fetch.NewBankTransaction
 import slussen.core.port.NewUnreadableTransaction
 import slussen.core.port.StableReferenceKind
@@ -13,7 +14,7 @@ import slussen.pluginapi.value.Amount
 import slussen.pluginapi.value.CurrencyCode
 import java.time.Instant
 
-private const val MAIN_PART = "slussen.db"
+private val MAIN_PART = StoredPart.TransactionsDecisionsAndSettings
 
 /** A currency read back that is not three capital letters is unreadable data (ADR-002 §8). */
 private fun currencyOf(text: String): CurrencyCode =

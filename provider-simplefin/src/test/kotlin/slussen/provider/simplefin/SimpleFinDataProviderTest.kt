@@ -9,6 +9,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -153,7 +154,7 @@ class SimpleFinDataProviderTest : DataProviderFetchContractTest() {
     fun malformedTokenIsRefusedUnsent() {
         listOf("not base64 !!", Base64.getEncoder().encodeToString("no address".toByteArray())).forEach { token ->
             val result = runBlocking { provider().credentials.check(input(token), TestRequestContext()) }
-            assertEquals(CredentialCheck.Refused, result)
+            assertEquals(CredentialCheck.RefusedAtField(SimpleFinCredentials.SETUP_TOKEN), result)
         }
         assertEquals(0, server.requestCount)
     }
@@ -163,7 +164,7 @@ class SimpleFinDataProviderTest : DataProviderFetchContractTest() {
     fun plainHttpClaimIsRefusedInTheBuild() {
         val built = SimpleFinDataProvider(SilentLog)
         val result = runBlocking { built.credentials.check(input(), TestRequestContext()) }
-        assertEquals(CredentialCheck.Refused, result)
+        assertEquals(CredentialCheck.RefusedAtField(SimpleFinCredentials.SETUP_TOKEN), result)
         assertEquals(0, server.requestCount)
     }
 
@@ -181,6 +182,75 @@ class SimpleFinDataProviderTest : DataProviderFetchContractTest() {
         assertEquals(24, limit.requests)
         assertTrue("https://beta-bridge.simplefin.org/info/developers" in limit.source, limit.source)
         assertTrue("SimpleFIN Bridge Developer Guide" in limit.source, limit.source)
+    }
+
+    private fun move(bank: String?, payee: String?, thousandths: Long) =
+        SimpleFinDataProvider(SilentLog).movesOnlyCashPosition(bank, payee, Amount(thousandths))
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "A8: Cash Position Move", businessRules = ["BR-022"])
+    @DisplayName("BR-022 (ADR-001 §4.1): a dividend put back into Fidelity's cash fund is a Cash Position Move, upper and lower case alike")
+    fun aReinvestmentIntoTheCashFundIsACashPositionMove() {
+        assertTrue(move("Fidelity", "REINVESTMENT FIDELITY GOVERNMENT CASH RESERVES (FDRXX) (Cash)", -4_500))
+        assertTrue(move("Fidelity Investments", "Reinvestment Fidelity Government Cash Reserves (fdrxx)", -10))
+        assertTrue(move("FIDELITY HSA", "REINVESTMENT CASH (FDRXX)", -1_000))
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "A8: Cash Position Move", businessRules = ["BR-022"])
+    @DisplayName("BR-022 (ADR-001 §4.1): any other line is none: the dividend itself, a reinvestment into another fund, at another Bank or where no Bank is named, one that comes in, and one without a payee")
+    fun anyOtherLineIsNoCashPositionMove() {
+        val line = "REINVESTMENT FIDELITY GOVERNMENT CASH RESERVES (FDRXX) (Cash)"
+        assertFalse(move("Fidelity", "DIVIDEND RECEIVED FIDELITY GOVERNMENT CASH RESERVES (FDRXX) (Cash)", 4_500))
+        assertFalse(move("Fidelity", "REINVESTMENT EXAMPLE INDEX FUND (EXMPX) (Cash)", -4_500))
+        assertFalse(move("Fidelity", "REINVESTMENT FDRXX", -4_500))
+        assertFalse(move("Fidelity", "CARD PURCHASE REINVESTMENT SHOP (FDRXX)", -4_500))
+        assertFalse(move("Kestrel Bank", line, -4_500))
+        assertFalse(move("Infidelity Example Bank", line, -4_500))
+        assertFalse(move(null, line, -4_500))
+        assertFalse(move("Fidelity", line, 4_500))
+        assertFalse(move("Fidelity", line, 0))
+        assertFalse(move("Fidelity", null, -4_500))
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "A8: Cash Position Move", businessRules = ["BR-022"])
+    @DisplayName("BR-022 (ADR-001 §4.1, S-B-133): a purchase into or a redemption from Fidelity's core account is a Cash Position Move, whatever fund or none follows, upper and lower case and either sign alike")
+    fun aMoveIntoOrOutOfTheCoreAccountIsACashPositionMove() {
+        assertTrue(move("Fidelity", "PURCHASE INTO CORE ACCOUNT FIDELITY GOVERNMENT CASH RESERVES (FDRXX) (Cash)", -50_000))
+        assertTrue(move("Fidelity Investments", "REDEMPTION FROM CORE ACCOUNT EXAMPLE CASH FUND (EXMPX) (Cash)", 12_340))
+        assertTrue(move("FIDELITY HSA", "Purchase Into Core Account", -50_000))
+        assertTrue(move("Fidelity", "Redemption from core account", 12_340))
+        assertTrue(move("Fidelity", "PURCHASE INTO CORE ACCOUNT", 50_000))
+        assertTrue(move("Fidelity", "REDEMPTION FROM CORE ACCOUNT", -12_340))
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "A8: Cash Position Move", businessRules = ["BR-022"])
+    @DisplayName("BR-022 (ADR-001 §4.1): spaces before the text, and more than one in a row, do not hide such a line")
+    fun spacesDoNotHideACashPositionMove() {
+        assertTrue(move("Fidelity", "  PURCHASE  INTO CORE   ACCOUNT EXAMPLE CASH FUND", -50_000))
+        assertTrue(move("Fidelity", " REDEMPTION FROM\tCORE ACCOUNT", 12_340))
+        assertTrue(move("Fidelity", " REINVESTMENT   FIDELITY GOVERNMENT CASH RESERVES (FDRXX)", -4_500))
+    }
+
+    @Test
+    @UseCase(id = "UC-003", scenario = "A8: Cash Position Move", businessRules = ["BR-022"])
+    @DisplayName("BR-022 (ADR-001 §4.1, S-B-133): no other line is a move into or out of the core account: at another Bank or where no Bank is named, the contribution and the payment behind it, other purchases and redemptions, and a text that only holds the words")
+    fun anyOtherPurchaseOrRedemptionIsNoCashPositionMove() {
+        val into = "PURCHASE INTO CORE ACCOUNT EXAMPLE CASH FUND (EXMPX) (Cash)"
+        val from = "REDEMPTION FROM CORE ACCOUNT EXAMPLE CASH FUND (EXMPX) (Cash)"
+        for (line in listOf(into, from)) {
+            assertFalse(move("Kestrel Bank", line, -50_000))
+            assertFalse(move("Infidelity Example Bank", line, 50_000))
+            assertFalse(move(null, line, -50_000))
+            assertFalse(move("Fidelity", "FEE FOR $line", -50_000))
+        }
+        assertFalse(move("Fidelity", "CONTRIBUTION EXAMPLE EMPLOYER", 50_000))
+        assertFalse(move("Fidelity", "EXAMPLE PHARMACY", -12_340))
+        assertFalse(move("Fidelity", "PURCHASE EXAMPLE INDEX FUND (EXMPX) (Cash)", -50_000))
+        assertFalse(move("Fidelity", "REDEMPTION EXAMPLE INDEX FUND (EXMPX) (Cash)", 50_000))
+        assertFalse(move("Fidelity", "PURCHASE INTO CORE ACCOUNTING SERVICES", -50_000))
     }
 
     @Test
@@ -439,8 +509,20 @@ class SimpleFinDataProviderTest : DataProviderFetchContractTest() {
         assertNull(sent.requestUrl!!.queryParameter("balances-only"))
         assertNull(sent.requestUrl!!.queryParameter("account"))
         assertEquals("2", sent.requestUrl!!.queryParameter("version"))
-        assertEquals(listOf(RequestSummary(RequestKind.Transactions, null, null)), gate.requests)
+        assertEquals(listOf(RequestSummary(RequestKind.Transactions, null, null, unattended = false)), gate.requests)
         assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    @UseCase(id = "UC-001", businessRules = ["BR-012"])
+    @DisplayName("BR-012: the request of an unattended Fetch is admitted as unattended (ADR-001 §4.0, S-B-46)")
+    fun unattendedFetchIsAdmittedAsUnattended() {
+        val gate = RecordingRequestGate()
+        val answered = fetchAnswered()
+
+        fetch(FetchScenario(answered.dataProvider, answered.request.copy(presence = OperatorPresence.Unattended), answered.credential), gate)
+
+        assertEquals(listOf(RequestSummary(RequestKind.Transactions, null, null, unattended = true)), gate.requests)
     }
 
     @Test
@@ -461,7 +543,7 @@ class SimpleFinDataProviderTest : DataProviderFetchContractTest() {
             assertNull(sent.requestUrl!!.queryParameter("start-date"))
             assertNull(sent.requestUrl!!.queryParameter("end-date"))
             assertEquals("2", sent.requestUrl!!.queryParameter("version"), "$selection")
-            assertEquals(listOf(RequestSummary(RequestKind.Balance, null, null)), gate.requests)
+            assertEquals(listOf(RequestSummary(RequestKind.Balance, null, null, unattended = false)), gate.requests)
         }
     }
 
@@ -664,6 +746,21 @@ class SimpleFinDataProviderTest : DataProviderFetchContractTest() {
         override fun event(event: LogEvent, vararg facts: LogFact) {}
 
         override fun detail(event: LogEvent, message: () -> String) {}
+    }
+
+    @Test
+    @DisplayName("C2 review item 1, ADR-001 §4.0: an answer 503 with Retry-After: 0, and an answer 408, are not sent again by OkHttp: the server receives exactly one request for each")
+    fun noStatusMakesTheLibrarySendAgain() {
+        listOf(MockResponse().setResponseCode(503).setHeader("Retry-After", "0"), MockResponse().setResponseCode(408)).forEach { answer ->
+            server.shutdown()
+            server = MockWebServer().apply { start() }
+            server.enqueue(answer)
+            server.enqueue(MockResponse().setBody(accessAddress()))
+            val result = runBlocking { provider().credentials.check(input(), TestRequestContext()) }
+            assertTrue(result !is CredentialCheck.Accepted, "the check was sent again and accepted: $result")
+            Thread.sleep(300)
+            assertEquals(1, server.requestCount, "OkHttp sent the request again after $answer")
+        }
     }
 
     private companion object {

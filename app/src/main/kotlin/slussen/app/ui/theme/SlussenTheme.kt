@@ -18,6 +18,7 @@ object SlussenColors {
     val Amber = Color(0xFFD4A94F)
     val AmberBackground = Color(0xFF33270E)
     val Green = Color(0xFF6FCE8A)
+    val GreenBackground = Color(0xFF12301C)
     val Blue = Color(0xFF7AA7E8)
     val BlueBackground = Color(0xFF16202F)
     val Red = Color(0xFFE8806E)

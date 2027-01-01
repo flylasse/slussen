@@ -13,6 +13,7 @@ import java.time.LocalDate
 /**
  * The Import Identifier protocol of ADR-008, version 1, against its committed test vectors
  * (`import-identifier-v1.vectors`, §3): every vector is recomputed, so a change of the protocol fails the build (§6).
+ * Version 1 is frozen and still produced for a Bank Account without an identifier key (§2a): every input here has none.
  */
 @DisplayName("ADR-008: the Import Identifier protocol, version 1")
 class ImportIdentifierProtocolTest {
@@ -30,8 +31,9 @@ class ImportIdentifierProtocolTest {
     private fun vectorOf(line: Int, text: String): Vector {
         val fields = text.split(" | ").map(::decoded)
         val input = when (fields.first()) {
-            "R" -> ImportIdentifierInput.WithStableReference(fields[1]!!, fields[2]!!)
+            "R" -> ImportIdentifierInput.WithStableReference(null, fields[1]!!, fields[2]!!)
             "F" -> ImportIdentifierInput.WithoutStableReference(
+                identifierKey = null,
                 sourceKey = fields[1]!!,
                 bookedDate = LocalDate.parse(fields[2]),
                 amount = Amount(fields[3]!!.toLong()),
@@ -66,7 +68,7 @@ class ImportIdentifierProtocolTest {
     @UseCase(id = "UC-003", businessRules = ["BR-002"])
     @DisplayName("ADR-008 §3: the canonical input of the first vector, for an implementer to check the encoding")
     fun canonicalInputOfTheFirstVector() {
-        val input = ImportIdentifierInput.WithStableReference("example-provider", "TX-0001")
+        val input = ImportIdentifierInput.WithStableReference(null, "example-provider", "TX-0001")
 
         assertEquals(
             "25:slussen-import-identifier1:11:R16:example-provider7:TX-0001",
@@ -90,7 +92,7 @@ class ImportIdentifierProtocolTest {
     @DisplayName("ADR-008 §2: the amount is the signed whole number of thousandths, and the field length counts UTF-8 bytes")
     fun amountAndFieldLengths() {
         val input = ImportIdentifierInput.WithoutStableReference(
-            "example-format", LocalDate.of(2026, 3, 7), Amount(-9990), "Example \uD83E\uDD6F Bagels", null, 1,
+            null, "example-format", LocalDate.of(2026, 3, 7), Amount(-9990), "Example \uD83E\uDD6F Bagels", null, 1,
         )
 
         assertEquals(
@@ -125,8 +127,8 @@ class ImportIdentifierProtocolTest {
     fun testOnlyDigestForcesACollision() {
         val zeros: (ByteArray) -> ByteArray = { ByteArray(32) }
 
-        val first = ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference("example-provider", "TX-1"), zeros)
-        val second = ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference("example-provider", "TX-2"), zeros)
+        val first = ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(null, "example-provider", "TX-1"), zeros)
+        val second = ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(null, "example-provider", "TX-2"), zeros)
 
         assertEquals("SLS1-aaaaaaaaaaaaaaaaaaaaaaaaaa", first)
         assertEquals(first, second)
@@ -134,12 +136,13 @@ class ImportIdentifierProtocolTest {
 
     @Test
     @UseCase(id = "UC-003", businessRules = ["BR-008"])
-    @DisplayName("ADR-008 §1 (S-14, B-10): ownership and format are two tests: every Import Identifier beginning with SLS is Slussen's, and only the form of a version this build produces is supported")
+    @DisplayName("ADR-008 §1 (S-14, B-10): ownership and format are two tests: every Import Identifier beginning with SLS is Slussen's, and only the form of a version this build produces (1 and 2) is supported")
     fun ownershipAndSupportedFormat() {
-        val own = ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference("example-feeds", "TX-1"))
+        val own = ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(null, "example-feeds", "TX-1"))
         assertTrue(ImportIdentifierProtocol.isSlussens(own))
         assertTrue(ImportIdentifierProtocol.hasSupportedFormat(own))
-        listOf("SLS", "SLS9-not-a-form-this-build-makes", "SLS2-aaaaaaaaaaaaaaaaaaaaaaaaaa", own.uppercase().replaceFirst("SLS1-", "SLS1-").let { "SLS1-" + it.drop(5) }, own + "a")
+        assertTrue(ImportIdentifierProtocol.hasSupportedFormat("SLS2-j6h24pewyfrvqhiyuqhgfa4vjk"), "version 2 (S-B-100)")
+        listOf("SLS", "SLS9-not-a-form-this-build-makes", "SLS3-aaaaaaaaaaaaaaaaaaaaaaaaaa", own.uppercase().replaceFirst("SLS1-", "SLS1-").let { "SLS1-" + it.drop(5) }, own + "a")
             .forEach { identifier ->
                 assertTrue(ImportIdentifierProtocol.isSlussens(identifier), identifier)
                 assertFalse(ImportIdentifierProtocol.hasSupportedFormat(identifier), identifier)

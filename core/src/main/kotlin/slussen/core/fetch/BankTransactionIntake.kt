@@ -1,5 +1,6 @@
 package slussen.core.fetch
 
+import slussen.core.identity.IdentifierKey
 import slussen.core.identity.ImportIdentifierInput
 import slussen.core.identity.ImportIdentifierProtocol
 import slussen.core.port.DeliveredTransaction
@@ -77,9 +78,11 @@ object BankTransactionIntake {
         identify: (ImportIdentifierInput) -> String = ImportIdentifierProtocol::importIdentifier,
     ): IntakePlan {
         val sourceKey = delivered.sourceKey
+        // UC-003 BR-002: every Import Identifier of the Bank Account carries its identifier key, which never changes; without one it stays of version 1.
+        val key = delivered.identifierKey
         val byReference = storedTransactions.filter { it.stableReference != null }.associateBy { it.stableReference!! }.toMutableMap()
         // ADR-008 §5: the canonical input of every Import Identifier held, recomputed from the stored row.
-        val held = storedTransactions.associate { it.importIdentifier to inputOf(it, sourceKey) }.toMutableMap()
+        val held = storedTransactions.associate { it.importIdentifier to inputOf(it, key, sourceKey) }.toMutableMap()
         val storedIdentical = storedTransactions.filter { it.stableReference == null }
             .groupingBy { identicalOf(it.bookedDate, it.amount, it.payee, it.memo) }.eachCount().toMutableMap()
         val identicalAtStart = storedIdentical.toMap()
@@ -119,7 +122,7 @@ object BankTransactionIntake {
             val input: ImportIdentifierInput
             val occurrenceNumber: Int
             if (reference != null) {
-                input = ImportIdentifierInput.WithStableReference(sourceKey, reference)
+                input = ImportIdentifierInput.WithStableReference(key, sourceKey, reference)
                 occurrenceNumber = 1
             } else {
                 val identical = identicalOf(transaction.bookedDate, transaction.amount, transaction.payee, transaction.memo)
@@ -130,7 +133,7 @@ object BankTransactionIntake {
                 // ADR-008 §5: a new one gets the number of stored identical transactions of the Bank Account plus one.
                 occurrenceNumber = (storedIdentical[identical] ?: 0) + 1
                 input = ImportIdentifierInput.WithoutStableReference(
-                    sourceKey, transaction.bookedDate, transaction.amount, transaction.payee, transaction.memo, occurrenceNumber,
+                    key, sourceKey, transaction.bookedDate, transaction.amount, transaction.payee, transaction.memo, occurrenceNumber,
                 )
             }
             val importIdentifier = identify(input)
@@ -187,13 +190,13 @@ object BankTransactionIntake {
         }
     }
 
-    /** The canonical input of a stored Bank Transaction, recomputed from its row (ADR-008 §5). */
-    private fun inputOf(stored: StoredBankTransaction, sourceKey: String): ByteArray {
+    /** The canonical input of a stored Bank Transaction, recomputed from its row and its Bank Account's [key] (ADR-008 §2a, §5). */
+    private fun inputOf(stored: StoredBankTransaction, key: IdentifierKey?, sourceKey: String): ByteArray {
         val reference = stored.stableReference
         val input = if (reference != null) {
-            ImportIdentifierInput.WithStableReference(sourceKey, reference)
+            ImportIdentifierInput.WithStableReference(key, sourceKey, reference)
         } else {
-            ImportIdentifierInput.WithoutStableReference(sourceKey, stored.bookedDate, stored.amount, stored.payee, stored.memo, stored.occurrenceNumber)
+            ImportIdentifierInput.WithoutStableReference(key, sourceKey, stored.bookedDate, stored.amount, stored.payee, stored.memo, stored.occurrenceNumber)
         }
         return ImportIdentifierProtocol.canonicalInput(input)
     }

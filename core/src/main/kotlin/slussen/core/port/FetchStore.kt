@@ -1,5 +1,6 @@
 package slussen.core.port
 
+import slussen.core.identity.IdentifierKey
 import slussen.pluginapi.value.Amount
 import slussen.pluginapi.value.CurrencyCode
 import java.time.Instant
@@ -28,8 +29,10 @@ data class NewAccountBalance(
     val amount: Amount,
     /** The reported currency (`ACCOUNT_BALANCE.currency`). */
     val currency: CurrencyCode,
-    /** When the Data Provider reported it. */
+    /** When the Data Provider reported it; for a balance it gives only a date for, the latest time it can hold for ([reportedOn]). */
     val reportedAt: Instant,
+    /** The date the Data Provider gives instead of a time (`ACCOUNT_BALANCE.reported_on`, S-B-139); null when it gave a time or nothing. */
+    val reportedOn: LocalDate? = null,
 )
 
 /**
@@ -60,6 +63,11 @@ data class BankAccountDelivery(
 data class DeliveredTransactions(
     /** The Source Key of the Data Provider, which enters every Import Identifier (ADR-008 §2). */
     val sourceKey: String,
+    /**
+     * The identifier key of the Bank Account, which enters every Import Identifier of version 2 (ADR-008 §2a); null for
+     * a Bank Account without one, whose Import Identifiers stay of version 1.
+     */
+    val identifierKey: IdentifierKey?,
     /** When Slussen received them: the `first_seen_at` of what is new. */
     val receivedAt: Instant,
     val interpretable: List<DeliveredTransaction>,
@@ -130,6 +138,7 @@ enum class TransactionStatus(val text: String) {
     HeldTransfer("Held Transfer"),
     ArrivedAsTransferCounterpart("Arrived As Transfer Counterpart"),
     TransferCounterpartChanged("Transfer Counterpart Changed"),
+    CashPositionMove("Cash Position Move"),
 }
 
 /** The `Values:` of `UNREADABLE_TRANSACTION.status`. */

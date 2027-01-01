@@ -9,6 +9,9 @@ gradlew text eol=lf
 *.bat text eol=crlf
 *.cmd text eol=crlf
 
+# Test vectors are compared byte for byte: git never changes their line endings, also on Windows.
+*.vectors -text
+
 # Binary files.
 *.jar binary
 *.png binary
