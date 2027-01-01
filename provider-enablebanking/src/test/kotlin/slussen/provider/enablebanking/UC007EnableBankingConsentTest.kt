@@ -682,7 +682,7 @@ class UC007EnableBankingConsentTest {
 
     @Test
     @UseCase(id = "UC-014", scenario = "Main Success Scenario", businessRules = ["BR-002"])
-    @DisplayName("BR-002: the return address registered with the application is an optional text field kept with the credentials; empty, missing or unreadable means none, so the core uses the application's own (UC-007 BR-011)")
+    @DisplayName("BR-002: the return address registered with the application is a text field kept with the credentials (S-B-138); stored credentials without one, or unreadable, name none, and Enable Banking does not register the application's own (UC-007 BR-011)")
     fun returnAddressIsKeptWithTheCredentials() {
         val field = provider.credentials.form.fields.single { it.key == EnableBankingCredentials.RETURN_ADDRESS }
         assertEquals(FieldKind.Text, field.kind)
@@ -695,6 +695,7 @@ class UC007EnableBankingConsentTest {
         assertEquals("https://household.example/back", consent.registeredReturnAddress(ConsentServer.credential("https://household.example/back")))
         assertNull(consent.registeredReturnAddress(ConsentServer.credential()))
         assertNull(consent.registeredReturnAddress(null))
+        assertFalse(consent.registersApplicationAddress)
         assertNull(consent.registeredReturnAddress(Secret("not json")))
     }
 

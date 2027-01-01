@@ -109,9 +109,11 @@ fun BankConsentsSection(ui: BankConsentsUi, actions: BankConsentActions) {
         ui.lines.forEach { line -> ConsentLine(line, actions) }
         // UC-007 BR-011: the exact address Slussen sends, to register with the Data Provider, with the action that copies it.
         Text(ui.returnAddressTitle, color = SlussenColors.Text2, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
-        Row {
-            Text(ui.returnAddress, color = SlussenColors.Text, fontSize = 13.sp, modifier = Modifier.weight(1f).testTag("return-address"))
-            TextButton(onClick = { clipboard.setText(AnnotatedString(ui.returnAddress)) }) { Text("Copy") }
+        ui.returnAddress?.let { address ->
+            Row {
+                Text(address, color = SlussenColors.Text, fontSize = 13.sp, modifier = Modifier.weight(1f).testTag("return-address"))
+                TextButton(onClick = { clipboard.setText(AnnotatedString(address)) }) { Text("Copy") }
+            }
         }
         ui.grantAction?.let { action -> OutlinedButton(onClick = actions.onGrant, modifier = Modifier.testTag("grant-bank-consent")) { Text(action) } }
     }

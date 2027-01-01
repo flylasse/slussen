@@ -266,6 +266,7 @@ private fun CredentialFieldInput(field: FieldUi, value: String, enabled: Boolean
             OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = enabled) {
                 Text(if (value.isEmpty()) "Choose file" else "File chosen")
             }
+            if (note != null) Text(note, color = SlussenColors.Red, fontSize = 12.sp, modifier = Modifier.testTag("note-${field.key}"))
         }
         FieldKind.Text, FieldKind.Secret -> OutlinedTextField(
             value = value,
@@ -273,7 +274,8 @@ private fun CredentialFieldInput(field: FieldUi, value: String, enabled: Boolean
             modifier = Modifier.testTag("field-${field.key}"),
             enabled = enabled,
             singleLine = true,
-            placeholder = { Text(field.description) },
+            // The name of the field alone; what it is and where to get it stands below it.
+            placeholder = { Text(field.description.substringBefore(" · ")) },
             // A1 of UC-014: a refusal of this field by the part's own check is said at it (S-B-138).
             isError = note != null,
             supportingText = { Text(note ?: field.description) },

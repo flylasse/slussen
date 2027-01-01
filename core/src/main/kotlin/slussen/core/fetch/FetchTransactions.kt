@@ -806,7 +806,8 @@ class FetchTransactions(
                         // A13 step 3: the gate refused its transactions read for the Unattended Access limit; its transactions stay unchanged, and a balance read before it is stored.
                         gateRefusalIsAccessLimit && result.cause == NotReadCause.RefusedByGate -> {
                             val balanceOnly = selected.copy(read = selected.read.copy(read = ReadKind.Balance))
-                            readDelivery(fetchId, stored, balanceOnly, one, BankAccountResult.Read(emptyList(), result.balance), startedAt, answeredAt, otherCurrency)
+                            val read = BankAccountResult.Read(emptyList(), result.balance, result.balanceReportedAt, result.balanceReportedOn)
+                            readDelivery(fetchId, stored, balanceOnly, one, read, startedAt, answeredAt, otherCurrency)
                                 .copy(outcome = FetchResultOutcome.AccessLimitReached)
                         }
                         else -> null

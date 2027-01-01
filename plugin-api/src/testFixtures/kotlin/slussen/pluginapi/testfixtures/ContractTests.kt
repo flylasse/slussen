@@ -162,11 +162,12 @@ public abstract class CredentialContractTest {
     }
 
     @Test
-    @DisplayName("ADR-001 §4.4, §4.5: an entry that cannot be valid is Refused without calling the gate, so nothing is sent and no Provider Request is counted")
+    @DisplayName("ADR-001 §4.4, §4.5: an entry that cannot be valid is refused at a field of the form without calling the gate, so nothing is sent and no Provider Request is counted")
     public fun entryThatCannotBeValidIsRefusedWithoutTheGate() {
         val gate = RecordingRequestGate()
-        val result = check(credentialsThatCannotBeValid(), TestRequestContext(gate))
-        assertEquals(CredentialCheck.Refused, result)
+        val scenario = credentialsThatCannotBeValid()
+        val result = check(scenario, TestRequestContext(gate))
+        assertTrue(result is CredentialCheck.RefusedAtField && result.key in scenario.capability.form.fields.map { it.key }, "was $result")
         assertTrue(gate.requests.isEmpty(), "the gate was asked: ${gate.requests}")
         assertEquals(0, requestsReceived(), "nothing is sent")
     }

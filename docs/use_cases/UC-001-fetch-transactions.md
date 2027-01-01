@@ -294,7 +294,7 @@ Slussen keeps every request it sends to a Data Provider as a Provider Request wi
 
 ### BR-008: No Contact Without Bank Consent
 
-Slussen never contacts a Bank whose Bank Consent is missing or expired. Other Banks of the same Data Provider are still read. A Fetch never starts a Bank Consent grant; the Operator starts it from the Blocked Reason (UC-007). When a valid Bank Consent is there but no Bank Account of that Data Provider has an Account Mapping, nothing is sent, and Slussen says what is missing: how many Bank Accounts are imported and wait for their Account Mapping, with the way to the Account Mappings (UC-009), or, when none is, that none is imported (UC-013 BR-012) (S-B-140).
+Slussen never contacts a Bank whose Bank Consent is missing or expired. Other Banks of the same Data Provider are still read. A Fetch never starts a Bank Consent grant; the Operator starts it from the Blocked Reason (UC-007). When a valid Bank Consent is there but no Bank Account of that Data Provider has an Account Mapping, nothing is sent, and Slussen says what is missing: how many Bank Accounts are imported and wait for their Account Mapping, with the way to the Account Mappings (UC-009), or, when none is, that no Bank Account is mapped or waits to be (UC-013 BR-012) (S-B-140).
 
 ### BR-009: Fetch Period
 

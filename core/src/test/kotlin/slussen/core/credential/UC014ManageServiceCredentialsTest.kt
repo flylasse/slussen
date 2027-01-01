@@ -573,30 +573,17 @@ class UC014ManageServiceCredentialsTest {
 
     @Test
     @UseCase(id = "UC-014", scenario = "A1: Credentials Refused", businessRules = ["BR-002"])
-    @DisplayName("A1: an entry the part sees cannot be valid before sending is refused: nothing is sent, no Provider Request is counted, nothing is stored")
+    @DisplayName("A1 (S-B-138): an entry the part sees cannot be valid before sending is refused at its field: nothing is sent, no Provider Request is counted, nothing is stored")
     fun entryThatCannotBeValidIsRefusedUnsent() = runTest {
-        slice.feeds.credentials.refusesUnsent = true
+        slice.feeds.credentials.refusedField = "setupKey"
 
         val outcome = slice.credentials.enter(slice.feedsKey, slice.input("setupKey" to "not a setup key"))
 
-        assertEquals(CredentialOutcome.Refused(), outcome)
+        assertEquals(CredentialOutcome.Refused(atField = "setupKey"), outcome)
         assertEquals(0, slice.feeds.credentials.requestsSent)
         assertTrue(slice.providerRequests.requests.isEmpty())
         assertNull(slice.vault.read(slice.feedsKey))
         assertTrue(slice.journalRecorder.entries.isEmpty())
-    }
-
-    @Test
-    @UseCase(id = "UC-014", scenario = "A1: Credentials Refused", businessRules = ["BR-002"])
-    @DisplayName("A1 (S-B-138): a field the part's own check refuses is named in the outcome: nothing is sent, counted or stored")
-    fun aFieldRefusedUnsentIsNamed() = runTest {
-        slice.feeds.credentials.refusedField = "setupKey"
-
-        assertEquals(CredentialOutcome.Refused(atField = "setupKey"), slice.credentials.enter(slice.feedsKey, slice.input("setupKey" to "")))
-
-        assertEquals(0, slice.feeds.credentials.requestsSent)
-        assertTrue(slice.providerRequests.requests.isEmpty())
-        assertNull(slice.vault.read(slice.feedsKey))
     }
 
     @Test

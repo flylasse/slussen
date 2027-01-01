@@ -221,6 +221,9 @@ All 111 rows of plan §6 (S-B-01 to S-B-111). "Status" says whether you have alr
 | S-B-135 | G-62: Settings follows the device's notification setting when you come back to Slussen. | UC-001 BR-014 | Approved 2026-12-27 ("Yes, do all of it") |
 | S-B-136 | G-63: Start Over says nothing of Bank Consents when none was stored. | UC-010 A12, ADR-002 §3 | Approved 2026-12-27 ("Yes, do all of it") |
 | S-B-137 | The card of a Bank Account on a Budget's tab as the mockup has it: chips, balances in bold on lines of their own, and a tap anywhere on it opens the Bank Account. | UC-008 BR-003, BR-005 | Approved 2026-12-27 ("Yes, approve the cards") |
+| S-B-138 | Enable Banking asks for the web address you registered; a missing or wrong one is refused at the field, and Slussen's own address is no longer offered for registration. | UC-014 A1, BR-002; UC-007 BR-011; ADR-001 | You said yes to building it 2027-01-01 |
+| S-B-139 | A balance your Bank gives only a date for shows that date, with no time; it counts as outdated from the end of that date. | UC-001, UC-008 BR-004, BR-005; entity model; ADR-002 | You said yes to building it 2027-01-01 |
+| S-B-140 | A Fetch with nothing mapped yet says so and leads to Account Mappings. | UC-001 BR-008 | You said yes to building it 2027-01-01 |
 
 ### Rows amended by later rows
 
@@ -241,6 +244,7 @@ When you approve an earlier row, approve it as the later rows change it.
 - S-B-45's "`slussen.db` stays at version 6" is overtaken by S-B-101.
 - S-B-46 is changed by S-B-53 and S-B-56.
 - S-B-47 is changed by S-B-55.
+- S-B-47 is also changed by S-B-139, S-B-51 by S-B-138, and S-B-55 by S-B-140.
 - S-B-62 is changed by S-B-79, S-B-85 (NotSent) and S-B-86.
 - S-B-63 is changed by S-B-125 (what was in no request is not sent, not Unknown).
 - S-B-64 is narrowed by S-B-91, S-B-92 and S-B-93.
@@ -351,13 +355,13 @@ The plan's G table has no column of its own for a question. Each row records a g
 - E1: the version code above the installed one, and `DeviceDatabaseMigrationIT` → §7 "Before any build goes onto the phone" and rows C6, C8.
 - W2-1: the Migration tests written but never run → §7 row C6.
 - D4: Android's document dialog → §7 Wave 5, item 2.
-- E4 and G-39 (3): the return from the Bank, and whether Enable Banking accepts `slussen.app://consent` → §7 "Wave 6, the Bank Consent".
+- E4: the return from the Bank (G-39 (3) is answered: Enable Banking does not accept `slussen.app://consent`, S-B-138) → §7 "Wave 6, the Bank Consent".
 - A-11: Start Over by hand → §7 "Start Over".
 - C2, W4-R1, the audit of Wave 4, S-B-99: the live cases → §7 part F (cases 1 to 30).
 
 **Owed to you:**
 - **The new audit by the strongest model** of C3 (round 4 was not reviewed on its own), C5a and C5b → §7 row A1.
-- **After real data:** whether to trust a Bank's own references (Q-05, issue #7), and G-35, G-42 and G-39 (3) from section 3.
+- **After real data:** whether to trust a Bank's own references (Q-05, issue #7), and G-35 and G-42 from section 3.
 - **The HSA file's first overlapping export** (§7 Wave 5, item 1). A line the Bank moves outside the later export's dates still comes in New (W4-R2, S-B-96 kept narrow). Watch for one.
 - **G-52 (C4's assumption, now in §6):** Read Period Lengthened opens a First Upload Matching only if one was confirmed before. Confirm it, or ask for another rule.
 - **The smaller choices taken without asking** (§6, after Q-15): the Journal Export as one JSON file; the backup-size wording (see G-22); Start Over deletes everything; the screens built in their final form; issue #6's evidence is your checklist; no outside lookup of the device's address; and the surveys' 48 or so safe guesses. Confirm them, or name the ones to change.

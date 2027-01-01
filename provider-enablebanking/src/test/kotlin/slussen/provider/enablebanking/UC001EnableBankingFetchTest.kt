@@ -929,12 +929,12 @@ class UC001EnableBankingFetchTest {
     @UseCase(id = "UC-001", scenario = "A13: Unattended Access Limit Reached", businessRules = ["BR-012"])
     @DisplayName("A13 (E6 review item 3): after the gate refused the transactions read for the limit, the balance read before it is delivered with the Bank Account not read")
     fun refusedTransactionsKeepTheBalance() {
-        server.balances(UID_HOUSEHOLD, balance("ITBD", "100.00"))
+        server.balances(UID_HOUSEHOLD, balance("ITBD", "100.00", referenceDate = "2026-11-27"))
         server.page(UID_HOUSEHOLD, null, listOf(entry()))
 
         val result = fetch(request(both(HOUSEHOLD)), RefusingGate { it.kind == RequestKind.Transactions }).of(HOUSEHOLD).result
 
-        assertEquals(BankAccountResult.NotRead(NotReadCause.RefusedByGate, Amount(100_000)), result)
+        assertEquals(BankAccountResult.NotRead(NotReadCause.RefusedByGate, Amount(100_000), balanceReportedOn = LocalDate.parse("2026-11-27")), result)
         assertEquals(1, server.requestsOf(UID_HOUSEHOLD).size)
     }
 

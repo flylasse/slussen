@@ -26,7 +26,7 @@ import java.time.Clock
  * Enable Banking's credentials (UC-014 BR-002, ADR-001 §4.5, C-008): the application id and the private key file of the
  * household's own registered Enable Banking application. [check] signs a request with the key and asks Enable Banking
  * for the application; what Slussen keeps is both values together, with the return address registered with the
- * application when the Operator entered one (S-B-51).
+ * application (S-B-51, S-B-138).
  */
 internal class EnableBankingCredentials(
     private val base: HttpUrl,
@@ -61,7 +61,9 @@ internal class EnableBankingCredentials(
         val pem = input.values[PRIVATE_KEY]?.reveal().orEmpty()
         val returnAddress = input.values[RETURN_ADDRESS]?.reveal()?.trim().orEmpty()
         val key = PrivateKeyFile.read(pem)
-        if (applicationId.isEmpty() || key == null) return CredentialCheck.Refused
+        // UC-014 BR-002: An entry that cannot be valid is refused at its field without contacting Enable Banking.
+        if (applicationId.isEmpty()) return CredentialCheck.RefusedAtField(APPLICATION_ID)
+        if (key == null) return CredentialCheck.RefusedAtField(PRIVATE_KEY)
         // UC-014 BR-002: A return address that is missing or not a web address cannot be valid, and is refused at its field without contacting Enable Banking.
         if (!isWebAddress(returnAddress)) return CredentialCheck.RefusedAtField(RETURN_ADDRESS)
         val admission = context.gate.admit(RequestSummary(RequestKind.Other, null, null, unattended = false))

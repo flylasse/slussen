@@ -333,7 +333,7 @@ sealed interface BankOutcome { val bankReference: String
 data class DeliveredBankAccount(
     val providerReference: String, val bankReference: String?, val name: String?, val kind: String?,
     val currency: CurrencyCode?, val number: BankAccountNumber?,
-    val result: BankAccountResult,                     // Read(transactions, balance?, balanceReportedAt?, balanceReportedOn?) | Failed(kind) | SignInNeeded | NotRead(cause, balance?)
+    val result: BankAccountResult,                     // Read(transactions, balance?, balanceReportedAt?, balanceReportedOn?) | Failed(kind) | SignInNeeded | NotRead(cause, balance?, balanceReportedAt?, balanceReportedOn?)
 )
 sealed interface ProviderTransaction {
     data class Interpretable(val stableReference: String?, val bookedDate: LocalDate, val amount: Amount,
@@ -446,6 +446,7 @@ interface BankConsentCapability {
         // Ended | EndedAtDataProvider | NotConfirmed | StoppedByGate(reason)
     fun showsPresence(session: ConsentSession): Boolean                       // S-B-46; sends nothing
     fun registeredReturnAddress(credential: Secret?): String?                  // S-B-51; sends nothing
+    val registersApplicationAddress: Boolean                                  // S-B-138
 }
 ```
 
@@ -462,7 +463,8 @@ interface BankConsentCapability {
   Operator starts can show this Bank that the Operator is present, from what the plug-in keeps in the Bank Session; the
   core asks it before such a Fetch (UC-001 A22). `registeredReturnAddress` gives the return address the Operator
   entered with the Data Provider's credentials (§4.5), or null when he entered none; the core then uses the
-  application's own (UC-007 BR-011) and passes the address it uses as `returnAddress`.
+  application's own where `registersApplicationAddress` says that the Data Provider registers it, and otherwise has
+  none, shows none and sends nothing (UC-007 BR-011, S-B-138). It passes the address it uses as `returnAddress`.
 - **Validity (S-B-42; C-007, UC-007 BR-004).** The plug-in asks for the longest Bank Consent the Data Provider declares
   for that Bank, never a length of Slussen's own, and `expiresAt` is the expiry the Data Provider reports with the
   completion.
@@ -1034,7 +1036,7 @@ invented recorded answers served by a local test server. They check at least:
   least the protocol's length;
 - for a Data Provider and the Budget App: `check` admits every request through the gate, answers `Accepted`,
   `Refused` or `TransientFailure` for recorded answers, `StoppedByGate` without sending anything when the gate
-  refuses, `Refused` without calling the gate for an input that cannot be valid, never reveals the input in a result or a `toString()`, and the
+  refuses, `RefusedAtField` without calling the gate for an input that cannot be valid, never reveals the input in a result or a `toString()`, and the
   declared `requestLimit` and `defaultFetchCooldownMinutes` lie in their ranges: a `Published` limit within 1 to 1000
   with a non-empty `source`, a `NotPublished` range within 1 to 1000 that holds its default (§4.1, §4.5);
 - for a File Pre-processor: a file with one unreadable line is `Rejected`; converting the same bytes twice gives equal
@@ -1056,7 +1058,7 @@ data class CredentialForm(val fields: List<CredentialField>)
 data class CredentialField(val key: String, val kind: FieldKind, val description: String)  // kind: Text, Secret, File (chosen with the device's file picker)
 sealed interface CredentialCheck {
     data class Accepted(val credential: Secret) : CredentialCheck  // what the core stores, encrypted
-    data object Refused : CredentialCheck                         // UC-014 A1
+    data object Refused : CredentialCheck                         // UC-014 A1: the service refused
     data class RefusedAtField(val key: String) : CredentialCheck  // UC-014 A1: the part's own check refused this field, nothing sent (S-B-138)
     data class TransientFailure(val kind: FailureKind) : CredentialCheck  // UC-014 A2
     data class StoppedByGate(val reason: RefusalReason) : CredentialCheck // UC-014 A5: the gate refused, nothing sent
@@ -1073,9 +1075,9 @@ sealed interface CredentialCheck {
   It must be a web address with a host: Enable Banking's Control Panel refuses `<application id>://consent` (found with
   a real registration, 2026-12-27), so an entry without one is `RefusedAtField` (UC-007 BR-011; S-B-51, S-B-138).
 - Before it calls the gate, `check` tests what it can test without the service: an input that cannot be valid, such
-  as a malformed setup token or a key file that holds no private key, is answered `Refused` without calling the gate,
-  so nothing is sent, no Provider Request is counted and nothing is stored (UC-014 A1, BR-002); where the fault lies in
-  one field the Operator can correct there, it is `RefusedAtField` with the key of that field (S-B-138).
+  as a malformed setup token or a key file that holds no private key, is answered without calling the gate,
+  so nothing is sent, no Provider Request is counted and nothing is stored (UC-014 A1, BR-002); the answer is
+  `RefusedAtField` with the key of the field at fault (S-B-138).
 - When the gate answers `Refused`, `check` sends nothing and returns `StoppedByGate` with the gate's reason, never
   `TransientFailure`: a reached Request Limit, or a Back-off of the whole Data Provider after it asked Slussen to
   wait, is UC-014 A5, shown as "Request Limit reached" or "waiting for the provider" with the time it ends, not a

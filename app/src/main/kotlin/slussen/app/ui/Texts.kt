@@ -203,7 +203,7 @@ object Texts {
             } else {
                 // S-B-55: the Bank Consent is there; what is missing is the import of its Bank Accounts (UC-013).
                 FetchResultUi(
-                    "Not fetched: a Bank Consent is granted, but none of its Bank Accounts is imported",
+                    "Not fetched: a Bank Consent is granted, but no Bank Account is mapped or waits to be mapped",
                     "Import them under Offered Bank Accounts on the page of ${report.dataProviderName} · nothing was sent",
                     FetchResultKind.NotFetched,
                     tap,

@@ -289,7 +289,7 @@
 <p class="sub">One Strong Customer Authentication per Bank, valid until the expiry the Bank or Data Provider reports.</p>
 <section>
 <h2>Bank Consents</h2>
-<p class="lede">Adopted from the predecessor: one sheet for granting and renewing, opened from every place that shows a missing or expiring Bank Consent, with the steps in order and the result in the sheet. Changed: the steps follow UC-007; the result returns to Slussen's own return address, with a field to paste it when the browser does not hand it back (BR-011), the Consent Request's one-time use and lifetime are stated, revoking is confirmed and deletes everything stored, and the covered Bank Accounts are identified or sent to confirmation.</p>
+<p class="lede">Adopted from the predecessor: one sheet for granting and renewing, opened from every place that shows a missing or expiring Bank Consent, with the steps in order and the result in the sheet. Changed: the steps follow UC-007; the result returns to the return address registered with the Data Provider, with a field to paste the address the browser shows, or to Slussen's own where the Data Provider registers it (BR-011, S-B-138), the Consent Request's one-time use and lifetime are stated, revoking is confirmed and deletes everything stored, and the covered Bank Accounts are identified or sent to confirmation.</p>
 <div class="flow">
 <div class="state" id="list">
 <div class="step-label"><span class="n">UC-007 1 · BR-008</span><p><b>Bank Consents on the <a href="connections.html#enable-banking">Enable Banking page</a></b>, opened from its entry in Settings (S-26, S-40). Grant, renew and revoke are also offered wherever Slussen shows a Bank Consent as missing, expiring or expired (UC-007 BR-003). Same state as that page, after Vesta Sparbank (SE) was renewed; the expired state is shown <a href="#expired">next</a>.</p></div>
@@ -457,12 +457,12 @@
 </div>
 </div>
 <div class="state" id="none-yet">
-<div class="step-label"><span class="n">UC-007 BR-008 · BR-011</span><p><b>No Bank Consent yet</b>: the Bank Consents section of the Enable Banking page, with the exact return address to register, as a Data Provider that registers Slussen's own address shows it. Enable Banking does not, so its page shows <a href="#none-yet-registered">the registered one</a> (S-B-138).</p></div>
+<div class="step-label"><span class="n">UC-007 BR-008 · BR-011</span><p><b>No Bank Consent yet</b>: the Bank Consents section of the Enable Banking page before its credentials are entered. Enable Banking does not register Slussen's own address, so none is shown; with credentials the page shows <a href="#none-yet-registered">the registered one</a> (S-B-138).</p></div>
 <div class="phone">
 <div class="screen-title"><a class="back" href="connections.html#enable-banking">‹</a> Enable Banking</div>
 <p class="screen-sub">Bank Consents</p>
 <div class="body">
-<div class="sec-t">Bank Consents · 0</div><div class="card"><div class="src-note">No Bank Consent yet.</div><div class="kv"><span class="k">Return address to register</span> <span class="v"><code>slussen.app.debug://consent</code></span></div><a class="btn" href="#none-yet">Copy</a></div><a class="btn primary" href="#choose-bank" style="margin:0 0 9px">Grant Bank Consent</a>
+<div class="sec-t">Bank Consents · 0</div><div class="card"><div class="src-note">Enter the credentials of Enable Banking first · its Bank Consents are granted and renewed once they are accepted</div><div class="src-note">No Bank Consent yet.</div><div class="src-note">Return address: the web address you registered with your application at Enable Banking, entered with its credentials</div></div>
 </div>
 <div class="nav"><a class="tab" href="overview.html"><span class="ic">◎</span> Overview</a> <a class="tab" href="budget.html#household"><span class="cur">USD</span> Household<span class="bdg ">9</span></a> <a class="tab" href="budget.html#summer-house"><span class="cur">EUR</span> Summer House<span class="bdg warn">!</span></a> <a class="tab" href="budget.html#care-fund"><span class="cur">USD</span> Care Fund</a> <a class="tab on" href="settings.html"><span class="ic">⚙</span> Settings</a></div>
 </div>

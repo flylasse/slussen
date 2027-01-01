@@ -51,12 +51,9 @@ class ScriptedCredentials(
         private set
 
     /**
-     * When true, the part sees before sending anything that the entry cannot be valid, for example a malformed token,
-     * and answers `Refused` without calling the gate (ADR-001 §4.5, UC-014 A1).
+     * When given, the part sees before sending anything that this field cannot be valid, for example a malformed token,
+     * and answers `RefusedAtField` without calling the gate (ADR-001 §4.5, UC-014 A1, S-B-138).
      */
-    var refusesUnsent: Boolean = false
-
-    /** When given, the part's own check refuses this field without calling the gate (S-B-138). */
     var refusedField: String? = null
 
     /** Runs before the part answers, so that a test can hold the check and see it while it runs (NFR-023). */
@@ -66,7 +63,6 @@ class ScriptedCredentials(
         checkedInputs += input
         contexts += context
         beforeAnswer()
-        if (refusesUnsent) return CredentialCheck.Refused
         refusedField?.let { return CredentialCheck.RefusedAtField(it) }
         val admission = context.gate.admit(RequestSummary(requestKind, null, null, unattended = false))
         if (admission is Admission.Refused) return CredentialCheck.StoppedByGate(admission.reason)

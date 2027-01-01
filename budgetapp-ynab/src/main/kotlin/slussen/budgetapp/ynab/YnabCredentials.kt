@@ -35,7 +35,7 @@ internal class YnabCredentials(private val base: HttpUrl, private val http: OkHt
     @OptIn(SensitiveApi::class)
     override suspend fun check(input: CredentialInput, context: RequestContext): CredentialCheck {
         val token = input.values[TOKEN]
-        if (token == null || token.reveal().isBlank()) return CredentialCheck.Refused
+        if (token == null || token.reveal().isBlank()) return CredentialCheck.RefusedAtField(TOKEN)
         // UC-014 BR-002: The YNAB token is checked by listing the Budgets; a request the gate refuses is not sent.
         val admission = context.gate.admit(RequestSummary(RequestKind.BudgetAppRead, null, null, unattended = false))
         if (admission is Admission.Refused) return CredentialCheck.StoppedByGate(admission.reason)

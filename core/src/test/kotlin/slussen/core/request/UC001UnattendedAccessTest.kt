@@ -176,7 +176,7 @@ class UC001UnattendedAccessTest {
                 if (read.read != ReadKind.Transactions && gate.admit(summary(RequestKind.Balance)) == Admission.Allowed) balance = BALANCE
                 val result = when {
                     read.read == ReadKind.Balance -> BankAccountResult.Read(emptyList(), balance)
-                    gate.admit(summary(RequestKind.Transactions)) != Admission.Allowed -> BankAccountResult.NotRead(NotReadCause.RefusedByGate, balance)
+                    gate.admit(summary(RequestKind.Transactions)) != Admission.Allowed -> BankAccountResult.NotRead(NotReadCause.RefusedByGate, balance, balanceReportedOn = reportedOn.takeIf { balance != null })
                     else -> {
                         repeat(pages - 1) { gate.admit(summary(RequestKind.Other)) }
                         if (noAnswer) BankAccountResult.Failed(FailureKind.Timeout) else BankAccountResult.Read(listOf(booked()), balance)
@@ -617,7 +617,7 @@ class UC001UnattendedAccessTest {
 
     @Test
     @UseCase(id = "UC-001", scenario = "A13: Unattended Access Limit Reached", businessRules = ["BR-012"])
-    @DisplayName("E6 review item 3: when the gate refuses the balance read for the limit, the transactions are read and stored and the Fetch Result is Fetched; when it refuses the transactions, the balance read is stored and the result is Access Limit Reached")
+    @DisplayName("E6 review item 3: when the gate refuses the balance read for the limit, the transactions are read and stored and the Fetch Result is Fetched; when it refuses the transactions, the balance read is stored with the date the Data Provider gave it (S-B-139) and the result is Access Limit Reached")
     fun gateRefusalLeavesTheOtherRead() = runTest {
         val household = household()
         slice.providerSettings.changeFetchCooldown(key, 0)
@@ -630,12 +630,17 @@ class UC001UnattendedAccessTest {
         assertEquals(setOf(StoredFetchResult(household, FetchResultOutcome.Fetched, 1)), lastResults())
 
         gateInstead = refusing(RequestKind.Transactions)
+        reportedOn = LocalDate.parse("2026-10-10")
         slice.clock.advance(Duration.ofHours(1))
         scheduled()
 
         assertEquals(BALANCE, balanceOf(household)?.amount)
+        assertEquals(reportedOn, balanceOf(household)?.reportedOn)
         assertEquals(setOf(StoredFetchResult(household, FetchResultOutcome.AccessLimitReached, 0)), lastResults())
     }
+
+    /** The date the Data Provider gives for a balance delivered with a Bank Account not read. */
+    private var reportedOn: LocalDate? = null
 
     /** The household at the limit for both reads, at a Bank whose requests show the Operator's presence unless [presence] is false. */
     private suspend fun householdAtTheLimit(presence: Boolean = true): Long {

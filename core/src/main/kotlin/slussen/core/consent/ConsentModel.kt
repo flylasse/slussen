@@ -83,7 +83,7 @@ sealed interface StartOutcome {
     /**
      * A3: the Data Provider refused to start; nothing stored, every earlier Bank Consent and Consent Request of the Bank
      * unchanged. For a refused return address, [returnAddress] is the address Slussen sent, to register with the Data
-     * Provider (BR-011); null otherwise.
+     * Provider (BR-011), or null when there was none to send and so nothing was sent (S-B-138); null for every other kind.
      */
     data class Refused(val bankReference: String, val kind: ConsentFailureKind, val returnAddress: String?) : StartOutcome
 
@@ -286,7 +286,8 @@ data class BankWithoutConsent(val bankId: Long, val bankName: String, val bankAc
  * Requests that wait for their answer, and the Banks whose Bank Accounts miss a Bank Consent.
  */
 data class BankConsentsPage(
-    val returnAddress: String,
+    /** Null while the Data Provider does not register the application's own and none is entered with its credentials (S-B-138). */
+    val returnAddress: String?,
     val ownAddress: Boolean,
     val consents: List<BankConsentLine>,
     val waiting: List<WaitingRequest>,

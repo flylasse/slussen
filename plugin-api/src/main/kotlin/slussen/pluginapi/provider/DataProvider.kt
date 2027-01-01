@@ -186,9 +186,14 @@ public sealed interface BankAccountResult {
      * the Offered Bank Account's balance and does not store it as an Account Balance (S-35, ADR-001 §4.1). For
      * [NotReadCause.RefusedByGate] after the gate refused the transactions read for the Unattended Access limit, it is the
      * balance read before that refusal, which the core stores as the Account Balance (UC-001 A13, S-B-56). For any other
-     * cause [balance] is null.
+     * cause [balance] is null. [balanceReportedAt] and [balanceReportedOn] are those of that balance, as for [Read].
      */
-    public data class NotRead(val cause: NotReadCause, val balance: Amount? = null) : BankAccountResult
+    public data class NotRead(
+        val cause: NotReadCause,
+        val balance: Amount? = null,
+        val balanceReportedAt: Instant? = null,
+        val balanceReportedOn: LocalDate? = null,
+    ) : BankAccountResult
 }
 
 /** Why a delivered Bank Account was not read. */

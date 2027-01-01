@@ -152,7 +152,7 @@ class EnableBankingDataProviderTest : DataProviderContractTest() {
     fun unreadableKeyFileIsRefusedUnsent() {
         listOf("", "not a key", "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----").forEach { pem ->
             val result = runBlocking { provider().credentials.check(input(pem), TestRequestContext()) }
-            assertEquals(CredentialCheck.Refused, result)
+            assertEquals(CredentialCheck.RefusedAtField(EnableBankingCredentials.PRIVATE_KEY), result)
         }
         assertEquals(0, server.requestCount)
     }

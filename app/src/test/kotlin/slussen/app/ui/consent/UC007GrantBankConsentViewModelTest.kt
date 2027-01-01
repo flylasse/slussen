@@ -133,6 +133,26 @@ class UC007GrantBankConsentViewModelTest {
     }
 
     @Test
+    @UseCase(id = "UC-007", scenario = "A3: Data Provider Refuses", businessRules = ["BR-011"])
+    @DisplayName("BR-011 (S-B-138, #none-yet): a Data Provider that does not register Slussen's own return address never has it shown or offered for copying, also before credentials are entered; a start without an entered one says where to enter it")
+    fun slussensOwnAddressIsNotShownWhereItCannotBeRegistered() {
+        slice.bankConsent.registersApplicationAddress = false
+        val before = page().ui()
+        assertNull(before.returnAddress)
+        assertEquals("Return address: the web address you registered with your application at $provider, entered with its credentials", before.returnAddressTitle)
+
+        accepted()
+        val page = page()
+        page.openChooser()
+        page.chooseBank(page.ui().chooser!!.banks.first { it.name == vesta })
+        page.openMyBank()
+        val answer = page.ui().sheet!!.answer!!
+        assertEquals("$vesta · No return address entered", answer.title)
+        assertEquals(listOf("Replace the credentials on this page, with the web address registered with your application at $provider · nothing was sent"), answer.lines)
+        assertTrue(requests().isEmpty())
+    }
+
+    @Test
     @UseCase(id = "UC-007", scenario = "Main Success Scenario", businessRules = ["BR-008", "BR-009"])
     @DisplayName("BR-008 (#list, #expired): each Bank Consent with its Bank and country, status, expiry and the Bank Accounts it covers, with Renew and Revoke; an expired one says so and that its Bank Accounts are not fetched")
     fun theBankConsents() {

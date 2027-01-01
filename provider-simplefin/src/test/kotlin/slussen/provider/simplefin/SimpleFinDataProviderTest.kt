@@ -154,7 +154,7 @@ class SimpleFinDataProviderTest : DataProviderFetchContractTest() {
     fun malformedTokenIsRefusedUnsent() {
         listOf("not base64 !!", Base64.getEncoder().encodeToString("no address".toByteArray())).forEach { token ->
             val result = runBlocking { provider().credentials.check(input(token), TestRequestContext()) }
-            assertEquals(CredentialCheck.Refused, result)
+            assertEquals(CredentialCheck.RefusedAtField(SimpleFinCredentials.SETUP_TOKEN), result)
         }
         assertEquals(0, server.requestCount)
     }
@@ -164,7 +164,7 @@ class SimpleFinDataProviderTest : DataProviderFetchContractTest() {
     fun plainHttpClaimIsRefusedInTheBuild() {
         val built = SimpleFinDataProvider(SilentLog)
         val result = runBlocking { built.credentials.check(input(), TestRequestContext()) }
-        assertEquals(CredentialCheck.Refused, result)
+        assertEquals(CredentialCheck.RefusedAtField(SimpleFinCredentials.SETUP_TOKEN), result)
         assertEquals(0, server.requestCount)
     }
 

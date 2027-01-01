@@ -201,7 +201,7 @@ internal class EnableBankingFetch(
         return when (val transactions = readTransactions(uid, reference, bank, presence, request, context, signer, progress)) {
             is Pages.Read -> AccountOutcome.Done(BankAccountResult.Read(transactions.items, balance?.amount, balance?.reportedAt, balance?.reportedOn), currency)
             // A13 of UC-001 (S-B-56): the gate refused the transactions read for the Unattended Access limit; the balance read before it is kept.
-            is Pages.LimitReached -> AccountOutcome.Done(BankAccountResult.NotRead(NotReadCause.RefusedByGate, balance?.amount), currency)
+            is Pages.LimitReached -> AccountOutcome.Done(BankAccountResult.NotRead(NotReadCause.RefusedByGate, balance?.amount, balance?.reportedAt, balance?.reportedOn), currency)
             is Pages.Stopped -> transactions.outcome
         }
     }

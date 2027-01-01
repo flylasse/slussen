@@ -50,9 +50,12 @@ public interface BankConsentCapability {
 
     /**
      * The return address the Operator entered with the Data Provider's credentials (ADR-001 §4.5, S-B-51), or null when
-     * he entered none; the core then uses the application's own (UC-007 BR-011). Sends nothing.
+     * he entered none; the core then uses the application's own where [registersApplicationAddress] (UC-007 BR-011). Sends nothing.
      */
     public fun registeredReturnAddress(credential: Secret?): String?
+
+    /** Whether the Data Provider registers the application's own return address, `<application id>://consent` (S-B-138). */
+    public val registersApplicationAddress: Boolean
 }
 
 /** The Banks of one country (S-B-42, UC-007 BR-010). */

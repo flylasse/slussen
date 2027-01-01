@@ -86,7 +86,13 @@ object ConsentTexts {
             is StartOutcome.Started -> null
             // A3 of UC-007: the Data Provider's refusal at the action that started the request; a refused return address names it (BR-011).
             is StartOutcome.Refused -> when (outcome.kind) {
-                ConsentFailureKind.ReturnAddressRefused -> {
+                ConsentFailureKind.ReturnAddressRefused -> if (outcome.returnAddress == null) {
+                    failed(
+                        "$bank · No return address entered",
+                        "Replace the credentials on this page, with the web address registered with your application at $provider · nothing was sent",
+                        actions = emptyList(),
+                    )
+                } else {
                     val address = outcome.returnAddress.orEmpty()
                     ConsentResultUi(
                         "$bank · Return address not accepted",

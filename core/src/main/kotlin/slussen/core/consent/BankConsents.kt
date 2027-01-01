@@ -111,13 +111,15 @@ class BankConsents(
         }
     }
 
-    // UC-007 BR-011: The return address is the one registered with the Data Provider's credentials, or Slussen's own when none is registered there.
-    private suspend fun returnAddressOf(provider: RegisteredDataProvider): String =
-        capabilityOf(provider).registeredReturnAddress(credentials.stored(provider.key))?.trim()?.takeIf { it.isNotEmpty() }
-            ?: applicationReturnAddress
+    // UC-007 BR-011: The return address is the one registered with the Data Provider's credentials, or Slussen's own when none is registered there and the Data Provider registers it; else there is none to send.
+    private suspend fun returnAddressOf(provider: RegisteredDataProvider): String? {
+        val capability = capabilityOf(provider)
+        return capability.registeredReturnAddress(credentials.stored(provider.key))?.trim()?.takeIf { it.isNotEmpty() }
+            ?: applicationReturnAddress.takeIf { capability.registersApplicationAddress }
+    }
 
-    /** The exact return address Slussen sends for [service], to register with the Data Provider (BR-011). Sends nothing. */
-    suspend fun returnAddress(service: ServiceKey): String = returnAddressOf(plugins.dataProvider(service))
+    /** The exact return address Slussen sends for [service] (BR-011), or null while there is none to send. Sends nothing. */
+    suspend fun returnAddress(service: ServiceKey): String? = returnAddressOf(plugins.dataProvider(service))
 
     /** UC-014 BR-005: without accepted credentials no Data Provider is contacted. */
     private suspend fun unavailable(provider: RegisteredDataProvider): ConsentUnavailable? = when (credentials.status(provider.key)) {
@@ -239,7 +241,9 @@ class BankConsents(
         bankReference: String,
         permit: OperationPermit,
     ): StartOutcome {
+        // A3 of UC-007 (S-B-138): without a return address the Data Provider can have registered, nothing is sent.
         val returnAddress = returnAddressOf(provider)
+            ?: return StartOutcome.Refused(bankReference, ConsentFailureKind.ReturnAddressRefused, returnAddress = null)
         // UC-007 BR-002: A Consent Request is valid for at most the Consent Request lifetime, from its start.
         val startedAt = clock.instant()
         val expiresAt = startedAt.plus(Duration.ofMinutes(settings.current().consentRequestMinutes.toLong()))

@@ -369,6 +369,9 @@ internal class EnableBankingConsent(
         false
     }
 
+    /** Enable Banking registers web addresses only (S-B-138). */
+    override val registersApplicationAddress: Boolean = false
+
     override fun registeredReturnAddress(credential: Secret?): String? = try {
         RequestSigner.returnAddressOf(credential)
     } catch (e: Exception) {

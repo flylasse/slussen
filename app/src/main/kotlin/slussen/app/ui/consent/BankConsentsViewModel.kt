@@ -87,7 +87,8 @@ data class RevokeQuestionUi(val bankId: Long, val title: String, val text: Strin
 data class BankConsentsUi(
     val heading: String,
     val returnAddressTitle: String,
-    val returnAddress: String,
+    /** Null while there is none to show or copy (S-B-138); the title then says where it is entered. */
+    val returnAddress: String?,
     val lines: List<ConsentLineUi>,
     val emptyText: String?,
     val grantAction: String?,
@@ -502,7 +503,11 @@ class BankConsentsViewModel(
         mutableState.value = BankConsentsUi(
             heading = "Bank Consents · ${shown.consents.size}",
             // UC-007 BR-011: the Data Provider's page shows the exact address Slussen sends, as the address to register, also before any Bank Consent.
-            returnAddressTitle = if (shown.ownAddress) "Return address to register" else "Return address registered with the credentials",
+            returnAddressTitle = when {
+                shown.returnAddress == null -> "Return address: the web address you registered with your application at $name, entered with its credentials"
+                shown.ownAddress -> "Return address to register"
+                else -> "Return address registered with the credentials"
+            },
             returnAddress = shown.returnAddress,
             lines = lines(shown),
             emptyText = if (shown.consents.isEmpty() && shown.withoutConsent.isEmpty() && revoked.isEmpty()) "No Bank Consent yet." else null,
@@ -616,13 +621,13 @@ class BankConsentsViewModel(
             until = "Waiting for the result · until ${formats.time(waiting.expiresAt)}",
             steps = listOf("1 Complete the sign-in with your Bank in the browser", "2 Back to Slussen"),
             // UC-007 BR-011: with Slussen's own address the field is for when the browser does not hand the answer back; with another, pasting is the way back.
-            pasteNote = if (shown.ownAddress) {
+            pasteNote = if (shown.ownAddress || shown.returnAddress == null) {
                 "Not back by itself? Paste the address your browser shows after the sign-in."
             } else {
                 // S-B-138: nothing need answer at the registered address, so the page may fail to load; its address still carries the result.
                 "After the sign-in your browser ends at ${shown.returnAddress}, on a page that may not load. Copy the whole address it shows and paste it here."
             },
-            pastePlaceholder = "${shown.returnAddress}?…",
+            pastePlaceholder = "${shown.returnAddress.orEmpty()}?…",
             pasted = OneTimeText(pasted),
             cancelling = waiting.requestId in answered.cancelling,
             note = if (waiting.requestId in notShown) ConsentTexts.NOT_SHOWN_NOT_WITHDRAWN else null,

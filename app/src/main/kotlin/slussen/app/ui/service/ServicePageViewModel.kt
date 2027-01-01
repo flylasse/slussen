@@ -43,7 +43,7 @@ import slussen.pluginapi.credential.CredentialInput
 import slussen.pluginapi.credential.FieldKind
 import slussen.pluginapi.value.Secret
 
-/** One credential field as the service's part declares it (UC-014 BR-002); an [optional] one may be left empty (S-B-51). */
+/** One credential field as the service's part declares it (UC-014 BR-002). */
 data class FieldUi(val key: String, val kind: FieldKind, val description: String)
 
 /**
@@ -525,7 +525,9 @@ class ServicePageViewModel(
         if (removing) return
         credentialAnswer = null
         refusedAtCheck = false
+        fieldNotes = emptyMap()
         mutableState.value = mutableState.value?.copy(
+            fieldNotes = emptyMap(),
             entering = true,
             message = null,
             credentialAnswer = null,
@@ -539,7 +541,9 @@ class ServicePageViewModel(
         if (checking) return
         credentialAnswer = null
         refusedAtCheck = false
+        fieldNotes = emptyMap()
         mutableState.value = mutableState.value?.copy(
+            fieldNotes = emptyMap(),
             entering = false,
             message = null,
             credentialAnswer = null,

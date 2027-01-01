@@ -357,6 +357,20 @@ class UC007GrantBankConsentTest {
 
     @Test
     @UseCase(id = "UC-007", scenario = "A3: Data Provider Refuses", businessRules = ["BR-011"])
+    @DisplayName("BR-011 (S-B-138): while a Data Provider that does not register the application's own return address has none entered, the page names none, and a start sends and stores nothing")
+    fun noReturnAddressToSend() = runTest {
+        consent.registersApplicationAddress = false
+        val startsBefore = consent.starts.size
+        assertNull(consents.page(key).returnAddress)
+        assertEquals(StartOutcome.Refused(bank, ConsentFailureKind.ReturnAddressRefused, returnAddress = null), consents.start(key, bank, true))
+        assertEquals(startsBefore, consent.starts.size)
+        consent.registered = { "https://household.example/back" }
+        assertEquals("https://household.example/back", consents.page(key).returnAddress)
+        assertTrue(consents.start(key, bank, true) is StartOutcome.Started)
+    }
+
+    @Test
+    @UseCase(id = "UC-007", scenario = "A3: Data Provider Refuses", businessRules = ["BR-011"])
     @DisplayName("A3: a refusal to start stores nothing and keeps the earlier Consent Request; a refused return address names the address Slussen sent")
     fun dataProviderRefuses() = runTest {
         started()

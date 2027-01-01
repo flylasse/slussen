@@ -32,7 +32,7 @@
 **Trigger:** The service answers that the credentials are not valid or not allowed, or Slussen sees before sending anything that the entry cannot be valid, for example a malformed token or a key file that holds no private key (step 3)  
 **Flow:**
 
-1. Slussen stores nothing, keeps any earlier credentials unchanged and shows the refusal; when Slussen saw it before sending, nothing was sent and no Provider Request is counted (BR-002), and Slussen says so and names the field where its part names one (S-B-138).
+1. Slussen stores nothing, keeps any earlier credentials unchanged and shows the refusal; when Slussen saw it before sending, nothing was sent and no Provider Request is counted (BR-002), and Slussen says so and names the field (S-B-138).
 2. Use case continues at step 2.
 
 ### A2: Service Cannot Be Reached

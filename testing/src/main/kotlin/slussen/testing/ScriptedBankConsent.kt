@@ -96,6 +96,8 @@ class ScriptedBankConsent : BankConsentCapability {
 
     override fun registeredReturnAddress(credential: Secret?): String? = registered(credential)
 
+    override var registersApplicationAddress: Boolean = true
+
     /** Each state the core handed over, revealed for a test (a test may reveal; production code of the core may not). */
     @OptIn(SensitiveApi::class)
     fun stateTexts(): List<String> = starts.map { it.state.reveal() }

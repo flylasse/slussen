@@ -377,6 +377,11 @@ class UC014ManageServiceCredentialsViewModelTest {
         assertEquals(mapOf("setupKey" to "Missing or not valid · ${page.ui().fields.single().description}"), page.ui().fieldNotes)
         assertTrue(page.ui().entering)
 
+        page.cancelEntering()
+        page.startEntering()
+        assertEquals(emptyMap<String, String>(), page.ui().fieldNotes)
+
+        page.save(mapOf("setupKey" to ""))
         slice.feeds.credentials.refusedField = null
         page.save(mapOf("setupKey" to ExampleData.SETUP_KEY))
         assertEquals(emptyMap<String, String>(), page.ui().fieldNotes)

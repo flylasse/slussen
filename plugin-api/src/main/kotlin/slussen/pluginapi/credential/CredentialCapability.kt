@@ -34,7 +34,7 @@ public sealed interface CredentialCheck {
     /** What the core stores, encrypted; need not be what the Operator typed. */
     public data class Accepted(val credential: Secret) : CredentialCheck
 
-    /** UC-014 A1. */
+    /** UC-014 A1: the service refused the credentials. */
     public data object Refused : CredentialCheck
 
     /**
