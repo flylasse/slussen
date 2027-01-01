@@ -619,7 +619,8 @@ class BankConsentsViewModel(
             pasteNote = if (shown.ownAddress) {
                 "Not back by itself? Paste the address your browser shows after the sign-in."
             } else {
-                "Your browser ends on the page of ${shown.returnAddress}: paste the address it shows there."
+                // S-B-138: nothing need answer at the registered address, so the page may fail to load; its address still carries the result.
+                "After the sign-in your browser ends at ${shown.returnAddress}, on a page that may not load. Copy the whole address it shows and paste it here."
             },
             pastePlaceholder = "${shown.returnAddress}?…",
             pasted = OneTimeText(pasted),

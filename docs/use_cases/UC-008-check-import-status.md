@@ -142,11 +142,11 @@ Source Health shows only the outcome of the last Fetch, or of the last Transacti
 
 ### BR-004: Outdated Balances
 
-When an Account Balance is older than 36 hours (36 by default, a number the Operator can change, UC-010), its difference is hidden and the Account Balance is marked as outdated.
+When an Account Balance is older than 36 hours (36 by default, a number the Operator can change, UC-010), its difference is hidden and the Account Balance is marked as outdated. An Account Balance the Data Provider gives only a date for holds for that whole date, so its age counts from the end of that date in UTC, or from the time Slussen received it when that came first (S-B-139).
 
 ### BR-005: Balance Difference
 
-The difference is the Account Balance minus the balance of the Budget Account as the Budget App last reported it (UC-003), both in the Budget's currency, shown with the time each balance was read: for the Account Balance, the time the Data Provider says it was reported ("balance as of …"). Slussen says that the balances match only where it shows a difference and that difference is zero; never where the difference is hidden or a balance is not known (S-B-137).
+The difference is the Account Balance minus the balance of the Budget Account as the Budget App last reported it (UC-003), both in the Budget's currency, shown with the time each balance was read: for the Account Balance, the time the Data Provider says it was reported ("balance as of …"), or that date alone when the Data Provider gives a date and no time, as the Bank means it and not moved into the device's time zone (S-B-139). Slussen says that the balances match only where it shows a difference and that difference is zero; never where the difference is hidden or a balance is not known (S-B-137).
 
 ### BR-006: Blocked Reasons and Their Remedies
 

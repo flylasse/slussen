@@ -252,7 +252,6 @@ class CompositionRoot(private val log: SlussenLog, private val detailedLogging: 
             updateNotification = notification::update,
             bankConsents = bankConsents,
             consentProviders = registered.dataProviders.filter { it.stored.needsBankConsent }.map { ConsentProvider(it.key, it.stored.name) },
-            applicationReturnAddress = returnAddress,
             startOver = startOver,
             processScope = scope,
             restartForStartOver = restartForStartOver,

@@ -567,6 +567,7 @@ class RoomFetchStore(
                 amount = it.amount.thousandths,
                 currency = it.currency.code,
                 reportedAt = it.reportedAt,
+                reportedOn = it.reportedOn,
             )
         },
         delivery.transactions,
@@ -644,7 +645,7 @@ class RoomImportStatusStore(
     override suspend fun recentFetches(): List<StoredFetch> = withResults(fetches.recent(), fetches.results())
 
     override suspend fun accountBalances(): List<StoredAccountBalance> = fetches.balances().map {
-        StoredAccountBalance(it.bankAccountId, Amount(it.amount), currencyOf(it.currency, MAIN_PART), it.reportedAt)
+        StoredAccountBalance(it.bankAccountId, Amount(it.amount), currencyOf(it.currency, MAIN_PART), it.reportedAt, it.reportedOn)
     }
 
     override suspend fun bankConsents(): List<StoredBankConsent> = consents.bankConsents()

@@ -396,7 +396,7 @@
 <div class="screen-title"><a class="back" href="connections.html#enable-banking">‹</a> Enable Banking</div>
 <p class="screen-sub">Bank Consents</p>
 <div class="body">
-<div class="ghost"><div class="sec-t">Bank Consents · 2</div></div><div class="sheet blue"><div class="grab"></div><h4>Renew Bank Consent · Vesta Sparbank (SE)</h4><p class="ctx">Waiting for the result · until 14:47</p><div class="stepn"><span class="i">1</span> <span><span class="t">Complete the sign-in with your Bank in the browser</span></span></div><div class="stepn"><span class="i">2</span> <span><span class="t">Back to Slussen</span> <span class="d">Not back by itself? Paste the address your browser shows after the sign-in.</span></span></div><div class="cfg-row"><span class="nm dim">Paste the address</span> <span class="val">slussen.app.debug://consent?…</span></div><span class="pair" style="margin-top:8px"><a class="cta-btn" href="#granted">Use this address</a> <a class="cta-btn ghost" href="#abandoned">Cancel</a></span></div>
+<div class="ghost"><div class="sec-t">Bank Consents · 2</div></div><div class="sheet blue"><div class="grab"></div><h4>Renew Bank Consent · Vesta Sparbank (SE)</h4><p class="ctx">Waiting for the result · until 14:47</p><div class="stepn"><span class="i">1</span> <span><span class="t">Complete the sign-in with your Bank in the browser</span></span></div><div class="stepn"><span class="i">2</span> <span><span class="t">Back to Slussen</span> <span class="d">After the sign-in your browser ends at https://localhost, on a page that may not load. Copy the whole address it shows and paste it here.</span></span></div><div class="cfg-row"><span class="nm dim">Paste the address</span> <span class="val">https://localhost?…</span></div><span class="pair" style="margin-top:8px"><a class="cta-btn" href="#granted">Use this address</a> <a class="cta-btn ghost" href="#abandoned">Cancel</a></span></div>
 </div>
 <div class="nav"><a class="tab" href="overview.html"><span class="ic">◎</span> Overview</a> <a class="tab" href="budget.html#household"><span class="cur">USD</span> Household<span class="bdg ">9</span></a> <a class="tab" href="budget.html#summer-house"><span class="cur">EUR</span> Summer House<span class="bdg warn">!</span></a> <a class="tab" href="budget.html#care-fund"><span class="cur">USD</span> Care Fund</a> <a class="tab on" href="settings.html"><span class="ic">⚙</span> Settings</a></div>
 </div>
@@ -418,7 +418,7 @@
 <div class="screen-title"><a class="back" href="connections.html#enable-banking">‹</a> Enable Banking</div>
 <p class="screen-sub">Bank Consents</p>
 <div class="body">
-<div class="card red"><div class="src-row"><span class="dot red"></span> <span class="nm">Vesta Sparbank (SE)</span> <span class="bad">Return address not accepted</span></div><div class="src-note">Register <code>slussen.app.debug://consent</code> as a return address of your application at Enable Banking, then try again · nothing stored</div><a class="btn" href="#none-yet">Copy the address</a> <a class="btn primary" href="#grant">Try again</a></div>
+<div class="card red"><div class="src-row"><span class="dot red"></span> <span class="nm">Vesta Sparbank (SE)</span> <span class="bad">Return address not accepted</span></div><div class="src-note">Register <code>https://localhost</code> as a return address of your application at Enable Banking, or replace the credentials on this page with the address registered there, then try again · nothing stored</div><a class="btn" href="#none-yet">Copy the address</a> <a class="btn primary" href="#grant">Try again</a></div>
 </div>
 <div class="nav"><a class="tab" href="overview.html"><span class="ic">◎</span> Overview</a> <a class="tab" href="budget.html#household"><span class="cur">USD</span> Household<span class="bdg ">9</span></a> <a class="tab" href="budget.html#summer-house"><span class="cur">EUR</span> Summer House<span class="bdg warn">!</span></a> <a class="tab" href="budget.html#care-fund"><span class="cur">USD</span> Care Fund</a> <a class="tab on" href="settings.html"><span class="ic">⚙</span> Settings</a></div>
 </div>
@@ -457,7 +457,7 @@
 </div>
 </div>
 <div class="state" id="none-yet">
-<div class="step-label"><span class="n">UC-007 BR-008 · BR-011</span><p><b>No Bank Consent yet</b>: the Bank Consents section of the Enable Banking page, with the exact return address to register in your Enable Banking application.</p></div>
+<div class="step-label"><span class="n">UC-007 BR-008 · BR-011</span><p><b>No Bank Consent yet</b>: the Bank Consents section of the Enable Banking page, with the exact return address to register, as a Data Provider that registers Slussen's own address shows it. Enable Banking does not, so its page shows <a href="#none-yet-registered">the registered one</a> (S-B-138).</p></div>
 <div class="phone">
 <div class="screen-title"><a class="back" href="connections.html#enable-banking">‹</a> Enable Banking</div>
 <p class="screen-sub">Bank Consents</p>
@@ -473,7 +473,7 @@
 <div class="screen-title"><a class="back" href="connections.html#enable-banking">‹</a> Enable Banking</div>
 <p class="screen-sub">Bank Consents</p>
 <div class="body">
-<div class="sec-t">Bank Consents · 0</div><div class="card"><div class="src-note">No Bank Consent yet.</div><div class="kv"><span class="k">Return address registered with the credentials</span> <span class="v"><code>https://household.example/return</code></span></div><a class="btn" href="#none-yet-registered">Copy</a></div><a class="btn primary" href="#choose-bank" style="margin:0 0 9px">Grant Bank Consent</a>
+<div class="sec-t">Bank Consents · 0</div><div class="card"><div class="src-note">No Bank Consent yet.</div><div class="kv"><span class="k">Return address registered with the credentials</span> <span class="v"><code>https://localhost</code></span></div><a class="btn" href="#none-yet-registered">Copy</a></div><a class="btn primary" href="#choose-bank" style="margin:0 0 9px">Grant Bank Consent</a>
 </div>
 <div class="nav"><a class="tab" href="overview.html"><span class="ic">◎</span> Overview</a> <a class="tab" href="budget.html#household"><span class="cur">USD</span> Household<span class="bdg ">9</span></a> <a class="tab" href="budget.html#summer-house"><span class="cur">EUR</span> Summer House<span class="bdg warn">!</span></a> <a class="tab" href="budget.html#care-fund"><span class="cur">USD</span> Care Fund</a> <a class="tab on" href="settings.html"><span class="ic">⚙</span> Settings</a></div>
 </div>

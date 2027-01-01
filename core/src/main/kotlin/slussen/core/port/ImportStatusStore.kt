@@ -3,6 +3,7 @@ package slussen.core.port
 import slussen.pluginapi.value.Amount
 import slussen.pluginapi.value.CurrencyCode
 import java.time.Instant
+import java.time.LocalDate
 
 /** Whether the Operator or the Fetch Schedule started a Fetch (`FETCH.started_by`). */
 enum class StartedBy(val text: String) {
@@ -54,6 +55,8 @@ data class StoredAccountBalance(
     val amount: Amount,
     val currency: CurrencyCode,
     val reportedAt: Instant,
+    /** The date the Data Provider gave instead of a time, shown in place of [reportedAt] (S-B-139). */
+    val reportedOn: LocalDate? = null,
 )
 
 /**

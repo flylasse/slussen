@@ -717,16 +717,39 @@ class UC001FetchTransactionsViewModelTest {
 
     @Test
     @UseCase(id = "UC-001", scenario = "A4: Bank Without Valid Bank Consent", businessRules = ["BR-008"])
-    @DisplayName("S-B-55: with a Bank Consent granted and none of its Bank Accounts added, the result says to add them")
-    fun grantedButNoneAddedSaysToAddThem() {
+    @DisplayName("S-B-140: with a Bank Consent granted and its Bank Accounts imported but not mapped, the result says how many and leads to Account Mappings")
+    fun importedButNotMappedLeadsToAccountMappings() {
         aBankAccountThroughABankConsent()
         runBlocking { slice.connectionStore.bankAccountList.clear() }
         val page = page(slice.openBankingKey)
         page.fetch()
         assertEquals(
             FetchResultUi(
-                "Not fetched: a Bank Consent is granted, but none of its Bank Accounts is added yet",
-                "Add them under Offered Bank Accounts on this page · nothing was sent",
+                "Not fetched: 1 Bank Account is imported, but not mapped yet",
+                "Map in Account Mappings, then fetch · nothing was sent",
+                FetchResultKind.NotFetched,
+                tap = 1,
+                leadsToMappings = true,
+            ),
+            page.ui().fetchResult,
+        )
+    }
+
+    @Test
+    @UseCase(id = "UC-001", scenario = "A4: Bank Without Valid Bank Consent", businessRules = ["BR-008"])
+    @DisplayName("S-B-55, S-B-140: with a Bank Consent granted and none of its Bank Accounts imported, the result says to import them on the Data Provider's page, which the Overview names too")
+    fun grantedButNoneImportedSaysToImportThem() {
+        aBankAccountThroughABankConsent()
+        runBlocking {
+            slice.connectionStore.bankAccountList.clear()
+            slice.connectionStore.leaveOut(listOf(slussen.core.port.NewLeftOutBankAccount(slice.openBankingId, "aurora-household", "Household", slice.clock.instant())))
+        }
+        val page = page(slice.openBankingKey)
+        page.fetch()
+        assertEquals(
+            FetchResultUi(
+                "Not fetched: a Bank Consent is granted, but none of its Bank Accounts is imported",
+                "Import them under Offered Bank Accounts on the page of Aurora Open Banking · nothing was sent",
                 FetchResultKind.NotFetched,
                 tap = 1,
             ),

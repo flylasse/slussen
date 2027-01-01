@@ -70,8 +70,8 @@ class SlussenDatabaseMigrationIT {
     /**
      * What every Migration keeps (ADR-002 §7): every value of [tables], read column by column, except the identifier key
      * version 7 adds to `bank_account` and the Import Identifiers of `bank_transaction` it rewrites (S-B-101), and the
-     * Matching Date Window and the read period version 8 adds (S-B-116, proposed), and what version 9 adds and owes
-     * (S-B-128, S-B-129), which the tests check apart.
+     * Matching Date Window and the read period version 8 adds (S-B-116, proposed), what version 9 adds and owes
+     * (S-B-128, S-B-129), and the date version 10 adds (S-B-139), which the tests check apart.
      */
     private fun SupportSQLiteDatabase.kept(tables: List<String>): Map<String, List<List<String?>>> = tables.associateWith { table ->
         val columns = select("PRAGMA table_info(`$table`)").map { it[1]!! }
@@ -79,7 +79,8 @@ class SlussenDatabaseMigrationIT {
                 (table == "bank_account" && it == "import_identifier_key") || (table == "bank_transaction" && it == "import_identifier") ||
                     (table == "operator_settings" && it == "matching_date_window_days") || (table == "budget_read_state" && it == "read_period_days") ||
                     (table == "budget_app_transaction" && it == "matched_reference") || (table == "upload_plan_item" && it == "reused_sent_at") ||
-                    (table == "budget_read_state" && it == "period_read_owed") || (table == "recovery_check" && it == "compared_at")
+                    (table == "budget_read_state" && it == "period_read_owed") || (table == "recovery_check" && it == "compared_at") ||
+                    (table == "account_balance" && it == "reported_on")
             }
         select("SELECT ${columns.joinToString(", ") { "`$it`" }} FROM `$table` ORDER BY rowid")
     }
@@ -620,9 +621,28 @@ class SlussenDatabaseMigrationIT {
         }
     }
 
+    @Test
+    @DisplayName("NFR-017, S-B-139: E-06, a version 9 slussen.db as the Operator's phone holds it is upgraded by the app itself at its start, never cleared: every row and value is kept, its Account Balances are read back with their time and no date, and a balance with a date is stored and read back")
+    fun theAppUpgradesAnInstalledVersion9() = runBlocking {
+        helper.createDatabase(SlussenDatabases.MAIN_FILE, 6).use { it.inventedVersion6Data() }
+        val earlier = SlussenMigrations.ALL.filter { it.startVersion in 6..8 }.toTypedArray()
+        val (tables, before) = helper.runMigrationsAndValidate(SlussenDatabases.MAIN_FILE, 9, true, *earlier).use { db -> db.tables().let { it to db.kept(it) } }
+
+        val main = SlussenDatabases.openMain(DeviceFiles.context)
+        try {
+            val db = main.openHelper.writableDatabase
+            assertEquals(before, db.kept(tables))
+            assertTrue(db.select("SELECT reported_on FROM account_balance").let { rows -> rows.isNotEmpty() && rows.all { it.single() == null } })
+            db.execSQL("UPDATE account_balance SET reported_on = 20741")
+            assertTrue(main.fetches().balances().all { it.reportedOn == java.time.LocalDate.ofEpochDay(20741) })
+        } finally {
+            main.close()
+        }
+    }
+
     private companion object {
         /** The schema version of `slussen.db` this build creates and migrates to (ADR-002 §7). */
-        const val CURRENT_VERSION = 9
+        const val CURRENT_VERSION = 10
 
         /** The keys the Migration to version 7 gives the invented Bank Accounts from their stored fingerprints (ADR-008 §2a, S-B-101). */
         val INVENTED_KEYS: List<List<String?>> = listOf(listOf("1", "N:fp-acct-4410"), listOf("2", "N:fp-acct-0907"))

@@ -516,6 +516,20 @@ class UC008CheckImportStatusTest {
     }
 
     @Test
+    @UseCase(id = "UC-008", scenario = "Main Success Scenario", businessRules = ["BR-004", "BR-005"])
+    @DisplayName("BR-005 (S-B-139): an Account Balance with a date and no time keeps that date in the comparison, compared or outdated")
+    fun aBalanceOfADateKeepsItsDate() = runTest {
+        household()
+        val on = java.time.LocalDate.parse("2026-10-14")
+        val old = now.minus(Duration.ofHours(37))
+        slice.importStatusStore.balances += StoredAccountBalance(id("Kestrel Checking"), amount(5135, 280), USD, now, on)
+        slice.importStatusStore.balances += StoredAccountBalance(id("Pinecrest Rewards Card"), amount(-547, 900), USD, old, on)
+
+        assertEquals(on, (workspaceAccount("Household", "Kestrel Checking").balance as BalanceComparison.Compared).accountBalanceReportedOn)
+        assertEquals(on, (workspaceAccount("Household", "Pinecrest Rewards Card").balance as BalanceComparison.Outdated).accountBalanceReportedOn)
+    }
+
+    @Test
     @UseCase(id = "UC-008", scenario = "A3: Currency Mismatch", businessRules = ["BR-006"])
     @DisplayName("A3: a Bank Account whose currency differs from its Budget's hides the difference and shows currency mismatch")
     fun currencyMismatchHidesTheDifference() = runTest {

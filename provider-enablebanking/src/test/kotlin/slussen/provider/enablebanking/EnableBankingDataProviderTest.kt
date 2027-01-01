@@ -68,6 +68,7 @@ class EnableBankingDataProviderTest : DataProviderContractTest() {
         mapOf(
             EnableBankingCredentials.APPLICATION_ID to Secret(APPLICATION_ID),
             EnableBankingCredentials.PRIVATE_KEY to Secret(pem),
+            EnableBankingCredentials.RETURN_ADDRESS to Secret("https://localhost"),
         ),
     )
 

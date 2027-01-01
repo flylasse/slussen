@@ -73,8 +73,6 @@ class UiServices(
     val bankConsents: BankConsents? = null,
     /** The Data Providers of this build that need a Bank Consent, by the name each part declares (UC-007 BR-008). */
     val consentProviders: List<ConsentProvider> = emptyList(),
-    /** Slussen's own return address, `<application id>://consent` (UC-007 BR-011), the one the credentials' form names for an empty field. */
-    val applicationReturnAddress: String = "",
     /** Start Over (UC-010 A12), at the end of Settings; null in a screen test that does not show it. */
     val startOver: slussen.core.settings.StartOver? = null,
     /**

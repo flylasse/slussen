@@ -45,12 +45,12 @@ internal class EnableBankingCredentials(
                 kind = FieldKind.File,
                 description = "Private key file · of that application, chosen with the device's file picker",
             ),
-            // UC-014 BR-002: The return address registered with the application is optional; empty means the application's own (UC-007 BR-011, S-B-51).
+            // UC-014 BR-002: Enable Banking registers only web addresses, never Slussen's own return address, so the registered one is asked for (UC-007 BR-011, S-B-138).
             CredentialField(
                 key = RETURN_ADDRESS,
                 kind = FieldKind.Text,
-                description = "Return address · optional, the one registered with that application; empty for Slussen's own",
-                optional = true,
+                description = "Return address · the web address registered with that application, for example https://localhost. " +
+                    "Your browser ends there after the sign-in, and you paste the address it shows into Slussen",
             ),
         ),
     )
@@ -62,8 +62,8 @@ internal class EnableBankingCredentials(
         val returnAddress = input.values[RETURN_ADDRESS]?.reveal()?.trim().orEmpty()
         val key = PrivateKeyFile.read(pem)
         if (applicationId.isEmpty() || key == null) return CredentialCheck.Refused
-        // UC-014 BR-002: A return address that is not an address with a scheme and without whitespace cannot be valid, and is refused without contacting Enable Banking.
-        if (returnAddress.isNotEmpty() && !isAddress(returnAddress)) return CredentialCheck.Refused
+        // UC-014 BR-002: A return address that is missing or not a web address cannot be valid, and is refused at its field without contacting Enable Banking.
+        if (!isWebAddress(returnAddress)) return CredentialCheck.RefusedAtField(RETURN_ADDRESS)
         val admission = context.gate.admit(RequestSummary(RequestKind.Other, null, null, unattended = false))
         // UC-014 BR-002: When the gate refuses the check, as at the Request Limit, nothing is sent and the refusal is returned, never a failure to reach the service.
         if (admission is Admission.Refused) return CredentialCheck.StoppedByGate(admission.reason)
@@ -80,7 +80,7 @@ internal class EnableBankingCredentials(
                         buildJsonObject {
                             put(APPLICATION_ID, applicationId)
                             put(PRIVATE_KEY, pem)
-                            if (returnAddress.isNotEmpty()) put(RETURN_ADDRESS, returnAddress)
+                            put(RETURN_ADDRESS, returnAddress)
                         }.toString(),
                     ),
                 )
@@ -96,16 +96,16 @@ internal class EnableBankingCredentials(
         }
     }
 
-    /** An address with a scheme and without whitespace: the application's kind (`<application id>://consent`) or https. */
-    private fun isAddress(text: String): Boolean =
-        ADDRESS.matches(text) && try {
-            URI(text).scheme != null
+    /** A web address, `https://` or `http://` with a host and without whitespace: Enable Banking registers no other scheme (S-B-138). */
+    private fun isWebAddress(text: String): Boolean =
+        WEB_ADDRESS.matches(text) && try {
+            !URI(text).host.isNullOrEmpty()
         } catch (e: URISyntaxException) {
             false
         }
 
     companion object {
-        private val ADDRESS = Regex("""[A-Za-z][A-Za-z0-9+.\-]*:\S+""")
+        private val WEB_ADDRESS = Regex("""https?://\S+""", RegexOption.IGNORE_CASE)
 
         const val APPLICATION_ID = "applicationId"
         const val PRIVATE_KEY = "privateKey"

@@ -1,6 +1,7 @@
 package slussen.core.fetch
 
 import slussen.core.comparison.Comparison
+import slussen.core.connection.ConnectionReads
 import slussen.core.connection.proposedMatchesOf
 import slussen.core.credential.CredentialStatus
 import slussen.core.credential.ServiceCredentials
@@ -68,6 +69,7 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
 
 /**
  * Fetch Transactions (UC-001), `:core` `fetch` (ADR-001 §7): the request gate (Back-off, Fetch Cooldown, Request Limit;
@@ -101,6 +103,8 @@ class FetchTransactions(
      */
     private val consents: ConsentStore? = null,
 ) {
+    private val connectionReads = ConnectionReads(plugins, connections, offered)
+
     /** A Fetch Cooldown that holds: from the last successful Fetch at [lastFetchAt] to [endsAt]. */
     private data class Cooldown(val lastFetchAt: Instant, val endsAt: Instant)
 
@@ -417,7 +421,18 @@ class FetchTransactions(
             notRecognised = consented.notRecognised.map { it.name },
             banksWaiting = consented.waiting,
             bankConsentGranted = !anySelected && consented.anyValidConsent,
+            toMap = if (!anySelected && consented.anyValidConsent) toMapOf(stored) else 0,
         )
+    }
+
+    /**
+     * S-B-140: the Bank Accounts of [stored] that wait only for their Account Mapping: those imported and still to map
+     * (UC-013 BR-012) and those added whose Account Mapping was removed, but no Retired Account.
+     */
+    private suspend fun toMapOf(stored: StoredDataProvider): Int {
+        val snapshot = connectionReads.snapshot()
+        return connectionReads.toMap(snapshot).count { it.dataProviderId == stored.id } +
+            snapshot.bankAccounts.count { it.dataProviderId == stored.id && !it.retired && it.mapping == null }
     }
 
     // UC-001 BR-006: Within the Fetch Cooldown a Bank Account is read until it has a Fetch Result Fetched since it was added or identified again.
@@ -831,7 +846,10 @@ class FetchTransactions(
             } else {
                 notices.balanceStored(bankAccount.id)
                 // Step 8 (S-T-04): reported at the time the Data Provider gives, or the time the answer arrived.
-                NewAccountBalance(amount, bankAccount.currency, result.balanceReportedAt ?: answeredAt)
+                // UC-008 BR-004: An Account Balance the Data Provider gives only a date for holds for that whole date, so its age counts from the end of it, or from the answer when that came first.
+                val reportedOn = result.balanceReportedOn.takeIf { result.balanceReportedAt == null }
+                val reportedAt = result.balanceReportedAt ?: reportedOn?.let { minOf(answeredAt, endOf(it)) } ?: answeredAt
+                NewAccountBalance(amount, bankAccount.currency, reportedAt, reportedOn)
             }
         }
         return BankAccountDelivery(
@@ -999,6 +1017,9 @@ class FetchTransactions(
         const val THOUSANDTHS = 1000L
     }
 }
+
+/** S-B-139: the end of [date] in UTC, since a Data Provider that gives only a date names no time zone. */
+private fun endOf(date: LocalDate): Instant = date.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant()
 
 /**
  * UC-001 step 3: the Bank Accounts of [all] that a Fetch of the Data Provider [dataProviderId] selects, each with what to

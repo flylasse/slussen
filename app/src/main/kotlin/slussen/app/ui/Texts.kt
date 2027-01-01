@@ -43,6 +43,7 @@ import slussen.core.status.UnreadableNotice
 import slussen.app.ui.overview.NoticeUi
 import slussen.pluginapi.value.Amount
 import java.time.Instant
+import java.time.LocalDate
 
 /** The texts the screens show for the core's results, in Slussen's glossary terms. */
 object Texts {
@@ -189,13 +190,25 @@ object Texts {
     private fun nothingToRead(report: FetchReport.NothingToRead, formats: Formats, tap: Int): FetchResultUi {
         val reasons = consentDetails(report.missingConsent, report.notRecognised, emptyList(), report.banksWaiting, formats)
         return if (reasons.isEmpty() && report.bankConsentGranted) {
-            // S-B-55: the Bank Consent is there; what is missing is the Bank Accounts added from it (UC-013).
-            FetchResultUi(
-                "Not fetched: a Bank Consent is granted, but none of its Bank Accounts is added yet",
-                "Add them under Offered Bank Accounts on this page · nothing was sent",
-                FetchResultKind.NotFetched,
-                tap,
-            )
+            if (report.toMap > 0) {
+                // S-B-140: the Bank Accounts are imported; what is missing is their Account Mapping (UC-009).
+                FetchResultUi(
+                    if (report.toMap == 1) "Not fetched: 1 Bank Account is imported, but not mapped yet"
+                    else "Not fetched: ${report.toMap} Bank Accounts are imported, but not mapped yet",
+                    "Map in Account Mappings, then fetch · nothing was sent",
+                    FetchResultKind.NotFetched,
+                    tap,
+                    leadsToMappings = true,
+                )
+            } else {
+                // S-B-55: the Bank Consent is there; what is missing is the import of its Bank Accounts (UC-013).
+                FetchResultUi(
+                    "Not fetched: a Bank Consent is granted, but none of its Bank Accounts is imported",
+                    "Import them under Offered Bank Accounts on the page of ${report.dataProviderName} · nothing was sent",
+                    FetchResultKind.NotFetched,
+                    tap,
+                )
+            }
         } else if (reasons.isEmpty()) {
             FetchResultUi(
                 "Not fetched: no Bank Account to read through ${report.dataProviderName} yet",
@@ -833,21 +846,26 @@ object Texts {
      * that is hidden or cannot be shown (UC-008 A2, A3, A4).
      */
     fun balances(balance: BalanceComparison, formats: Formats, now: Instant): BalancesUi {
-        fun bank(amount: Amount, at: Instant?) = BalanceLine("Bank balance", formats.amount(amount), at?.let { "as of ${formats.moment(it, now)}" })
+        // UC-008 BR-005: The Account Balance is shown with the date alone when its Data Provider gives no time.
+        fun bank(amount: Amount, at: Instant?, on: LocalDate?) = BalanceLine(
+            "Bank balance",
+            formats.amount(amount),
+            (on?.let { formats.day(it, formats.today(now)) } ?: at?.let { formats.moment(it, now) })?.let { "as of $it" },
+        )
         fun budgetAccount(amount: Amount?, at: Instant?) =
             if (amount == null) BalanceLine("Budget Account balance", NOT_KNOWN, null, known = false)
             else BalanceLine("Budget Account balance", formats.amount(amount), at?.let { "read ${formats.moment(it, now)}" })
         return when (balance) {
             is BalanceComparison.Compared -> BalancesUi(
                 listOf(
-                    bank(balance.accountBalance, balance.accountBalanceReadAt),
+                    bank(balance.accountBalance, balance.accountBalanceReadAt, balance.accountBalanceReportedOn),
                     budgetAccount(balance.budgetAccountBalance, balance.budgetAccountBalanceReadAt),
                     BalanceLine("Difference", formats.difference(balance.difference), null),
                 ),
             )
             is BalanceComparison.Outdated -> BalancesUi(
                 listOf(
-                    bank(balance.accountBalance, balance.accountBalanceReadAt),
+                    bank(balance.accountBalance, balance.accountBalanceReadAt, balance.accountBalanceReportedOn),
                     budgetAccount(balance.budgetAccountBalance, balance.budgetAccountBalanceReadAt),
                 ),
                 "Account Balance outdated · difference hidden", warns = true,
@@ -860,7 +878,7 @@ object Texts {
             )
             is BalanceComparison.NotKnown -> BalancesUi(
                 listOf(
-                    balance.accountBalance?.takeIf { balance.accountBalanceKnown }?.let { bank(it, balance.accountBalanceReadAt) }
+                    balance.accountBalance?.takeIf { balance.accountBalanceKnown }?.let { bank(it, balance.accountBalanceReadAt, balance.accountBalanceReportedOn) }
                         ?: BalanceLine("Account Balance", NOT_KNOWN, null, known = false),
                     budgetAccount(balance.budgetAccountBalance?.takeIf { balance.budgetAccountBalanceKnown }, balance.budgetAccountBalanceReadAt),
                 ),

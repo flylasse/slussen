@@ -315,8 +315,18 @@ object SlussenMigrations {
      */
     val MIGRATION_8_9: Migration = Statements(8, 9, ADD_MATCHED_REFERENCE, ADD_REUSED_SENT_AT, OWE_THE_MATCHES, COMPARE_AGAIN)
 
+    /** The one statement of [MIGRATION_9_10]: `account_balance.reported_on`, nullable with no default. */
+    const val ADD_REPORTED_ON: String = "ALTER TABLE `account_balance` ADD COLUMN `reported_on` INTEGER"
+
+    /**
+     * Version 9 (committed with S-B-128) to version 10 (S-B-139): adds `account_balance.reported_on` ([ADD_REPORTED_ON]),
+     * the date of a balance its Data Provider gives no time for. Every row and value is kept: a stored balance keeps its
+     * time until the next Fetch replaces it (ADR-002 §7).
+     */
+    val MIGRATION_9_10: Migration = Statements(9, 10, ADD_REPORTED_ON)
+
     /** Every Migration of `slussen.db`, given to Room when the database is opened (ADR-002 §7). */
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
 
     /** The rows and writes of [MIGRATION_6_7], on the platform's SQLite (the app) and on a driver connection (the JVM tests) alike. */
     private interface MigrationSql {

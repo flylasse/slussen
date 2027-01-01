@@ -121,7 +121,7 @@ sealed interface FetchReport {
      * A4, A1 for one Bank, A10 (S-B-47): through a Data Provider that needs a Bank Consent, no selected Bank Account can
      * be read, so nothing is sent (BR-008): [missingConsent] names those whose Bank has no valid Bank Consent, with the
      * action that grants it (UC-007), [notRecognised] those their Bank's Bank Consent does not cover, and [banksWaiting]
-     * the Banks that asked Slussen to wait, with when that ends. All empty: no Bank Account is added for it yet.
+     * the Banks that asked Slussen to wait, with when that ends. All empty: no Bank Account of it is mapped yet.
      */
     data class NothingToRead(
         override val service: ServiceKey,
@@ -129,8 +129,10 @@ sealed interface FetchReport {
         val missingConsent: List<String> = emptyList(),
         val notRecognised: List<String> = emptyList(),
         val banksWaiting: List<BankWaiting> = emptyList(),
-        /** S-B-55: a Bank Consent of this Data Provider is valid, but none of the Bank Accounts it covers is added yet. */
+        /** S-B-55: a Bank Consent of this Data Provider is valid, but none of its Bank Accounts has an Account Mapping. */
         val bankConsentGranted: Boolean = false,
+        /** S-B-140: with [bankConsentGranted], how many of its Bank Accounts are imported and wait for their Account Mapping (UC-009). */
+        val toMap: Int = 0,
         /** A13: in a Scheduled Fetch, the Bank Accounts left out for the Unattended Access limit, nothing of them read. */
         val accessLimitReached: List<AccessLimitHeld> = emptyList(),
     ) : FetchReport

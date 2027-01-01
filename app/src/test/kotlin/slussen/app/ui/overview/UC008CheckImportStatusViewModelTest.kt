@@ -446,6 +446,21 @@ class UC008CheckImportStatusViewModelTest {
     }
 
     @Test
+    @UseCase(id = "UC-008", scenario = "Main Success Scenario", businessRules = ["BR-005"])
+    @DisplayName("BR-005 (S-B-139): an Account Balance its Data Provider gives only a date for is shown as of that date, with no time; of an earlier year with the whole date")
+    fun aBalanceOfADateShowsTheDateAlone() {
+        val checking = household()
+        fun shown(on: String): String {
+            slice.importStatusStore.balances.clear()
+            slice.importStatusStore.balances += StoredAccountBalance(checking, amount(5135, 280), USD, slice.clock.instant(), java.time.LocalDate.parse(on))
+            return BudgetViewModel(fixture.services, budgetId("Household")).also { it.load() }.state.value!!.bankAccounts.single().balances.lines.first().time!!
+        }
+        assertEquals("as of 10-15", shown("2026-10-15"))
+        assertEquals("as of 10-14", shown("2026-10-14"))
+        assertEquals("as of 2025-12-31", shown("2025-12-31"))
+    }
+
+    @Test
     @UseCase(id = "UC-008", scenario = "A4: Balance Not Known")
     @DisplayName("A4: a balance that is not known is named and no difference is shown")
     fun unknownBalanceIsNamed() {

@@ -117,7 +117,6 @@ fun ServicePageScreen(
                     ui.fields.forEach { field ->
                         CredentialFieldInput(field, values[field.key].orEmpty(), !ui.checking, ui.fieldNotes[field.key]) { values[field.key] = it }
                     }
-                    ui.ownReturnAddressNote?.let { Muted(it) }
                     // A1 of UC-014: the answer of the check, at the field it answers.
                     ui.credentialAnswer?.let { AnswerLine(it) }
                     Row {
@@ -155,7 +154,7 @@ fun ServicePageScreen(
                         // P9-16: the button shows the Fetch while it runs, and the result of each tap below it.
                         FetchButton(fetchButton, onFetch)
                         if (ui.canFetch) Muted("Starts a Fetch of this Data Provider, with you present")
-                        ui.fetchResult?.let { FetchResultLine(it) }
+                        ui.fetchResult?.let { FetchResultLine(it, onMappings = connect.onMap) }
                     }
                     // P9-13: the Fetch is shown unavailable, with the reason in plain words.
                     if (ui.fetchUnavailable != null) Muted(ui.fetchUnavailable)
@@ -275,8 +274,7 @@ private fun CredentialFieldInput(field: FieldUi, value: String, enabled: Boolean
             enabled = enabled,
             singleLine = true,
             placeholder = { Text(field.description) },
-            // UC-014 BR-002: an optional field says so (S-B-51); a refusal of the entry with it filled in is said at it (A1).
-            label = if (field.optional) ({ Text("Optional") }) else null,
+            // A1 of UC-014: a refusal of this field by the part's own check is said at it (S-B-138).
             isError = note != null,
             supportingText = { Text(note ?: field.description) },
             visualTransformation = if (field.kind == FieldKind.Secret) PasswordVisualTransformation() else VisualTransformation.None,

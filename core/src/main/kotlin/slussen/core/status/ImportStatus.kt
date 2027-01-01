@@ -514,6 +514,7 @@ class ImportStatus(
                 accountBalance != null, budgetBalance != null, accountBalance?.amount, budgetBalance,
                 accountBalanceReadAt = accountBalance?.reportedAt,
                 budgetAccountBalanceReadAt = budgetReadAt.takeIf { budgetBalance != null },
+                accountBalanceReportedOn = accountBalance?.reportedOn,
             )
         }
         val limit = Duration.ofHours(snapshot.settings.outdatedBalanceHours.toLong())
@@ -525,6 +526,7 @@ class ImportStatus(
                 accountBalance.amount, budgetBalance, accountBalance.reportedAt,
                 budgetAccountBalanceReadAt = budgetReadAt,
                 dataProviderName = reportedBy?.let(::dataProviderName),
+                accountBalanceReportedOn = accountBalance.reportedOn,
             )
         }
         // UC-008 BR-005: The difference is the Account Balance minus the Budget Account's balance, with the time each was read.
@@ -534,6 +536,7 @@ class ImportStatus(
             difference = Amount(accountBalance.amount.thousandths - budgetBalance.thousandths),
             accountBalanceReadAt = accountBalance.reportedAt,
             budgetAccountBalanceReadAt = budgetReadAt,
+            accountBalanceReportedOn = accountBalance.reportedOn,
         )
     }
 

@@ -148,11 +148,11 @@ class DeviceDatabaseMigrationTest {
     }
 
     @Test
-    @DisplayName("NFR-017: slussen.db is at its committed version 9 (S-B-128, S-B-129) and journal.db at its committed version 1 in this build: device.db version 2 changes no other database (ADR-002 §7, S-B-45)")
+    @DisplayName("NFR-017: slussen.db is at its committed version 10 (S-B-139) and journal.db at its committed version 1 in this build: device.db version 2 changes no other database (ADR-002 §7, S-B-45)")
     fun theOtherDatabasesAreUntouched() {
-        assertEquals(9, RoomSchemas.currentOf(SlussenDatabase::class).version)
-        assertEquals((1..9).toList(), RoomSchemas.committedVersions(SlussenDatabase::class))
-        assertEquals(8, SlussenMigrations.ALL.size)
+        assertEquals(10, RoomSchemas.currentOf(SlussenDatabase::class).version)
+        assertEquals((1..10).toList(), RoomSchemas.committedVersions(SlussenDatabase::class))
+        assertEquals(9, SlussenMigrations.ALL.size)
     }
 
     private companion object {

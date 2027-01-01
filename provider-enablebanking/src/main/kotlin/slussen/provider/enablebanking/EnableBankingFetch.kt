@@ -197,9 +197,9 @@ internal class EnableBankingFetch(
                 is Step.Stop -> if (!step.concernsThisBankAccountOnly && !step.accessLimit) return step.outcome(bank, laterPage = false)
             }
         }
-        if (read.read == ReadKind.Balance) return AccountOutcome.Done(BankAccountResult.Read(emptyList(), balance?.amount, balance?.reportedAt), currency)
+        if (read.read == ReadKind.Balance) return AccountOutcome.Done(BankAccountResult.Read(emptyList(), balance?.amount, balance?.reportedAt, balance?.reportedOn), currency)
         return when (val transactions = readTransactions(uid, reference, bank, presence, request, context, signer, progress)) {
-            is Pages.Read -> AccountOutcome.Done(BankAccountResult.Read(transactions.items, balance?.amount, balance?.reportedAt), currency)
+            is Pages.Read -> AccountOutcome.Done(BankAccountResult.Read(transactions.items, balance?.amount, balance?.reportedAt, balance?.reportedOn), currency)
             // A13 of UC-001 (S-B-56): the gate refused the transactions read for the Unattended Access limit; the balance read before it is kept.
             is Pages.LimitReached -> AccountOutcome.Done(BankAccountResult.NotRead(NotReadCause.RefusedByGate, balance?.amount), currency)
             is Pages.Stopped -> transactions.outcome
@@ -399,13 +399,13 @@ internal class EnableBankingFetch(
 
     // ---- The balance ---------------------------------------------------------------------------------------------------
 
-    private class ChosenBalance(val amount: Amount, val reportedAt: Instant?)
+    private class ChosenBalance(val amount: Amount, val reportedAt: Instant?, val reportedOn: LocalDate?)
 
     /**
      * The Account Balance of [answer] (ADR-001 §4.1.1 "The balance", risk R5): the balance of type `ITBD`, else `CLBD`,
      * of the chosen type the one in [currency]; none when that is not exactly one or neither type is given. Its amount
-     * keeps its own sign, a minus being money owed; reported at `last_change_date_time`, else the start of
-     * `reference_date` in UTC, else none.
+     * keeps its own sign, a minus being money owed; reported at `last_change_date_time`, else on the date
+     * `reference_date` with no time (S-B-139), else none.
      */
     private fun chosenBalance(answer: JsonObject, currency: CurrencyCode): ChosenBalance? {
         val entries = (answer["balances"] as? JsonArray)?.mapNotNull { it.asObject() } ?: return null
@@ -414,8 +414,8 @@ internal class EnableBankingFetch(
             .singleOrNull() ?: return null
         val amount = chosen["balance_amount"].asObject()?.get("amount").text()?.let { signedAmount(it) } ?: return null
         val reportedAt = chosen["last_change_date_time"].text()?.let(::instantOrNull)
-            ?: chosen["reference_date"].text()?.let(::dateOrNull)?.atStartOfDay(ZoneOffset.UTC)?.toInstant()
-        return ChosenBalance(amount, reportedAt)
+        val reportedOn = if (reportedAt == null) chosen["reference_date"].text()?.let(::dateOrNull) else null
+        return ChosenBalance(amount, reportedAt, reportedOn)
     }
 
     // ---- Transactions --------------------------------------------------------------------------------------------------

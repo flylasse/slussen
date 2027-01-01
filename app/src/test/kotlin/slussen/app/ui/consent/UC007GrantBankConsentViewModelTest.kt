@@ -379,7 +379,10 @@ class UC007GrantBankConsentViewModelTest {
         val address = page.ui().sheet!!.answer!!
         assertEquals("$vesta · Return address not accepted", address.title)
         assertEquals(
-            listOf("Register ${ExampleData.CONSENT_RETURN_ADDRESS} as a return address of your application at $provider, then try again · nothing stored"),
+            listOf(
+                "Register ${ExampleData.CONSENT_RETURN_ADDRESS} as a return address of your application at $provider, or replace the credentials on this page " +
+                    "with the address registered there, then try again · nothing stored",
+            ),
             address.lines,
         )
         assertEquals(listOf(ResultAction.CopyAddress, ResultAction.TryAgain), address.actions)

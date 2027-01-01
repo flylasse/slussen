@@ -442,10 +442,12 @@ The most recent balance of a Bank Account as reported by its Data Provider.
 | amount          | Balance in the Bank Account's currency           | Decimal   | 12,3             | Not Null                                |
 | currency        | ISO 4217 code of the reported currency           | String    | 3                | Not Null                                |
 | reported_at     | Time the Data Provider says the balance was reported, or the time Slussen received it when the Data Provider gives none | DateTime  | -                | Not Null                                |
+| reported_on     | Date the Data Provider gives for the balance when it gives a date and no time | Date      | -                | Optional                                |
 
 #### Constraints
 
 - `currency` is the currency of the Bank Account; a balance reported in another currency is not stored (UC-001 A21).
+- When `reported_on` is set, it is shown in place of `reported_at`, and `reported_at` is the end of that date in UTC, or the time Slussen received the balance when that came first (UC-008 BR-004, BR-005).
 - When `reported_at` is older than `OPERATOR_SETTINGS.outdated_balance_hours`, the balance difference to the Budget Account is hidden and marked as outdated.
 
 ### TRANSACTION_FILE

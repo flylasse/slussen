@@ -364,6 +364,25 @@ class UC014ManageServiceCredentialsViewModelTest {
         assertEquals(ExampleData.EXCHANGED_ACCESS_CREDENTIAL, runBlocking { slice.credentials.stored(slice.feedsKey) }?.let { reveal(it) })
     }
 
+    @Test
+    @UseCase(id = "UC-014", scenario = "A1: Credentials Refused", businessRules = ["BR-002"])
+    @DisplayName("A1 (S-B-138): a field the part's own check refuses is named at that field with what it asks for; the answer says that nothing was sent, not that the service refused; the next Save clears it")
+    fun aFieldRefusedUnsentIsNamedAtTheField() {
+        slice.feeds.credentials.refusedField = "setupKey"
+        val page = page(slice.feedsKey)
+        page.startEntering()
+        page.save(mapOf("setupKey" to ""))
+
+        assertEquals(AnswerUi("Not stored · nothing was sent to Kestrel Feeds", AnswerKind.Failed, "Correct the marked field and try again."), page.ui().credentialAnswer)
+        assertEquals(mapOf("setupKey" to "Missing or not valid · ${page.ui().fields.single().description}"), page.ui().fieldNotes)
+        assertTrue(page.ui().entering)
+
+        slice.feeds.credentials.refusedField = null
+        page.save(mapOf("setupKey" to ExampleData.SETUP_KEY))
+        assertEquals(emptyMap<String, String>(), page.ui().fieldNotes)
+        assertEquals(AnswerUi("Accepted by Kestrel Feeds", AnswerKind.Done), page.ui().credentialAnswer)
+    }
+
     @OptIn(slussen.pluginapi.value.SensitiveApi::class)
     private fun reveal(secret: slussen.pluginapi.value.Secret): String = secret.reveal()
 

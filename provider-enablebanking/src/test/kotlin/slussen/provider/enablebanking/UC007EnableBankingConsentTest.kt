@@ -686,16 +686,12 @@ class UC007EnableBankingConsentTest {
     fun returnAddressIsKeptWithTheCredentials() {
         val field = provider.credentials.form.fields.single { it.key == EnableBankingCredentials.RETURN_ADDRESS }
         assertEquals(FieldKind.Text, field.kind)
-        assertTrue(field.optional)
         server.answer("GET", "/application", """{"name":"Invented household app"}""")
-        fun checked(address: String?): Secret {
-            val values = mapOf(EnableBankingCredentials.APPLICATION_ID to Secret(APPLICATION_ID), EnableBankingCredentials.PRIVATE_KEY to Secret(ConsentServer.pem)) +
-                (address?.let { mapOf(EnableBankingCredentials.RETURN_ADDRESS to Secret(it)) } ?: emptyMap())
+        fun checked(address: String): Secret {
+            val values = mapOf(EnableBankingCredentials.APPLICATION_ID to Secret(APPLICATION_ID), EnableBankingCredentials.PRIVATE_KEY to Secret(ConsentServer.pem), EnableBankingCredentials.RETURN_ADDRESS to Secret(address))
             return (call { provider.credentials.check(CredentialInput(values), TestRequestContext()) } as CredentialCheck.Accepted).credential
         }
         assertEquals("https://household.example/back", consent.registeredReturnAddress(checked(" https://household.example/back ")))
-        assertNull(consent.registeredReturnAddress(checked("   ")))
-        assertNull(consent.registeredReturnAddress(checked(null)))
         assertEquals("https://household.example/back", consent.registeredReturnAddress(ConsentServer.credential("https://household.example/back")))
         assertNull(consent.registeredReturnAddress(ConsentServer.credential()))
         assertNull(consent.registeredReturnAddress(null))
@@ -704,27 +700,27 @@ class UC007EnableBankingConsentTest {
 
     @Test
     @UseCase(id = "UC-014", scenario = "A1: Credentials Refused", businessRules = ["BR-002"])
-    @DisplayName("A1: a return address that is not an address with a scheme and without whitespace is refused without contacting Enable Banking; the application's kind of address and an https one pass")
+    @DisplayName("A1 (S-B-138): a return address that is missing or not a web address, an application's own kind of address included, is refused at its field without contacting Enable Banking; a web address passes, also one of the device itself")
     fun returnAddressIsChecked() {
         server.answer("GET", "/application", """{"name":"Invented household app"}""")
-        fun checked(address: String) = call {
+        fun checked(address: String?) = call {
             provider.credentials.check(
                 CredentialInput(
                     mapOf(
                         EnableBankingCredentials.APPLICATION_ID to Secret(APPLICATION_ID),
                         EnableBankingCredentials.PRIVATE_KEY to Secret(ConsentServer.pem),
-                        EnableBankingCredentials.RETURN_ADDRESS to Secret(address),
-                    ),
+                    ) + (address?.let { mapOf(EnableBankingCredentials.RETURN_ADDRESS to Secret(it)) } ?: emptyMap()),
                 ),
                 TestRequestContext(),
             )
         }
-        assertEquals(CredentialCheck.Refused, checked("my bank page"))
-        assertEquals(CredentialCheck.Refused, checked("household.example/back"))
-        assertEquals(CredentialCheck.Refused, checked("https://household.example/my page"))
+        listOf(
+            null, "", "   ", "my bank page", "household.example/back", "https://household.example/my page", "https://", "https:household",
+            "invented.app://consent", "ftp://household.example/back",
+        ).forEach { assertEquals(CredentialCheck.RefusedAtField(EnableBankingCredentials.RETURN_ADDRESS), checked(it), "$it") }
         assertEquals(0, server.received.size, "nothing is sent for an address that cannot be valid")
-        assertTrue(checked("invented.app://consent") is CredentialCheck.Accepted)
-        assertTrue(checked("https://household.example/back") is CredentialCheck.Accepted)
+        listOf("https://household.example/back", "https://localhost", "HTTPS://localhost:8443/back", "http://localhost/back")
+            .forEach { assertTrue(checked(it) is CredentialCheck.Accepted, it) }
     }
 
     @Test

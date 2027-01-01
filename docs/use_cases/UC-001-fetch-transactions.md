@@ -26,7 +26,7 @@
 5. Data Provider delivers the transactions and the Account Balance of each selected Bank Account.
 6. Slussen keeps the delivered Bank Accounts as Offered Bank Accounts (UC-009 BR-009) and identifies each selected one with certainty as one of the Bank Accounts the Operator added.
 7. Slussen keeps the booked Bank Transactions with an amount other than zero and leaves out the others.
-8. Slussen stores the Bank Transactions and Account Balances of each identified Bank Account, including the balance the Data Provider reports for a Bank Account whose transactions come from Transaction Files.
+8. Slussen stores the Bank Transactions and Account Balances of each identified Bank Account, including the balance the Data Provider reports for a Bank Account whose transactions come from Transaction Files; an Account Balance the Data Provider gives only a date for is stored with that date, never with a time made of it (UC-008 BR-004, BR-005).
 9. Slussen records in the Decision Journal each Bank Transaction it received for the first time or with changed content (UC-011 BR-001).
 10. Slussen compares the stored Bank Transactions with the Budget App (UC-003).
 11. Slussen records the Fetch with its outcome for each Bank Account and shows the Source Health, the Freshness and the Transaction Statuses of each Bank Account.
@@ -294,7 +294,7 @@ Slussen keeps every request it sends to a Data Provider as a Provider Request wi
 
 ### BR-008: No Contact Without Bank Consent
 
-Slussen never contacts a Bank whose Bank Consent is missing or expired. Other Banks of the same Data Provider are still read. A Fetch never starts a Bank Consent grant; the Operator starts it from the Blocked Reason (UC-007).
+Slussen never contacts a Bank whose Bank Consent is missing or expired. Other Banks of the same Data Provider are still read. A Fetch never starts a Bank Consent grant; the Operator starts it from the Blocked Reason (UC-007). When a valid Bank Consent is there but no Bank Account of that Data Provider has an Account Mapping, nothing is sent, and Slussen says what is missing: how many Bank Accounts are imported and wait for their Account Mapping, with the way to the Account Mappings (UC-009), or, when none is, that none is imported (UC-013 BR-012) (S-B-140).
 
 ### BR-009: Fetch Period
 

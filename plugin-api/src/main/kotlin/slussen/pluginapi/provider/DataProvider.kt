@@ -160,6 +160,11 @@ public sealed interface BankAccountResult {
          * UC-001 step 8).
          */
         val balanceReportedAt: Instant? = null,
+        /**
+         * The date the Data Provider gives for [balance] when it gives a date and no time, as the Bank means it, in no
+         * time zone (S-B-139); null whenever [balanceReportedAt] is given. A date is never made into a time here.
+         */
+        val balanceReportedOn: LocalDate? = null,
     ) : BankAccountResult
 
     /**

@@ -58,7 +58,7 @@ class SlussenDatabaseMigrationTest {
      * What every Migration keeps (ADR-002 §7): [rows] without the identifier key version 7 adds to `bank_account` and the
      * Import Identifiers of `bank_transaction` it rewrites to version 2 (S-B-101), and without the two columns version 8
      * adds, the Matching Date Window of `operator_settings` and the read period of `budget_read_state` (S-B-116, proposed),
-     * and what version 9 adds and owes (S-B-128, S-B-129), which the tests check apart.
+     * what version 9 adds and owes (S-B-128, S-B-129), and the date version 10 adds (S-B-139), which the tests check apart.
      */
     private fun kept(rows: Map<String, List<List<String?>>>): Map<String, List<List<String?>>> = rows.mapValues { (table, lines) ->
         lines.map { line ->
@@ -75,12 +75,15 @@ class SlussenDatabaseMigrationTest {
         (table == "operator_settings" && value?.startsWith("matching_date_window_days=") == true) ||
             (table == "budget_read_state" && value?.startsWith("read_period_days=") == true) || changedByVersion9(table, value)
 
-    /** The two columns version 9 adds, and the read and the Comparison it owes (S-B-128, S-B-129). */
+    /** The two columns version 9 adds, and the read and the Comparison it owes (S-B-128, S-B-129), with what version 10 adds. */
     private fun changedByVersion9(table: String, value: String?): Boolean =
         (table == "budget_app_transaction" && value?.startsWith("matched_reference=") == true) ||
             (table == "upload_plan_item" && value?.startsWith("reused_sent_at=") == true) ||
             (table == "budget_read_state" && value?.startsWith("period_read_owed=") == true) ||
-            (table == "recovery_check" && value?.startsWith("compared_at=") == true)
+            (table == "recovery_check" && value?.startsWith("compared_at=") == true) || addedByVersion10(table, value)
+
+    /** The one column version 10 adds (S-B-139). */
+    private fun addedByVersion10(table: String, value: String?): Boolean = table == "account_balance" && value?.startsWith("reported_on=") == true
 
     /** The fingerprint of the number of ADR-008 §3's vector, in lower-case hexadecimal (§8). */
     private val VECTOR_FINGERPRINT = "29d5a3b7f6d00fc97d723b5f01a88085c179c9a3ef2d27e37486253ccbc081fb"
@@ -1086,6 +1089,35 @@ class SlussenDatabaseMigrationTest {
         } finally {
             new.close()
         }
+    }
+
+    @Test
+    @UseCase(id = "UC-001", scenario = "Main Success Scenario")
+    @DisplayName("NFR-017: S-B-139, the Migration 9 to 10 adds account_balance.reported_on, nullable and with no default, exactly as the committed version 10 states it, text for text; every row and value is kept, a stored balance has no date, and a slussen.db migrated from version 9 and one created new at version 10 are the same (ADR-002 §7)")
+    fun version9MigratesToVersion10KeepingEveryValue() {
+        version6WithInventedData()
+        (6..8).forEach { migrationFrom(it).migrate(connection) }
+        val before = everything()
+
+        migrationFrom(9).migrate(connection)
+
+        assertEquals(before, everything().mapValues { (table, lines) -> lines.map { line -> line.filterNot { addedByVersion10(table, it) } } })
+        assertTrue(query("SELECT reported_on FROM account_balance").let { rows -> rows.isNotEmpty() && rows.all { it.single() == null } })
+        assertEquals(listOf(listOf("INTEGER", "0", null)), query("SELECT type, \"notnull\", dflt_value FROM pragma_table_info('account_balance') WHERE name = 'reported_on'"))
+        val sqlOfEveryEntry = "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name != 'room_master_table' ORDER BY type, name"
+        val new = BundledSQLiteDriver().open(":memory:")
+        try {
+            create(SlussenDatabase::class.java, 10, into = new)
+            assertEquals(
+                RoomSchemas.rows(new, sqlOfEveryEntry).filter { it[2] == "account_balance" },
+                RoomSchemas.rows(connection, sqlOfEveryEntry).filter { it[2] == "account_balance" },
+                "sqlite_master, text for text",
+            )
+            assertEquals(everyTable(new), everyTable(connection))
+        } finally {
+            new.close()
+        }
+        roomAcceptsIt()
     }
 
     @ParameterizedTest(name = "First Upload Matching: {0}")

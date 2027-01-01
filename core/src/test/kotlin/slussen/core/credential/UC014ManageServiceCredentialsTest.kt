@@ -587,6 +587,19 @@ class UC014ManageServiceCredentialsTest {
     }
 
     @Test
+    @UseCase(id = "UC-014", scenario = "A1: Credentials Refused", businessRules = ["BR-002"])
+    @DisplayName("A1 (S-B-138): a field the part's own check refuses is named in the outcome: nothing is sent, counted or stored")
+    fun aFieldRefusedUnsentIsNamed() = runTest {
+        slice.feeds.credentials.refusedField = "setupKey"
+
+        assertEquals(CredentialOutcome.Refused(atField = "setupKey"), slice.credentials.enter(slice.feedsKey, slice.input("setupKey" to "")))
+
+        assertEquals(0, slice.feeds.credentials.requestsSent)
+        assertTrue(slice.providerRequests.requests.isEmpty())
+        assertNull(slice.vault.read(slice.feedsKey))
+    }
+
+    @Test
     @UseCase(id = "UC-014", scenario = "A3: Remove Credentials", requirements = ["NFR-023"])
     @DisplayName("A3: a removal that cannot be stored answers Not Removed: the credentials stay stored and accepted, and nothing is recorded")
     fun removalThatCannotBeStoredKeepsTheCredentials() = runTest {

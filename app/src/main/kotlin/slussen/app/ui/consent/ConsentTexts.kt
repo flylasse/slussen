@@ -90,7 +90,11 @@ object ConsentTexts {
                     val address = outcome.returnAddress.orEmpty()
                     ConsentResultUi(
                         "$bank · Return address not accepted",
-                        listOf("Register $address as a return address of your application at $provider, then try again · nothing stored"),
+                        listOf(
+                            // S-B-138: a Data Provider may register no address but a web address, so entering the registered one is the other way.
+                            "Register $address as a return address of your application at $provider, or replace the credentials on this page " +
+                                "with the address registered there, then try again · nothing stored",
+                        ),
                         AnswerKind.Failed,
                         listOf(ResultAction.CopyAddress, ResultAction.TryAgain),
                         bankReference = bank,

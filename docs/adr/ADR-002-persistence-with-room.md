@@ -559,6 +559,9 @@ stored data, and none deletes it.
   the Migration owes the read of the read period (`period_read_owed`) of every served Budget with a cursor, or of every
   Budget with one while a First Upload Matching is open, whose `compared_at` it empties, as O-11 does; `read_period_days`
   is kept, so it opens no First Upload Matching.
+- **`slussen.db` version 10 (S-B-139).** The Migration from version 9 adds one column, `account_balance.reported_on`
+  (`INTEGER`, days since 1970-01-01, nullable, no default), for a balance its Data Provider gives only a date for; every
+  table, row and value is kept. A stored balance keeps its `reported_at` and has no date until the next Fetch replaces it.
 - **Migration tests from every committed version.** For each database, a `MigrationTestHelper` test creates the
   database at every committed version with invented rows in every table, migrates it to the current version, and checks that every row and value is kept, except the Import Identifiers the
   Migration to `slussen.db` version 7 rewrites (above), which it checks are the version-2 ones of ADR-008 §3. It runs instrumented (§11; ADR-005 §7 E-06) and, where Room's JVM support
@@ -837,3 +840,4 @@ run with JUnit 5 (ADR-004, ADR-005).
   read keeps a transaction that a returned one names as its match).
 - Build-out, the questions left by the audit A1 (2026-12-26), the Operator's approval: S-B-128: §2, §3 O-4, §7
   (version 9, `matched_reference`); S-B-129: §2, §3 O-8, §7 (`reused_sent_at`, `first_sent_at` emptied again).
+- After the first use with a real Bank (2027-01-01), the Operator's approval: S-B-139: §7 (version 10, `reported_on`).

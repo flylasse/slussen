@@ -25,6 +25,7 @@ import slussen.pluginapi.value.Amount
 import slussen.pluginapi.value.CurrencyCode
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
 
 /** The Blocked Reasons of UC-008 BR-006. */
 enum class BlockedReason {
@@ -136,6 +137,8 @@ sealed interface BalanceComparison {
         val difference: Amount,
         val accountBalanceReadAt: Instant,
         val budgetAccountBalanceReadAt: Instant,
+        /** S-B-139: the date the Data Provider gave instead of a time; shown in place of [accountBalanceReadAt]. */
+        val accountBalanceReportedOn: LocalDate? = null,
     ) : BalanceComparison
 
     /**
@@ -148,6 +151,7 @@ sealed interface BalanceComparison {
         val accountBalanceReadAt: Instant,
         val budgetAccountBalanceReadAt: Instant? = null,
         val dataProviderName: String? = null,
+        val accountBalanceReportedOn: LocalDate? = null,
     ) : BalanceComparison
 
     /** A3: the Bank Account's currency differs from its Budget's; the difference is hidden. */
@@ -161,6 +165,7 @@ sealed interface BalanceComparison {
         val budgetAccountBalance: Amount?,
         val accountBalanceReadAt: Instant? = null,
         val budgetAccountBalanceReadAt: Instant? = null,
+        val accountBalanceReportedOn: LocalDate? = null,
     ) : BalanceComparison
 }
 

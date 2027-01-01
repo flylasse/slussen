@@ -44,7 +44,7 @@ import slussen.pluginapi.credential.FieldKind
 import slussen.pluginapi.value.Secret
 
 /** One credential field as the service's part declares it (UC-014 BR-002); an [optional] one may be left empty (S-B-51). */
-data class FieldUi(val key: String, val kind: FieldKind, val description: String, val optional: Boolean = false)
+data class FieldUi(val key: String, val kind: FieldKind, val description: String)
 
 /**
  * Editing the Request Limit of a Data Provider that publishes none (UC-010 steps 2-4, A1, A11;
@@ -190,10 +190,8 @@ data class ServicePageUi(
     val removing: Boolean = false,
     /** UC-010 A9, BR-010: Upload as Cleared on the Budget App's page when it supports the Cleared marker; null otherwise. */
     val uploadAsCleared: ClearedSwitchUi? = null,
-    /** UC-014 A1: what the last refusal says at an optional field, by its key. */
+    /** UC-014 A1: what the last refusal says at the field it refused, by its key. */
     val fieldNotes: Map<String, String> = emptyMap(),
-    /** UC-007 BR-011, UC-014 BR-002: for a Data Provider that needs a Bank Consent, Slussen's own return address, sent when none is entered. */
-    val ownReturnAddressNote: String? = null,
 )
 
 /**
@@ -492,15 +490,10 @@ class ServicePageViewModel(
             requestLimitAnswer = requestLimitAnswer,
             removing = removing,
             fieldNotes = fieldNotes,
-            ownReturnAddressNote = if (!page.isBudgetApp && page.needsBankConsent && services.applicationReturnAddress.isNotEmpty()) {
-                "Left empty, the return address is Slussen's own: ${services.applicationReturnAddress}"
-            } else {
-                null
-            },
         )
     }
 
-    private fun fieldsOf(page: ServicePage) = page.credentialFields.map { FieldUi(it.key, it.kind, it.description, it.optional) }
+    private fun fieldsOf(page: ServicePage) = page.credentialFields.map { FieldUi(it.key, it.kind, it.description) }
 
     /** UC-014 BR-005 (UX-21, the refused state of a Data Provider's page): the refusal stays in view instead of "Accepted". */
     private fun refusedCredentials(page: ServicePage): String {
@@ -568,9 +561,7 @@ class ServicePageViewModel(
         fieldNotes = emptyMap()
         mutableState.value = current.copy(checking = true, credentialAnswer = null, message = null, fieldNotes = emptyMap())
         viewModelScope.launch {
-            val optional = (page?.credentialFields ?: emptyList()).filter { it.optional }.map { it.key }.toSet()
-            // UC-014 BR-002: an optional field left empty is left out of the entry (S-B-51).
-            val input = CredentialInput(values.filterNot { (key, value) -> key in optional && value.isBlank() }.mapValues { Secret(it.value) })
+            val input = CredentialInput(values.mapValues { Secret(it.value) })
             val outcome = orWhenNotStored<CredentialOutcome?>(null) { services.credentials.enter(service, input) }
             checking = false
             if (outcome == null) {
@@ -596,12 +587,15 @@ class ServicePageViewModel(
             }
             val text = Texts.outcome(page.name, outcome, services.formats)
             refusedAtCheck = outcome is CredentialOutcome.Refused
-            // A1 of UC-014: an optional value filled in may be why the entry was refused: said at its field.
-            fieldNotes = (outcome as? CredentialOutcome.Refused)?.atFields.orEmpty().associateWith { REFUSED_AT_FIELD }
+            // A1 of UC-014: a field the part's own check refused is named at that field, with what it asks for (S-B-138).
+            val refusedField = (outcome as? CredentialOutcome.Refused)?.atField
+            fieldNotes = page.credentialFields.filter { it.key == refusedField }.associate { it.key to "$REFUSED_AT_FIELD · ${it.description}" }
             credentialAnswer = when (outcome) {
                 is CredentialOutcome.Accepted -> AnswerUi(text, AnswerKind.Done)
                 // A1: refused at the check; nothing is stored and the earlier credentials stay (BR-005).
-                is CredentialOutcome.Refused -> AnswerUi(
+                is CredentialOutcome.Refused -> if (refusedField != null) {
+                    AnswerUi("Not stored · nothing was sent to ${page.name}", AnswerKind.Failed, "Correct the marked field and try again.")
+                } else AnswerUi(
                     "Refused by ${page.name} ${services.formats.time(services.clock.instant())} · nothing stored",
                     AnswerKind.Failed,
                     "Check what you entered, or get new credentials from ${page.name}, and try again.",
@@ -1273,8 +1267,8 @@ class ServicePageViewModel(
         const val STILL_KEPT_BY_HAND = "Still kept by hand · could not be stored, try again"
         const val PAGE_NOT_OPENED = "This page could not be opened: the data stored on this device could not be read, and nothing was " +
             "changed. Tap Try again, or go back and open it again."
-        /** UC-014 A1 (E4 review item 3): the part's own check refused this optional value, before anything was sent. */
-        const val REFUSED_AT_FIELD = "Refused by its own check before anything was sent · correct it, or leave it empty, which is allowed"
+        /** UC-014 A1 (E4 review item 3, S-B-138): the part's own check refused this field, before anything was sent. */
+        const val REFUSED_AT_FIELD = "Missing or not valid"
         const val PAGE_NOT_READ_AGAIN = "This page could not be read again from the data stored on this device. Open it again to see it as stored."
     }
 }

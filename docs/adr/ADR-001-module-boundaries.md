@@ -333,7 +333,7 @@ sealed interface BankOutcome { val bankReference: String
 data class DeliveredBankAccount(
     val providerReference: String, val bankReference: String?, val name: String?, val kind: String?,
     val currency: CurrencyCode?, val number: BankAccountNumber?,
-    val result: BankAccountResult,                     // Read(transactions, balance?, balanceReportedAt?) | Failed(kind) | SignInNeeded | NotRead(cause, balance?)
+    val result: BankAccountResult,                     // Read(transactions, balance?, balanceReportedAt?, balanceReportedOn?) | Failed(kind) | SignInNeeded | NotRead(cause, balance?)
 )
 sealed interface ProviderTransaction {
     data class Interpretable(val stableReference: String?, val bookedDate: LocalDate, val amount: Amount,
@@ -379,7 +379,10 @@ sealed interface ProviderTransaction {
 - **The time of a balance (S-T-04, issue #16).** `Read.balanceReportedAt` is the time the Data Provider says the
   balance was reported (SimpleFIN `balance-date`), or null when it gives none; the core stores it as
   `ACCOUNT_BALANCE.reported_at`, or the time it received the answer when it is null. A balance in another currency
-  than the Bank Account's is not stored (UC-001 A21); that is a core rule, not the plug-in's.
+  than the Bank Account's is not stored (UC-001 A21); that is a core rule, not the plug-in's. A Data Provider that
+  gives a date and no time gives `balanceReportedOn` instead, and the plug-in makes no time of it: the core stores the
+  date as `ACCOUNT_BALANCE.reported_on` and, as `reported_at`, the end of that date in UTC, or the time it received the
+  answer when that came first (S-B-139; UC-008 BR-004).
 - **A Cash Position Move (S-B-132, S-B-133, UC-003 BR-022).** Some Banks list a move within a Bank Account's own cash
   position as a transaction, although the Bank Account's balance does not change. `movesOnlyCashPosition` says whether
   a stored transaction is one, from the Bank the Data Provider names for its Bank Account (`provider_bank_id`; null
@@ -579,8 +582,8 @@ are; never an available, expected, opening, earlier, value-date, informational o
 credit limit, pending items or another day. Of several of the chosen type, the one in the Bank Account's currency;
 when that is not exactly one, or none of the two types is given, the plug-in gives no balance. Its amount is taken
 with its own sign, a minus being money the Operator owes. For an entry whose `cash_account_type` is `CARD` it gives
-no balance: how a card's balance is signed is not documented. `balanceReportedAt` is `last_change_date_time`, else the
-start of `reference_date` in UTC, else null.
+no balance: how a card's balance is signed is not documented. `balanceReportedAt` is `last_change_date_time`; without
+one, `balanceReportedOn` is `reference_date`, a date and no time (S-B-139); with neither, both are null.
 
 **Transactions (S-B-47; UC-001 BR-002, BR-016).** Each entry of `transactions` becomes one `ProviderTransaction`,
 exactly as follows; nothing missing is taken from another field:
@@ -1050,10 +1053,11 @@ interface CredentialCapability {
     suspend fun check(input: CredentialInput, context: RequestContext): CredentialCheck
 }
 data class CredentialForm(val fields: List<CredentialField>)
-data class CredentialField(val key: String, val kind: FieldKind, val description: String, val optional: Boolean = false)  // kind: Text, Secret, File (chosen with the device's file picker); optional: may be left empty (S-B-51)
+data class CredentialField(val key: String, val kind: FieldKind, val description: String)  // kind: Text, Secret, File (chosen with the device's file picker)
 sealed interface CredentialCheck {
     data class Accepted(val credential: Secret) : CredentialCheck  // what the core stores, encrypted
     data object Refused : CredentialCheck                         // UC-014 A1
+    data class RefusedAtField(val key: String) : CredentialCheck  // UC-014 A1: the part's own check refused this field, nothing sent (S-B-138)
     data class TransientFailure(val kind: FailureKind) : CredentialCheck  // UC-014 A2
     data class StoppedByGate(val reason: RefusalReason) : CredentialCheck // UC-014 A5: the gate refused, nothing sent
 }
@@ -1064,12 +1068,14 @@ sealed interface CredentialCheck {
   and returns the credential Slussen keeps, which need not be what the Operator typed. This build: YNAB, a personal
   access token, checked by listing the Budgets; SimpleFIN, a setup token, which `check` exchanges once for the access
   credential, returns that credential and discards the setup token; Enable Banking, the application id and the private
-  key file of the household's own registered application, checked with a signed request (UC-014 BR-002, C-008), and,
-  optional, the return address registered with that application, a Text field kept in the credential although it is
-  not secret, empty meaning the application's own address (UC-007 BR-011; S-B-51).
+  key file of the household's own registered application, checked with a signed request (UC-014 BR-002, C-008), and
+  the return address registered with that application, a Text field kept in the credential although it is not secret.
+  It must be a web address with a host: Enable Banking's Control Panel refuses `<application id>://consent` (found with
+  a real registration, 2026-12-27), so an entry without one is `RefusedAtField` (UC-007 BR-011; S-B-51, S-B-138).
 - Before it calls the gate, `check` tests what it can test without the service: an input that cannot be valid, such
   as a malformed setup token or a key file that holds no private key, is answered `Refused` without calling the gate,
-  so nothing is sent, no Provider Request is counted and nothing is stored (UC-014 A1, BR-002).
+  so nothing is sent, no Provider Request is counted and nothing is stored (UC-014 A1, BR-002); where the fault lies in
+  one field the Operator can correct there, it is `RefusedAtField` with the key of that field (S-B-138).
 - When the gate answers `Refused`, `check` sends nothing and returns `StoppedByGate` with the gate's reason, never
   `TransientFailure`: a reached Request Limit, or a Back-off of the whole Data Provider after it asked Slussen to
   wait, is UC-014 A5, shown as "Request Limit reached" or "waiting for the provider" with the time it ends, not a
@@ -1485,3 +1491,5 @@ or the Budget App, or writes, runs through the coordinator in `:core` `operation
   §4.2.3 (`matchedReference` stored, and what it decides).
 - The Operator's request of 2026-12-27, approved the same day: S-B-132: §4.1 (`movesOnlyCashPosition`, and the lines SimpleFIN's part
   knows as Cash Position Moves); S-B-133: §4.1 (the moves into and out of the cash position).
+- After the first use with a real Bank (2027-01-01), the Operator's approval: S-B-138: §4.1.1, §4.5 (`RefusedAtField`, the
+  registered return address is asked for, `CredentialField.optional` removed); S-B-139: §4.1, §4.1.1 (`balanceReportedOn`).

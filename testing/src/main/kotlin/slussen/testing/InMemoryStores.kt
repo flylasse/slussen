@@ -1367,7 +1367,7 @@ class InMemoryImportStatusStore(
         fetches[index] = fetch.copy(results = fetch.results + StoredFetchResult(delivery.bankAccountId, delivery.outcome, delivery.transactionCount))
         delivery.balance?.let { balance ->
             balances.removeAll { it.bankAccountId == delivery.bankAccountId }
-            balances += StoredAccountBalance(delivery.bankAccountId, balance.amount, balance.currency, balance.reportedAt)
+            balances += StoredAccountBalance(delivery.bankAccountId, balance.amount, balance.currency, balance.reportedAt, balance.reportedOn)
         }
         if (plan == null) return DeliveryStored()
         if (plan.inserts.isNotEmpty() || plan.changed.isNotEmpty()) stateVersion.raise()

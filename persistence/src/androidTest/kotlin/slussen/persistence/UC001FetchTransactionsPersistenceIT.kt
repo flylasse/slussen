@@ -233,13 +233,13 @@ class UC001FetchTransactionsPersistenceIT {
         val later = now.plusSeconds(3700)
         val second = storage.fetches.recordFetch(NewFetch(feeds, later, StartedBy.Operator, FetchOutcome.Fetched), keep = 60)
         storage.fetches.storeBankAccountDelivery(
-            BankAccountDelivery(second, checking, FetchResultOutcome.Fetched, 0, NewAccountBalance(Amount(3990010), CurrencyCode("USD"), later)),
+            BankAccountDelivery(second, checking, FetchResultOutcome.Fetched, 0, NewAccountBalance(Amount(3990010), CurrencyCode("USD"), later, java.time.LocalDate.parse("2026-10-14"))),
         )
         storage.close()
 
         val restarted = SlussenStorage.open(DeviceFiles.context, clock)
 
-        assertEquals(listOf(StoredAccountBalance(checking, Amount(3990010), CurrencyCode("USD"), later)), restarted.importStatus.accountBalances())
+        assertEquals(listOf(StoredAccountBalance(checking, Amount(3990010), CurrencyCode("USD"), later, java.time.LocalDate.parse("2026-10-14"))), restarted.importStatus.accountBalances())
         assertEquals(
             listOf(listOf(StoredFetchResult(checking, FetchResultOutcome.Fetched, 0)), listOf(StoredFetchResult(checking, FetchResultOutcome.Fetched, 0))),
             restarted.importStatus.recentFetches().map { it.results },

@@ -29,7 +29,8 @@ import java.time.LocalDate
  * its key and rewrites the stored Import Identifiers to version 2 while no Sent Record exists, all or nothing; version 8 adds
  * `operator_settings.matching_date_window_days` (S-B-116) with [SlussenMigrations.MIGRATION_7_8], empty for the one record;
  * version 9 adds `budget_app_transaction.matched_reference` (S-B-128) and `upload_plan_item.reused_sent_at` (S-B-129) with
- * [SlussenMigrations.MIGRATION_8_9], which owes one read of the read period.
+ * [SlussenMigrations.MIGRATION_8_9], which owes one read of the read period;
+ * version 10 adds `account_balance.reported_on` (S-B-139) with [SlussenMigrations.MIGRATION_9_10].
  * Every later
  * schema change, also a table a later slice adds, raises the version by one, commits its schema file and adds a Migration
  * from the version before.
@@ -66,7 +67,7 @@ import java.time.LocalDate
         UploadPlanItemEntity::class,
         TransactionFileEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = true,
 )
 @TypeConverters(StorageConverters::class)
@@ -350,6 +351,7 @@ data class AccountBalanceEntity(
     @ColumnInfo(name = "amount") val amount: Long,
     @ColumnInfo(name = "currency") val currency: String,
     @ColumnInfo(name = "reported_at") val reportedAt: Instant,
+    @ColumnInfo(name = "reported_on") val reportedOn: LocalDate? = null,
 )
 
 /**

@@ -26,6 +26,7 @@ import slussen.core.port.FetchOutcome
 import slussen.core.port.FetchResultOutcome
 import slussen.core.port.NewBackOff
 import slussen.core.port.NewBankAccount
+import slussen.core.port.NewLeftOutBankAccount
 import slussen.core.port.NewProviderRequest
 import slussen.core.port.ProviderRequestKind
 import slussen.core.port.StableReferenceKind
@@ -570,10 +571,30 @@ class UC001FetchThroughBankConsentTest {
 
     @Test
     @UseCase(id = "UC-001", scenario = "A4: Bank Without Valid Bank Consent", businessRules = ["BR-008"])
-    @DisplayName("S-B-55: with a Bank Consent granted and none of its Bank Accounts added, nothing is sent and the report says that a Bank Consent is granted")
-    fun grantedButNoneAdded() = runTest {
+    @DisplayName("S-B-55, S-B-140: with a Bank Consent granted and none of its Bank Accounts mapped, nothing is sent and the report says how many are imported and to map, none when the Operator imports none")
+    fun grantedButNoneMapped() = runTest {
+        grant(AURORA, "aurora-household", "aurora-savings")
+        assertEquals(FetchReport.NothingToRead(key, "Aurora Open Banking", bankConsentGranted = true, toMap = 2), fetch())
+
+        suspend fun leaveOut(reference: String) = slice.connectionStore.leaveOut(listOf(NewLeftOutBankAccount(slice.openBankingId, reference, reference, now)))
+        leaveOut("aurora-household")
+        assertEquals(FetchReport.NothingToRead(key, "Aurora Open Banking", bankConsentGranted = true, toMap = 1), fetch())
+        leaveOut("aurora-savings")
+        assertEquals(FetchReport.NothingToRead(key, "Aurora Open Banking", bankConsentGranted = true, toMap = 0), fetch())
+        assertEquals(0, provider.fetches)
+    }
+
+    @Test
+    @UseCase(id = "UC-001", scenario = "A4: Bank Without Valid Bank Consent", businessRules = ["BR-008"])
+    @DisplayName("S-B-140: an added Bank Account whose Account Mapping was removed counts among those to map; a Retired Account does not")
+    fun addedButNotMappedAnyMore() = runTest {
         grant(AURORA, "aurora-household")
-        assertEquals(FetchReport.NothingToRead(key, "Aurora Open Banking", bankConsentGranted = true), fetch())
+        add("aurora-household", "Household Current", AURORA, "Current")
+        val accounts = slice.connectionStore.bankAccountList
+        accounts.replaceAll { it.copy(mapping = null) }
+        assertEquals(FetchReport.NothingToRead(key, "Aurora Open Banking", bankConsentGranted = true, toMap = 1), fetch())
+        accounts.replaceAll { it.copy(retired = true) }
+        assertEquals(FetchReport.NothingToRead(key, "Aurora Open Banking", bankConsentGranted = true, toMap = 0), fetch())
         assertEquals(0, provider.fetches)
     }
 

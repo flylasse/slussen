@@ -29,8 +29,10 @@ data class NewAccountBalance(
     val amount: Amount,
     /** The reported currency (`ACCOUNT_BALANCE.currency`). */
     val currency: CurrencyCode,
-    /** When the Data Provider reported it. */
+    /** When the Data Provider reported it; for a balance it gives only a date for, the latest time it can hold for ([reportedOn]). */
     val reportedAt: Instant,
+    /** The date the Data Provider gives instead of a time (`ACCOUNT_BALANCE.reported_on`, S-B-139); null when it gave a time or nothing. */
+    val reportedOn: LocalDate? = null,
 )
 
 /**

@@ -56,6 +56,9 @@ class ScriptedCredentials(
      */
     var refusesUnsent: Boolean = false
 
+    /** When given, the part's own check refuses this field without calling the gate (S-B-138). */
+    var refusedField: String? = null
+
     /** Runs before the part answers, so that a test can hold the check and see it while it runs (NFR-023). */
     var beforeAnswer: suspend () -> Unit = {}
 
@@ -64,6 +67,7 @@ class ScriptedCredentials(
         contexts += context
         beforeAnswer()
         if (refusesUnsent) return CredentialCheck.Refused
+        refusedField?.let { return CredentialCheck.RefusedAtField(it) }
         val admission = context.gate.admit(RequestSummary(requestKind, null, null, unattended = false))
         if (admission is Admission.Refused) return CredentialCheck.StoppedByGate(admission.reason)
         requestsSent++

@@ -1198,6 +1198,45 @@ class UC001FetchTransactionsTest {
     }
 
     @Test
+    @UseCase(id = "UC-001", scenario = "Main Success Scenario")
+    @DisplayName("Step 8 (S-B-139): an Account Balance the Data Provider gives only a date for is stored with that date, and with the end of that date in UTC as its time, or the time of the answer when that came first; a time given wins over a date")
+    fun accountBalanceOfADateIsStoredWithThatDate() = runTest {
+        ready()
+        val checking = addFeedsBankAccount("acct-4410", "Kestrel Checking", "Checking")
+        val reserve = addFeedsBankAccount("acct-7731", "Kestrel Reserve", "Reserve Savings")
+        val answeredAt = slice.clock.instant()
+        val today = answeredAt.atZone(java.time.ZoneOffset.UTC).toLocalDate()
+        val timed = answeredAt.minus(Duration.ofHours(6))
+        suspend fun fetched(first: BankAccountResult, second: BankAccountResult): List<StoredAccountBalance> {
+            slice.clock.advance(Duration.ofDays(1))
+            slice.feeds.fetchAnswer = {
+                FetchResponse(SourceOutcome.Completed, emptyList(), listOf(delivered("acct-4410", "CHK", result = first), delivered("acct-7731", "Reserve Saver", result = second)))
+            }
+            fetchFeeds()
+            return listOf(balances().getValue(checking), balances().getValue(reserve))
+        }
+
+        val now = answeredAt.plus(Duration.ofDays(1))
+        assertEquals(
+            listOf(
+                StoredAccountBalance(checking, amount(10), USD, today.plusDays(1).atStartOfDay(java.time.ZoneOffset.UTC).toInstant(), reportedOn = today),
+                StoredAccountBalance(reserve, amount(20), USD, now, reportedOn = today.plusDays(1)),
+            ),
+            fetched(
+                BankAccountResult.Read(emptyList(), amount(10), balanceReportedOn = today),
+                BankAccountResult.Read(emptyList(), amount(20), balanceReportedOn = today.plusDays(1)),
+            ),
+        )
+        assertEquals(
+            StoredAccountBalance(checking, amount(11), USD, timed, reportedOn = null),
+            fetched(
+                BankAccountResult.Read(emptyList(), amount(11), balanceReportedAt = timed, balanceReportedOn = today),
+                BankAccountResult.Read(emptyList(), amount(21)),
+            ).first(),
+        )
+    }
+
+    @Test
     @UseCase(id = "UC-001", scenario = "A20: Bank's Sign-In at the Data Provider Needed")
     @DisplayName("A20 steps 1-2: a Bank Account whose Bank's sign-in at the Data Provider is needed keeps its stored Account Balance, starts no Back-off and gets the Fetch Result Sign-In Needed, while the others are stored as usual")
     fun signInNeededKeepsTheStoredAccountBalance() = runTest {

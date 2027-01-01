@@ -258,12 +258,12 @@ class UC001EnableBankingFetchTest {
 
     @Test
     @UseCase(id = "UC-001", scenario = "Main Success Scenario")
-    @DisplayName("Step 8 (S-T-04): the time reported is last_change_date_time, else the start of reference_date in UTC, else none")
+    @DisplayName("Step 8 (S-T-04, S-B-139): the time reported is last_change_date_time; with reference_date alone only that date is reported, never a time made of it; with neither, nothing")
     fun balanceTimeIsReported() {
-        fun reportedAt(vararg entries: JsonElement) = (balanceOf(*entries) as BankAccountResult.Read).balanceReportedAt
-        assertEquals(Instant.parse("2026-11-27T21:03:00Z"), reportedAt(balance("ITBD", "1.00", lastChange = "2026-11-28T00:03:00+03:00", referenceDate = "2026-11-20")))
-        assertEquals(Instant.parse("2026-11-27T00:00:00Z"), reportedAt(balance("ITBD", "1.00", referenceDate = "2026-11-27")))
-        assertNull(reportedAt(balance("ITBD", "1.00")))
+        fun reported(vararg entries: JsonElement) = (balanceOf(*entries) as BankAccountResult.Read).let { it.balanceReportedAt to it.balanceReportedOn }
+        assertEquals(Instant.parse("2026-11-27T21:03:00Z") to null, reported(balance("ITBD", "1.00", lastChange = "2026-11-28T00:03:00+03:00", referenceDate = "2026-11-20")))
+        assertEquals(null to java.time.LocalDate.parse("2026-11-27"), reported(balance("ITBD", "1.00", referenceDate = "2026-11-27")))
+        assertEquals(null to null, reported(balance("ITBD", "1.00")))
     }
 
     @Test
