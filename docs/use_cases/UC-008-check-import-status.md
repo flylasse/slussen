@@ -9,7 +9,7 @@
 **Trigger:** Operator opens Slussen  
 **Status:** Approved  
 
-**Requirements:** [FR-003, FR-011, FR-012, FR-032, FR-060, FR-061, FR-062, FR-063, FR-064, FR-065, FR-066, FR-095, FR-103, FR-109, NFR-005, NFR-018, NFR-019, NFR-023, C-015](../requirements.md)
+**Requirements:** [FR-003, FR-011, FR-012, FR-032, FR-060, FR-061, FR-062, FR-063, FR-064, FR-065, FR-066, FR-095, FR-103, FR-109, FR-110, NFR-005, NFR-018, NFR-019, NFR-023, NFR-025, C-015](../requirements.md)
 
 ## Preconditions
 
@@ -17,13 +17,13 @@ _None — opening Slussen before any Bank Account is added is handled by A10._
 
 ## Main Success Scenario
 
-1. Slussen shows, from what it last stored and without contacting any Source or the Budget App, an overview of every Budget with its number of Eligible Transactions, its number of Bank Transactions waiting for a decision, and whether any of its Sources or Bank Accounts is blocked.
+1. Slussen shows, from what it last stored and without contacting any Source or the Budget App, a compact overview of every Budget with its number of Eligible Transactions, its number of Bank Transactions waiting for a decision, and any Blocked Reason, together with inline actions to read the Budget App again (UC-003), fetch all Data Providers (UC-001 A11) and copy all Account Balances as text (UC-015).
 2. Slussen shows every Bank Consent that expires within the consent warning lead time, with its expiry date and the action that renews it (UC-007).
 3. Slussen records the start of the session in the Decision Journal (UC-011 BR-001).
 4. Operator selects a Budget.
 5. Slussen shows only that Budget's Sources, Bank Accounts and Bank Transactions with their Transaction Statuses.
-6. Slussen shows for each Source and Bank Account its Source Health with its time, separately its Freshness, and the number of its Bank Transactions not yet uploaded (BR-003).
-7. Slussen shows the Account Balances of the Bank Accounts mapped into the Budget as one list, under the time they were last checked (BR-013; #39, proposed), and each Bank Account's Account Balance next to the balance of its Budget Account in the Budget App, with the difference and the time each balance was read.
+6. Slussen shows each Source's Source Health with its time and, separately, its Freshness concisely, and shows a Bank Account's Source Health, Freshness or non-zero count of Bank Transactions not yet uploaded on the Budget's list only when it differs from its Source or is blocked (BR-003, NFR-025).
+7. Slussen shows the Bank Accounts mapped into the Budget in one concise list (BR-013) under the shared times they were last checked and the Budget App was last read, giving each Bank Account's Account Balance beside its balance difference from its Budget Account (highlighting non-zero differences, marking zero difference subtly, and showing a Bank Account's own time only when it differs from the shared header).
 8. Slussen shows, for every Bank Account or Source that cannot be fetched or uploaded, its Blocked Reason together with the action that removes it or the time it ends.
 
 ## Alternative Flows
@@ -138,7 +138,7 @@ Every opening of Slussen shows each Bank Consent whose reported expiry date lies
 
 ### BR-003: Health and Freshness Are Separate
 
-Source Health shows only the outcome of the last Fetch, or of the last Transaction File import for a file-imported Bank Account (UC-002 BR-006). Freshness shows only how old the data is. Old data never changes the Source Health. Next to both, Slussen shows how many Bank Transactions of the Source or Bank Account are not yet uploaded: Eligible Transactions and those waiting for a decision. The card of a Bank Account counts those in Guessed Transfers, which are decided in the Transfers (UC-005), apart from the others that wait; it leaves out a count of none, and says "Eligible 0" when it would otherwise say nothing beside the type (S-B-137). A Bank Transaction that is Outcome Unknown is counted in the Budget of its Sent Record's Budget Account, where alone it can be sent again (UC-006 BR-007), not in the Budget its Bank Account is now mapped into. Its details agree with the counts: one counted as an Eligible Transaction says that it is sent again under the same Import Identifier, never that it is not Eligible (S-B-134). When its Bank Account is no longer mapped into that Budget, that Budget shows the count on a line of its own, which names the Bank Account and the Budget it is now mapped into, or says that it is mapped into none, so that the count of the Budget equals the sum of its lines.
+Source Health shows only the outcome of the last Fetch, or of the last Transaction File import for a file-imported Bank Account (UC-002 BR-006). Freshness shows only how old the data is. Old data never changes the Source Health. On a Budget tab, each healthy Source shows Source Health and Freshness concisely in one summary block. On the Budget's Bank Account list, a healthy Bank Account whose Source Health and Freshness match its Source omits repeated Source Health, Freshness and zero-count badges (NFR-025), and displays only non-zero counts of Eligible Transactions, Bank Transactions waiting for a decision (counting those in Guessed Transfers apart when non-zero), or a Blocked Reason; full Source Health and Freshness are always available in the Bank Account's detail view (BR-014). A Bank Transaction that is Outcome Unknown is counted in the Budget of its Sent Record's Budget Account, where alone it can be sent again (UC-006 BR-007), not in the Budget its Bank Account is now mapped into. Its details agree with the counts: one counted as an Eligible Transaction says that it is sent again under the same Import Identifier, never that it is not Eligible (S-B-134). When its Bank Account is no longer mapped into that Budget, that Budget shows the count on a line of its own, which names the Bank Account and the Budget it is now mapped into, or says that it is mapped into none, so that the count of the Budget equals the sum of its lines.
 
 ### BR-004: Outdated Balances
 
@@ -146,7 +146,7 @@ When an Account Balance is older than 36 hours (36 by default, a number the Oper
 
 ### BR-005: Balance Difference
 
-The difference is the Account Balance minus the balance of the Budget Account as the Budget App last reported it (UC-003), both in the Budget's currency, shown with the time each balance was read: for the Account Balance, the time the Data Provider says it was reported ("balance as of …"), or that date alone when the Data Provider gives a date and no time, as the Bank means it and not moved into the device's time zone (S-B-139). Slussen says that the balances match only where it shows a difference and that difference is zero; never where the difference is hidden or a balance is not known (S-B-137).
+The difference is the Account Balance minus the balance of the Budget Account as the Budget App last reported it (UC-003), both in the Budget's currency, shown with the time each balance was read: for the Account Balance, the time the Data Provider says it was reported ("balance as of …"), or that date alone when the Data Provider gives a date and no time, as the Bank means it and not moved into the device's time zone (S-B-139). Slussen says that the balances match only where it shows a difference and that difference is zero; never where the difference is hidden or a balance is not known. A non-zero difference is visually highlighted for reconciling; a zero difference is shown subtly on the line.
 
 ### BR-006: Blocked Reasons and Their Remedies
 
@@ -154,7 +154,7 @@ Each Blocked Reason is shown with the action that removes it: missing or expired
 
 ### BR-007: One Budget at a Time
 
-Each Budget, with its own currency, is shown as its own workspace with only its own Sources, Bank Accounts, Bank Transactions and number of Eligible Transactions. The overview of every Budget shows counts and blocked states only and never mixes the transactions of two Budgets. It also offers the action that copies the Account Balances of all Budgets as text, each Budget apart (UC-015), and shows no Account Balance itself (#39, proposed).
+Each Budget, with its own currency, is shown as its own workspace with only its own Sources, Bank Accounts, Bank Transactions and number of Eligible Transactions. The overview of every Budget shows counts and blocked states only and never mixes the transactions of two Budgets. It pairs the Fetch all Data Providers action with the action that copies the Account Balances of all Budgets as text, each Budget apart (UC-015), presents the Budget App read time and its Read again action inline, keeps Fetch feedback concise, omits "Nothing blocked" and zero-count badges on clean Budget cards (NFR-025), and shows no Account Balance itself.
 
 ### BR-008: Recent Fetches
 
@@ -192,8 +192,12 @@ The notice of A1 names the part that could not be read with the name below, says
 
 ### BR-013: Balance List
 
-Proposed with #39. A Budget shows one concise list of every Bank Account mapped into it, one line each, with the name of its Budget Account in the Budget App, never a Bank Account number, and its Account Balance, a debt as a negative amount, as in the Budget App. A Bank Account whose Account Balance is outdated (A2) or not known (A4) stays in the list and says so; it is never left out, and a balance that is not known is never shown as 0.
+A Budget tab unifies its Bank Account cards and its balance overview into one concise list of every Bank Account mapped into it, one compact entry per Bank Account, under the shared header naming when the Bank Accounts were last checked and when the Budget App was last read. Each entry shows the Bank Account name (and its Budget Account name in the Budget App where different, never a Bank Account number), its Account Balance (a debt as a negative amount, as in the Budget App), its balance difference (BR-005), and any non-zero pending count or Blocked Reason. A Bank Account whose Account Balance is outdated (A2), currency-mismatched (A3) or not known (A4) stays in the list and says so; it is never left out, and a balance that is not known is never shown as 0. Tapping an entry opens that Bank Account's detail view (BR-014).
 
-The list stands under the time its Bank Accounts were last checked: the start of the most recent Fetch that brought an Account Balance of one of them. A Bank Account whose Account Balance came with another Fetch shows the start of that Fetch on its own line when the two times, as shown, differ. A Fetch that brought no Account Balance of a Bank Account changes no time for it. The time of the check is not the time the balance holds for, which BR-005 shows.
+The shared check time above the list is the start of the most recent Fetch that brought an Account Balance of one of the mapped Bank Accounts. A Bank Account whose Account Balance came with another Fetch shows the start of that Fetch on its own entry when the shown times differ. A Fetch that brought no Account Balance of a Bank Account changes no time for it. The time of the check is distinct from the time the balance holds for, which BR-005 shows.
 
-Showing the list uses only stored data (BR-001) and changes nothing in the Budget App: reconciling stays with the Operator.
+While at least one Bank Transaction or Guessed Transfer of the Budget waits for a decision, the Budget tab shows a single unified "Waiting for your decision" entry above the list combining both counts (UC-005 BR-017); when 0 wait, no separate Transfers or decision banner appears at the top of the Budget tab (NFR-025). Showing the list uses only stored data (BR-001) and changes nothing in the Budget App: reconciling stays with the Operator.
+
+### BR-014: Concise Bank Account Detail and Dense Transaction Rows
+
+A Bank Account's detail screen shows a compact header naming its Account Mapping and balance comparison summary, with Source Health, Freshness, Start Date, Funded By or Transfer Partner, and status definitions placed in an info overlay rather than occupying space above the list; any Blocked Reason or outdated-balance notice remains visible at the top. Each Bank Transaction line keeps date, payee, amount and Transaction Status on one compact line. Dates omit the year when unambiguous within the current or recent period and show the full year for older dates. Routine Already In Budget App and New entries omit boilerplate explanation sub-lines; a reason sub-line appears only when the status requires specific context (doubtful statuses, Match For Typed Entry, Transfer details, Outcome Unknown, boundary statuses such as Before Start Date or Too Old, or an Operator decision) (NFR-025). No Upload Plan button appears on a Bank Account screen (UC-006 BR-002).

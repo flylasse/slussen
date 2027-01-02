@@ -6,11 +6,11 @@
 **Use Case Name:** Upload to the Budget App  
 **Primary Actor:** Operator  
 **Secondary Actors:** Budget App  
-**Goal:** Write exactly the confirmed Eligible Transactions of one Budget, or of one Bank Account, to the Budget App, each exactly once, and know truthfully what was written  
-**Trigger:** Operator asks to upload one Budget or one Bank Account  
+**Goal:** Write exactly the confirmed Eligible Transactions of one Budget to the Budget App, each exactly once, and know truthfully what was written  
+**Trigger:** Operator asks to upload one Budget  
 **Status:** Approved  
 
-**Requirements:** [FR-030, FR-031, FR-033, FR-034, FR-035, FR-036, FR-037, FR-038, FR-039, FR-041, FR-042, FR-044, FR-047, FR-051, FR-052, FR-053, FR-055, FR-064, FR-066, FR-074, FR-075, FR-077, FR-090, FR-094, FR-095, FR-100, NFR-001, NFR-002, NFR-003, NFR-004, NFR-010, NFR-015, NFR-016, NFR-017, NFR-022, C-009, C-011, C-012](../requirements.md)
+**Requirements:** [FR-030, FR-031, FR-033, FR-034, FR-035, FR-036, FR-037, FR-038, FR-039, FR-041, FR-042, FR-044, FR-047, FR-051, FR-052, FR-053, FR-055, FR-064, FR-066, FR-074, FR-075, FR-077, FR-090, FR-094, FR-095, FR-100, NFR-001, NFR-002, NFR-003, NFR-004, NFR-010, NFR-015, NFR-016, NFR-017, NFR-022, NFR-024, NFR-025, C-009, C-011, C-012](../requirements.md)
 
 ## Preconditions
 
@@ -19,7 +19,7 @@
 
 ## Main Success Scenario
 
-1. Operator asks to upload one Budget, or one Bank Account of a Budget.
+1. Operator asks to upload one Budget.
 2. Unless a First Upload Matching is open (A13) or the Budget owes a read of its read period (A14), Slussen first reads the Budget from the Budget App and compares its Bank Transactions (UC-003 steps 1 to 6, for that Budget only), so that the plan starts from what the Budget App holds now, and then prepares an Upload Plan from the Eligible Transactions in that scope on the current date (BR-018) and, while Upload as Cleared is on, from the Transfer Counterparts to be marked Cleared (BR-016), records it in the Decision Journal (UC-011 BR-001), and pauses other work while the plan awaits confirmation (BR-005).
 3. Slussen shows the Upload Plan: the Budget, the Budget Accounts, the number of transactions to create (a resend of an earlier send among them) and to send as a match for a Typed Entry, the total inflow, the total outflow, whether the transactions arrive Cleared, every Transfer Counterpart that will be marked Cleared, and when the plan expires.
 4. Operator confirms the Upload Plan.
@@ -192,7 +192,7 @@ Slussen writes to the Budget App only after the Operator confirms an Upload Plan
 
 ### BR-002: Scope of an Upload Plan
 
-An Upload Plan covers one Budget or one Bank Account of a Budget and states the Budget, the Budget Accounts, the number of transactions to create and to send as a match, the total inflow and total outflow, every Transfer Counterpart it marks Cleared, and its expiry. A plan for one Bank Account holds the transactions written through that Bank Account's Bank Transactions, a linked transfer's other Budget Account named with it, and the Transfer Counterparts to be marked Cleared that a send through that Bank Account created or that lie in its Budget Account; a Transfer written through the other Bank Account's Transfer Leg (BR-009) is in that Bank Account's plan, not in this one.
+An Upload Plan covers one Budget and states the Budget, the Budget Accounts, the number of transactions to create and to send as a match, the total inflow and total outflow, every Transfer Counterpart it marks Cleared, and its expiry. On the Budget tab, the Upload action is shown as a primary action only while the Budget has at least one Eligible Transaction or a Transfer Counterpart to mark Cleared; while 0 exist, the tab shows quiet "Nothing to upload" text instead of an Upload button. A Bank Account's detail screen shows no Upload Plan action (NFR-025).
 
 ### BR-003: Plan Lifetime
 
@@ -212,7 +212,7 @@ Slussen records each transaction in the Sent Record before it is sent, and never
 
 ### BR-007: Unknown Outcomes Are Resent Only to a Budget App That Refuses Duplicates
 
-A transaction with an unknown outcome is sent again automatically, as an Eligible Transaction of a later Upload Plan, only when the part of Slussen for the Budget App declares that the Budget App refuses a transaction whose Import Identifier it already holds in the Budget Account, as YNAB does (C-009, NFR-015). It is then sent under the same Import Identifier and to the same Budget Account recorded in its Sent Record, so that the Budget App refuses it if it already arrived, and only by an Upload Plan of that Budget Account's Budget, whatever its Bank Account's Account Mapping now says: in a plan of any other Budget, or of one Bank Account now mapped elsewhere, it gives no item, its Bank Transaction stays Outcome Unknown, and it is sent to no other Budget Account while its outcome is not known. That Budget is read at every Comparison while such a Sent Record names one of its Budget Accounts (UC-003 step 1), so that its outcome can be settled. A refusal of the Budget App because the Budget Account is not in the Budget the request names is never recorded as Rejected (ADR-001 §4.2.4). With a Budget App that does not refuse a reused Import Identifier, Slussen never sends it again on its own; it waits for the Operator's Review Decision (UC-004 BR-008). In both cases a later Comparison settles the outcome when the Budget App holds the transaction (UC-003 BR-017).
+A transaction with an unknown outcome is sent again automatically, as an Eligible Transaction of a later Upload Plan, only when the part of Slussen for the Budget App declares that the Budget App refuses a transaction whose Import Identifier it already holds in the Budget Account, as YNAB does (C-009, NFR-015). It is then sent under the same Import Identifier and to the same Budget Account recorded in its Sent Record, so that the Budget App refuses it if it already arrived, and only by an Upload Plan of that Budget Account's Budget, whatever its Bank Account's Account Mapping now says: in a plan of any other Budget, or while its Bank Account is now mapped elsewhere, it gives no item, its Bank Transaction stays Outcome Unknown, and it is sent to no other Budget Account while its outcome is not known. That Budget is read at every Comparison while such a Sent Record names one of its Budget Accounts (UC-003 step 1), so that its outcome can be settled. A refusal of the Budget App because the Budget Account is not in the Budget the request names is never recorded as Rejected (ADR-001 §4.2.4). With a Budget App that does not refuse a reused Import Identifier, Slussen never sends it again on its own; it waits for the Operator's Review Decision (UC-004 BR-008). In both cases a later Comparison settles the outcome when the Budget App holds the transaction (UC-003 BR-017).
 
 ### BR-008: Created Waiting for Approval, Cleared by Setting
 
@@ -260,7 +260,7 @@ Which transactions an Upload Plan holds is decided once, when the plan is prepar
 
 ### BR-019: An Upload Plan Exists Only While It Is Shown
 
-An Upload Plan exists only while the Operator is shown it. Leaving it means going back from it or to another screen of Slussen; putting Slussen in the background or turning the screen off is not leaving, so the plan stays until it expires (BR-003), and a process that ends makes it expired (ADR-007 §8). When the Operator leaves it without confirming, Slussen discards it as on cancelling (A2): nothing is written and the pause ends. A discarded, cancelled or expired Upload Plan is never shown or confirmed again. Every request for an Upload Plan prepares a new one from the current data. Once the Operator has confirmed the Upload Plan, leaving its screen is not cancelling and changes nothing: Slussen finishes the Upload (steps 5 to 12, including the alternative flows that write nothing) and shows its outcome (step 13) when the Operator next opens the Budget or the outcome. That outcome is read back from what is stored, the latest confirmed Upload Plan of the Budget with the Sent Records and Transfer Counterparts of its transactions, and is shown until the next Upload Plan of that Budget is prepared; an Upload that a stopped process cut short shows its unknown outcomes (A8), and a reason the Budget App gave is shown only by the process that received it (A9).
+An Upload Plan exists only while the Operator is shown it. Leaving it means going back from it or to another screen of Slussen; putting Slussen in the background or turning the screen off is not leaving, so the plan stays until it expires (BR-003), and a process that ends makes it expired (ADR-007 §8). When the Operator leaves it without confirming, Slussen discards it as on cancelling (A2): nothing is written and the pause ends. A discarded, cancelled or expired Upload Plan is never shown or confirmed again. Every request for an Upload Plan prepares a new one from the current data. Once the Operator has confirmed the Upload Plan, leaving its screen is not cancelling and changes nothing: Slussen finishes the Upload (steps 5 to 12, including the alternative flows that write nothing) and shows its outcome (step 13) when the Operator next opens the Budget or the outcome. That outcome is read back from what is stored, the latest confirmed Upload Plan of the Budget with the Sent Records and Transfer Counterparts of its transactions, until the next Upload Plan of that Budget is prepared; an Upload that a stopped process cut short shows its unknown outcomes (A8), and a reason the Budget App gave is shown only by the process that received it (A9). On the Budget tab, Slussen shows a prominent top banner leading to that outcome only while it has not yet been seen or while it holds any rejected or Outcome Unknown item; once an all-confirmed outcome has been seen, Slussen shows no top card for it and places only a subtle single-line link at the bottom of the Budget tab to inspect it again (NFR-025).
 
 ### BR-020: A Rejected Transaction Follows the Current Account Mapping
 

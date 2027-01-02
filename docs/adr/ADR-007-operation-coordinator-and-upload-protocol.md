@@ -197,9 +197,10 @@ also when the Operator has moved the Account Mapping since (UC-009 BR-003: a Sen
 the move keeps its Budget Account, and any later send of it goes there), because the Budget App may already hold it
 there and only that Budget Account refuses its reused Import Identifier; the Budget App's refusal of it leaves it
 Unknown, never Rejected (§6 step 7, UC-006 BR-020). Such a retry is an item only of a plan of
-that Budget Account's Budget, also when its Bank Account is now mapped into another Budget, into none, or the plan is
-of the whole Budget while its Bank Account lies elsewhere; every other plan holds no item for it, whichever row of the
-table applies, and the Bank Transaction stays Outcome Unknown (UC-006 BR-007). A plan of a Budget that is not served
+that Budget Account's Budget, also when its Bank Account is now mapped into another Budget or into none (under
+UC-006 BR-002 every Upload Plan covers one whole Budget, so `UPLOAD_PLAN.bank_account_id` is empty); every other plan
+holds no item for it, whichever row of the table applies, and the Bank Transaction stays Outcome Unknown (UC-006
+BR-007). A plan of a Budget that is not served
 holds none, so such a send then waits for the read of UC-003 step 1 to settle it, or for the Operator to serve that
 Budget again. A retry of a Rejected Sent Record goes to the
 Budget Account of the Bank Account's current Account Mapping, also after a move (UC-006 BR-020, O-P2-34 (1)): the

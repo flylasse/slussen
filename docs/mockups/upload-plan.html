@@ -303,7 +303,7 @@
 <p class="sub">What Slussen will write, money first. Confirming it is the only way anything is written to the Budget App.</p>
 <section>
 <h2>The Upload Plan</h2>
-<p class="lede">Adopted from the predecessor: one review per Budget, rows under sticky Budget Account headers, Confirm and Cancel in the footer. Changed: money first, facts only, inside the Budget's tab (UC-006 step 3, BR-002, BR-019).</p>
+<p class="lede">Adopted from the predecessor: one review per Budget, rows under sticky Budget Account headers, Confirm and Cancel in the footer. Changed: Budget-level only (UC-006 BR-002), money first, facts only, inside the Budget's tab (UC-006 step 3, BR-019), with in-place overlay decision sheets that commit on one tap (NFR-024).</p>
 <div class="flow">
 <div class="state" id="awaiting">
 <div class="step-label"><span class="n">UC-006 2–4</span><p><b>The Upload Plan</b>, a view inside the Household tab: money in and out first, then the rows per Budget Account. Leaving it by Back or a tab discards it (BR-019); tapping a row opens its decision.</p></div>
@@ -317,7 +317,7 @@
 </div>
 </div>
 <div class="state" id="bank-account-scope">
-<div class="step-label"><span class="n">UC-006 1 · BR-002</span><p><b>An Upload Plan for one Bank Account.</b></p></div>
+<div class="step-label"><span class="n">UC-006 BR-002 (superseded)</span><p><b>Upload Plans are Budget-level only.</b> Per-Bank-Account Upload Plans were removed; every Upload Plan covers one whole Budget.</p></div>
 <div class="phone">
 <div class="screen-title"><a class="back" href="#leave">‹</a> Upload Plan</div>
 <p class="screen-sub">Kestrel Checking</p>
@@ -344,7 +344,7 @@
 <p class="lede">A row opens its Review Decision or Transfer Decision; the plan is rebuilt in place with a new expiry.</p>
 <div class="flow">
 <div class="state" id="decide-in-plan">
-<div class="step-label"><span class="n">UC-006 A3 · UC-004 A8</span><p><b>Review Decision inside the plan.</b> The sheet opens on top; the plan is rebuilt after the choice.</p></div>
+<div class="step-label"><span class="n">UC-006 A3 · UC-004 A8 · NFR-024</span><p><b>Review Decision inside the plan.</b> The overlay sheet opens in place over the plan; one tap stores the choice, closes the sheet, and rebuilds the plan in place.</p></div>
 <div class="phone">
 <div class="screen-title"><a class="back" href="#leave">‹</a> Upload Plan</div>
 <p class="screen-sub">Household</p>
@@ -355,7 +355,7 @@
 </div>
 </div>
 <div class="state" id="decide-transfer-in-plan">
-<div class="step-label"><span class="n">UC-006 A3 · UC-005</span><p><b>Transfer Decision inside the plan.</b></p></div>
+<div class="step-label"><span class="n">UC-006 A3 · UC-005 · NFR-024</span><p><b>Transfer Decision inside the plan.</b> Opens in place as an overlay sheet; one tap stores the choice, closes the sheet, and rebuilds the plan.</p></div>
 <div class="phone">
 <div class="screen-title"><a class="back" href="#leave">‹</a> Upload Plan</div>
 <p class="screen-sub">Household</p>

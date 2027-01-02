@@ -586,13 +586,13 @@ A movement of money between two of the Operator's Bank Accounts in the same Budg
 
 ### UPLOAD_PLAN
 
-The reviewed statement of exactly what Slussen will write to one Budget, or to one Bank Account's Budget Account, which the Operator confirms or cancels.
+The reviewed statement of exactly what Slussen will write to one Budget, which the Operator confirms or cancels.
 
 | Attribute             | Description                                                                         | Data Type | Length/Precision | Validation Rules                  |
 |-----------------------|-------------------------------------------------------------------------------------|-----------|------------------|-----------------------------------|
 | id                    | Unique identifier                                                                   | Long      | 19               | Primary Key, Sequence             |
 | budget_id             | Budget the plan writes to                                                           | Long      | 19               | Not Null, Foreign Key (BUDGET.id) |
-| bank_account_id       | Bank Account the plan is limited to, empty for a plan for the whole Budget          | Long      | 19               | Optional                          |
+| bank_account_id       | Legacy single-Bank-Account scope, always empty for Budget-scoped Upload Plans       | Long      | 19               | Optional                          |
 | prepared_at           | Time the plan was prepared                                                          | DateTime  | -                | Not Null                          |
 | expires_at            | Time after which confirming the plan writes nothing                                 | DateTime  | -                | Not Null                          |
 | new_count             | Number of transactions the plan creates, a resend of an earlier send included        | Integer   | 10               | Not Null                          |

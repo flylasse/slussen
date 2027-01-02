@@ -9,7 +9,7 @@
 **Trigger:** Operator selects a doubtful Bank Transaction to decide on it  
 **Status:** Approved  
 
-**Requirements:** [FR-009, FR-022, FR-023, FR-024, FR-028, FR-029, FR-038, FR-054, FR-066, NFR-002, NFR-010](../requirements.md)
+**Requirements:** [FR-009, FR-022, FR-023, FR-024, FR-028, FR-029, FR-038, FR-054, FR-066, NFR-002, NFR-010, NFR-024](../requirements.md)
 
 ## Preconditions
 
@@ -18,13 +18,14 @@
 ## Main Success Scenario
 
 1. Operator selects a Bank Transaction with the status Possible Import By Other Path.
-2. Slussen shows the Bank Transaction with its date, payee, amount, Bank Account and the reason it is doubtful, together with the choices Already Present, Import Anyway and Defer.
+2. Slussen opens an overlay over the current list showing the Bank Transaction with its date, payee, amount, Bank Account and the reason it is doubtful, together with the choices Already Present (naming the single resembling Import directly when there is only one), Import Anyway and Defer.
 3. Operator chooses Already Present.
 4. Slussen shows the Imports by an Other Import Path that resemble it (UC-003 BR-007), each with its date, payee, amount and Budget Account.
-5. Operator chooses the Budget App Transaction that is the same as the Bank Transaction.
+5. Operator selects the Budget App Transaction that is the same as the Bank Transaction, without a separate confirmation step.
 6. Slussen stores the Review Decision together with the chosen Budget App Transaction, its Budget Account and its amount.
 7. Slussen gives the Bank Transaction the Transaction Status that follows from the decision (BR-006) and updates the number of Eligible Transactions of the Budget.
 8. Slussen records in the Decision Journal the Operator's decision together with the status Slussen had proposed.
+9. Slussen closes the overlay and shows the Bank Transaction in place in the list with its updated Transaction Status.
 
 ## Alternative Flows
 
@@ -46,10 +47,10 @@
 
 ### A3: Exactly One Resembling Transaction
 
-**Trigger:** Only one Import by an Other Import Path resembles the Bank Transaction (step 4)  
+**Trigger:** Only one Import by an Other Import Path resembles the Bank Transaction (step 3)  
 **Flow:**
 
-1. Slussen takes that Budget App Transaction as the chosen one.
+1. Slussen takes that Budget App Transaction immediately when the Operator chooses Already Present, without opening a second picker step.
 2. Use case continues at step 6.
 
 ### A4: Transaction Needs Review or Its Transfer Counterpart Changed
@@ -65,8 +66,8 @@
 **Trigger:** Operator selects a Bank Transaction with the status Deleted In Budget App, Merged In Budget App or Decision No Longer Holds (step 1)  
 **Flow:**
 
-1. Slussen shows the Bank Transaction with its status and the choice Re-upload, which is off, for Decision No Longer Holds beside the other choices of that status (BR-001).
-2. Operator switches Re-upload on.
+1. Slussen shows the Bank Transaction in the overlay with its status and the choice Re-upload, which is off, for Decision No Longer Holds beside the other choices of that status (BR-001).
+2. Operator chooses Re-upload.
 3. Slussen stores the Review Decision Re-upload.
 4. Use case continues at step 7.
 
@@ -192,3 +193,7 @@ When the Budget App does not refuse a reused Import Identifier, Slussen never se
 ### BR-009: A Decision on a Transfer Leg Decides Its Transfer
 
 On a Transfer Leg that is Needs Review, Possible Import By Other Path or Decision No Longer Holds, the Review Decision decides its whole Transfer (UC-005 BR-013): Import Anyway, or Re-upload where it is offered, lets the Transfer Leg rejoin its Transfer, so that the Transfer goes into the next Upload Plan as one linked transfer; Defer holds the whole Transfer back; Already Present counts the whole Transfer as already in the Budget App, so that neither Transfer Leg is proposed for an Upload Plan. Split (UC-005 A1) is the only way to separate the two Transfer Legs. After Split, each Transfer Leg is decided as an ordinary Bank Transaction (BR-006). A Transfer Leg that Slussen sent and that is Deleted In Budget App or Merged In Budget App offers Re-upload like any other Bank Transaction (A5) and is then sent as a new transaction of its own Budget Account (BR-003), not as a linked transfer; one that is Outcome Unknown and waits for a decision is decided as BR-008 says. While its Transfer is held back, a Transfer Leg offers no Re-upload, and a Re-upload decision it already has gives it no status New and leaves it in no Upload Plan, so that holding never releases one side; the Operator changes the Transfer Decision first (UC-005 BR-007).
+
+### BR-010: In-Place Overlay and Immediate Return
+
+Slussen presents the Review Decision in an overlay over whichever list the Operator is working in (a Bank Account list, a Budget's unified decision list or an Upload Plan) and preserves the list's scroll position. Selecting any complete choice (including Already Present when a single Budget App Transaction resembles the Bank Transaction, or selecting a chosen Budget App Transaction in the picker) stores the decision immediately without a separate save or close action and dismisses the overlay once stored, so that the updated Transaction Status is visible in place on that Bank Transaction. The overlay stays open only while storage or coordination is still running, or to report a refusal with its reason (NFR-023, NFR-024).
