@@ -6,10 +6,10 @@
 **Use Case Name:** Review Transfers  
 **Primary Actor:** Operator  
 **Goal:** Confirm or correct each Transfer between the Operator's own Bank Accounts in one Budget, so that every Transfer arrives in the Budget App as one linked transfer between the intended Budget Accounts  
-**Trigger:** Operator asks to review the Transfers of a Budget  
+**Trigger:** Operator selects a Guessed Transfer or Transfer Leg in a Bank Account list or in a Budget's decision list, or asks to review the Transfers of a Budget  
 **Status:** Approved  
 
-**Requirements:** [FR-029, FR-046, FR-092, FR-052, FR-089, FR-048, FR-049, FR-050, FR-051, FR-021, FR-054, FR-066, NFR-002, NFR-010, NFR-023](../requirements.md)
+**Requirements:** [FR-029, FR-046, FR-092, FR-052, FR-089, FR-048, FR-049, FR-050, FR-051, FR-021, FR-054, FR-066, NFR-002, NFR-010, NFR-023, NFR-024, NFR-025](../requirements.md)
 
 ## Preconditions
 
@@ -17,12 +17,13 @@
 
 ## Main Success Scenario
 
-1. Slussen shows each Transfer of the Budget with its two Budget Accounts, amount, dates and whether both Transfer Legs have arrived, flags every Guessed Transfer and shows the number of Guessed Transfers of the Budget.
+1. Slussen shows each Transfer of the Budget with its two Budget Accounts, amount, dates and whether both Transfer Legs have arrived, flags every Guessed Transfer and shows the number of Guessed Transfers of the Budget. When the Operator starts from a Guessed Transfer or Transfer Leg in a Bank Account list or in the Budget's unified decision list (BR-017), the flow opens directly at step 3 in an overlay over that list.
 2. Operator selects a Transfer.
-3. Slussen shows the proposed other Budget Account and the other Budget Accounts of the same Budget and currency that Slussen fetches and that the Transfer could belong to (BR-014).
+3. Slussen opens an overlay over the current list showing the proposed other Budget Account and the other Budget Accounts of the same Budget and currency that Slussen fetches and that the Transfer could belong to (BR-014).
 4. Operator confirms the Transfer.
 5. Slussen stores the Transfer Decision Confirmed and, for a Guessed Transfer, removes the flag and lowers the number of Guessed Transfers of the Budget.
 6. Slussen records in the Decision Journal the Operator's decision together with the Transfer Slussen had proposed.
+7. Slussen closes the overlay and shows the updated Transfer or Transfer Leg in place in the list.
 
 ## Alternative Flows
 
@@ -47,10 +48,10 @@
 **Trigger:** Operator chooses another Budget Account that Slussen fetches as the other side of the Transfer (step 4)  
 **Flow:**
 
-1. Slussen asks whether to keep this Budget Account as the Funded By of the Bank Account of the Transfer Leg that stays (BR-016) when it is a credit card, or as its Transfer Partner otherwise (BR-006), and proposes an answer that the Operator can change (BR-016).
-2. Operator answers.
+1. Slussen shows the picker of eligible Budget Accounts together with a pre-set toggle asking whether to keep the chosen Budget Account as the Funded By of the Bank Account of the Transfer Leg that stays (BR-016) when it is a credit card, or as its Transfer Partner otherwise (BR-006), defaulting to Slussen's proposal (BR-016).
+2. Operator leaves or changes the toggle and selects the other Budget Account, without a separate save action.
 3. Slussen pairs the Transfer Leg that stays with a Bank Transaction in the Bank Account mapped to the chosen Budget Account that has the opposite amount and lies within the transfer pairing days: one that has not been uploaded and belongs to no other Transfer, or one that it takes from a Transfer without a Transfer Decision (BR-016); when that Bank Account holds no Bank Transaction with that amount within those days, the Transfer becomes a Lonely Transfer towards the chosen Budget Account.
-4. Slussen stores the Transfer Decision Budget Account Chosen, removes the Guessed Transfer flag, detects Transfers again for a Bank Transaction that the choice released (BR-016) and, when the Operator agreed, sets the Funded By or the Transfer Partner of the Bank Account and records the change in the Decision Journal.
+4. Slussen stores the Transfer Decision Budget Account Chosen, removes the Guessed Transfer flag, detects Transfers again for a Bank Transaction that the choice released (BR-016) and, when the toggle is on, sets the Funded By or the Transfer Partner of the Bank Account and records the change in the Decision Journal.
 5. Use case continues at step 6.
 
 ### A4: Lonely Transfer
@@ -101,9 +102,9 @@
 **Trigger:** A Transfer Leg of the selected Transfer is Needs Review or Possible Import By Other Path and has no Review Decision, or is Decision No Longer Holds (step 2)  
 **Flow:**
 
-1. Slussen shows the Transfer as waiting for the Operator's Review Decision on that Transfer Leg, with the reason it is doubtful (BR-013).
+1. Slussen shows the Transfer in the overlay as waiting for the Operator's Review Decision on that Transfer Leg, with the reason it is doubtful (BR-013), offering the choices of UC-004 directly in place beside Split without leaving the list.
 2. Operator decides on that Transfer Leg (UC-004), or splits the Transfer as A1 describes.
-3. Use case continues at step 2.
+3. Use case continues at step 6.
 
 ### A10: Other Side Already Decided or Uploaded
 
@@ -203,3 +204,7 @@ A Transfer that has a Transfer Decision (Confirmed, Split, Held or Budget Accoun
 ### BR-016: Choosing Another Budget Account
 
 When the Operator chooses another Budget Account (A3), one Transfer Leg of the Transfer stays and its other side is replaced: the one Transfer Leg of a Lonely Transfer; otherwise, for a Card Payment, the Transfer Leg in the credit card Bank Account, or the inflow when both sides are credit card Bank Accounts, and for a Bank Transfer the outflow. The question of A3 concerns the Bank Account of the Transfer Leg that stays. Slussen proposes keeping the answer when the Operator chooses the Budget Account Slussen proposed, or answers a first Card Payment for which Slussen proposed none (A8), and proposes not keeping it when the Operator chooses another Budget Account than the one Slussen proposed; only the Operator's answer sets a Funded By or a Transfer Partner. The Bank Transactions that could be the other side are those of the Bank Account mapped to the chosen Budget Account that have the opposite amount and are dated within the transfer pairing days of the Transfer Leg that stays (BR-002), and are no Cash Position Move (UC-003 BR-022; S-B-132). Among them Slussen pairs first with the Transfer's own other Transfer Leg; then with one that has not been uploaded (BR-008) and belongs to no Transfer; then with one that is a Transfer Leg of a Transfer that has no Transfer Decision and none of whose Transfer Legs has been uploaded, which it takes from that Transfer; among several of the same kind it takes the one with the nearest booked date, then the one Slussen received first (BR-003). A Transfer that loses a Transfer Leg this way is dissolved, and Slussen detects Transfers again for its other Transfer Leg, and for a Transfer Leg the choice released from the selected Transfer, as for any other Bank Transaction (BR-002), from stored data and before any Upload Plan is prepared, also when Slussen stops in between (UC-009 BR-015). When there is at least one and Slussen can pair with none of them, because each has been uploaded or is a Transfer Leg of another Transfer that has a Transfer Decision or one of whose Transfer Legs has been uploaded, Slussen refuses the choice (A10): a Lonely Transfer towards the chosen Budget Account would write there what was already written or what that other Transfer writes. Only when there is none does the Transfer become a Lonely Transfer towards the chosen Budget Account.
+
+### BR-017: In-Place Transfer Decisions and Unified Decision List
+
+The Operator can open and take a Transfer Decision in an overlay directly from any Transfer Leg or Guessed Transfer in a Bank Account list, from the Budget's unified "Waiting for your decision" list (which brings together doubtful Bank Transactions and Guessed Transfers of that Budget), or from an Upload Plan, without leaving that list or losing its scroll position. Selecting a complete choice (Confirm, Split, Hold back, or a Budget Account in the picker of A3) stores the decision immediately without a separate save or close action and dismisses the overlay once stored (NFR-024). When 0 Transfers wait for a decision in a Budget, no separate Transfers banner is shown on the Budget tab (NFR-025). The full Transfers view remains reachable from the Budget tab's quiet secondary link so that decided, held, split and past Transfers can still be inspected or changed before Upload.

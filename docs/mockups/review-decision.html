@@ -289,7 +289,7 @@
 <p class="sub">One sheet for every doubtful Bank Transaction. Every decision can be changed until Upload and is recorded in the Decision Journal with the status Slussen had proposed.</p>
 <section>
 <h2>Review Decisions</h2>
-<p class="lede">Adopted from the predecessor: the decision chips Already Present, Import Anyway and Defer next to the doubtful row. Changed: the decision opens in a sheet that states why the transaction is doubtful, offers exactly the choices of UC-004 BR-001 for its Transaction Status, and says what each choice does to the next Upload Plan.</p>
+<p class="lede">Adopted from the predecessor: the decision chips Already Present, Import Anyway and Defer next to the doubtful row. Changed: the decision opens in place as an overlay sheet over the list (preserving scroll position), states why the transaction is doubtful, offers exactly the choices of UC-004 BR-001, and stores on one tap with immediate close (UC-004 BR-010, NFR-024).</p>
 <div class="flow">
 <div class="state" id="possible-import">
 <div class="step-label"><span class="n">UC-004 1–3, A1, A2</span><p><b>Deciding on a Possible Import By Other Path.</b> The reason it is doubtful is stated; the three choices of UC-004 BR-001.</p></div>
@@ -303,18 +303,18 @@
 </div>
 </div>
 <div class="state" id="choose-resembling">
-<div class="step-label"><span class="n">UC-004 4–5</span><p><b>Already Present names one transaction.</b> When several Imports resemble it, the Operator picks it from a list with date, payee, amount and Budget Account (UC-004 BR-002).</p></div>
+<div class="step-label"><span class="n">UC-004 4–5 · NFR-024</span><p><b>Already Present names one transaction.</b> When several Imports resemble it, tapping a row in the overlay list immediately stores Already Present with that Budget App Transaction and closes the overlay (no extra save or close tap).</p></div>
 <div class="phone">
 <div class="screen-title"><a class="back" href="bank-account.html#checking">‹</a> Kestrel Checking</div>
 <p class="screen-sub">Household · Review Decision</p>
 <div class="body">
-<div class="ghost"><div class="txrow"><span class="d">10-14</span> <span class="p">Riverside Apothecary</span> <span class="amt">−18.60</span><div class="stc"><span class="chip amber">Possible Import By Other Path</span></div></div><div class="txrow"><span class="d">10-13</span> <span class="p">Card purchase</span> <span class="amt">−12.00</span><div class="stc"><span class="chip amber">Needs Review</span></div></div><div class="txrow"><span class="d">10-14</span> <span class="p">Corner Grocer</span> <span class="amt">−64.18</span><div class="stc"><span class="chip green">New</span></div></div></div><div class="sheet blue"><div class="grab"></div><h4>Which Budget App Transaction is the same?</h4><p class="ctx">Riverside Apothecary · −18.60 · 2026-10-14 · Kestrel Checking</p><div class="pick sel"><span class="radio"></span> <span><span class="nm">Riverside Apothecary · −18.60</span> <span class="meta">2026-10-13 · Budget Account Checking · Other Import Path</span></span></div><div class="pick"><span class="radio"></span> <span><span class="nm">RIVERSIDE APOTH · −18.60</span> <span class="meta">2026-10-18 · Budget Account Checking · Other Import Path</span></span></div><a class="cta" href="#decided">This one is the same</a></div>
+<div class="ghost"><div class="txrow"><span class="d">10-14</span> <span class="p">Riverside Apothecary</span> <span class="amt">−18.60</span><div class="stc"><span class="chip amber">Possible Import By Other Path</span></div></div><div class="txrow"><span class="d">10-13</span> <span class="p">Card purchase</span> <span class="amt">−12.00</span><div class="stc"><span class="chip amber">Needs Review</span></div></div><div class="txrow"><span class="d">10-14</span> <span class="p">Corner Grocer</span> <span class="amt">−64.18</span><div class="stc"><span class="chip green">New</span></div></div></div><div class="sheet blue"><div class="grab"></div><h4>Which Budget App Transaction is the same?</h4><p class="ctx">Tap a row to store Already Present and close</p><a class="pick" href="#decided"><span class="radio"></span> <span><span class="nm">Riverside Apothecary · −18.60</span> <span class="meta">2026-10-13 · Budget Account Checking · Other Import Path</span></span></a><a class="pick" href="#decided"><span class="radio"></span> <span><span class="nm">RIVERSIDE APOTH · −18.60</span> <span class="meta">2026-10-18 · Budget Account Checking · Other Import Path</span></span></a></div>
 </div>
 <div class="nav"><a class="tab" href="overview.html"><span class="ic">◎</span> Overview</a> <a class="tab on" href="budget.html#household"><span class="cur">USD</span> Household<span class="bdg ">9</span></a> <a class="tab" href="budget.html#summer-house"><span class="cur">EUR</span> Summer House<span class="bdg warn">!</span></a> <a class="tab" href="budget.html#care-fund"><span class="cur">USD</span> Care Fund</a> <a class="tab" href="settings.html"><span class="ic">⚙</span> Settings</a></div>
 </div>
 </div>
 <div class="state" id="one-resembling">
-<div class="step-label"><span class="n">UC-004 A3</span><p><b>Exactly one resembling transaction</b> is taken as the chosen one.</p></div>
+<div class="step-label"><span class="n">UC-004 A3 · NFR-024</span><p><b>Exactly one resembling transaction</b>: tapping Already Present stores it immediately and closes the overlay (no extra confirmation step).</p></div>
 <div class="phone">
 <div class="screen-title"><a class="back" href="bank-account.html#checking">‹</a> Kestrel Checking</div>
 <p class="screen-sub">Household · Review Decision</p>
@@ -325,7 +325,7 @@
 </div>
 </div>
 <div class="state" id="decided">
-<div class="step-label"><span class="n">UC-004 6–8</span><p><b>After the decision</b>: the status follows it (UC-004 BR-006), the Budget's counts update, and the decision goes into the Decision Journal with the status Slussen had proposed.</p></div>
+<div class="step-label"><span class="n">UC-004 6–9 · BR-010</span><p><b>After the decision</b>: the overlay closes automatically to the same list position, the updated status chip is immediately visible, Budget counts update, and the decision goes into the Decision Journal with the status Slussen had proposed.</p></div>
 <div class="phone">
 <div class="screen-title"><a class="back" href="bank-account.html#checking">‹</a> Kestrel Checking</div>
 <p class="screen-sub">Household</p>
