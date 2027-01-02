@@ -220,14 +220,30 @@ object UploadTexts {
     /** A plan of clearings alone stores no Sent Record: when it was prepared. */
     fun prepared(at: String) = "prepared $at"
 
-    /** UC-006 step 1 (`budget.html`): the entry of a Budget tab. */
-    fun entry(eligible: Int, firstUploadMatching: Boolean): String = when {
-        firstUploadMatching -> "Review Upload Plan · Uploads wait for First Upload Matching"
-        else -> "Review Upload Plan · Eligible $eligible"
+    /**
+     * UC-006 step 1, BR-002 (`budget.html#household`): the Upload action of a Budget tab with its [eligible] Eligible
+     * Transactions, or the [counterparts] Transfer Counterparts it would mark Cleared alone; null while there is neither.
+     */
+    fun entry(eligible: Int, counterparts: Int): String? = when {
+        eligible > 0 -> "Upload $eligible…"
+        counterparts > 0 -> "Mark ${Texts.count(counterparts, "Transfer Counterpart", "Transfer Counterparts")} Cleared…"
+        else -> null
     }
 
-    /** BR-019: the outcome of the latest confirmed plan of the Budget, read back. */
-    const val LAST_OUTCOME = "Outcome of the last Upload ›"
+    /** UC-006 BR-002: in place of the Upload action while there is nothing to upload. */
+    const val NOTHING_TO_UPLOAD = "Nothing to upload"
+
+    // UC-006 BR-019: The Budget tab shows a prominent top banner leading to the outcome while it holds any rejected or Outcome Unknown item.
+    /** The banner of an [outcome] that still asks for attention, with how many items do; null once none does. */
+    fun problem(outcome: slussen.core.upload.UploadOutcome): String? {
+        val rejected = outcome.items.count { it.second == slussen.core.upload.ReadBackOutcome.Rejected }
+        val unknown = outcome.items.count { it.second == slussen.core.upload.ReadBackOutcome.Unknown }
+        if (rejected == 0 && unknown == 0) return null
+        return "Last Upload · " + listOfNotNull("$rejected not written".takeIf { rejected > 0 }, "$unknown Outcome Unknown".takeIf { unknown > 0 }).joinToString(", ") + " ›"
+    }
+
+    /** BR-019: the quiet link to the [outcome] of the latest confirmed plan of the Budget, read back. */
+    fun lastUpload(outcome: slussen.core.upload.UploadOutcome, formats: Formats) = "Last Upload · ${formats.date(outcome.confirmedAt ?: outcome.plan.preparedAt)} ›"
 
     /** UC-006 BR-005: shown on every other screen while the Upload is being written. */
     fun writingBanner(app: String) = "An Upload is being written to $app · setup is paused until the Upload is written"

@@ -39,20 +39,25 @@ class Formats(val zone: ZoneId) {
 
     /**
      * A time as the balance and status lines show it (UX-08, `budget.html#household`): the time alone on the day of
-     * [now], with the day earlier in the same year ("10-13 18:40"), and with the whole date before that.
+     * [now], with the day while that is unambiguous ("10-13 18:40", see [dayAlone]), and with the whole date before that.
      */
     fun moment(instant: Instant, now: Instant): String {
         val at = instant.atZone(zone)
         val today = now.atZone(zone)
         return when {
             at.toLocalDate() == today.toLocalDate() -> time.format(at)
-            at.year == today.year -> dayAndTime.format(at)
+            dayAlone(at.toLocalDate(), today.toLocalDate()) -> dayAndTime.format(at)
             else -> dateTime.format(at)
         }
     }
 
-    /** A date as the list of a Bank Account shows it: the day alone in the year of [today] ("10-14"), the whole date otherwise. */
-    fun day(date: LocalDate, today: LocalDate): String = if (date.year == today.year) dayOfYear.format(date) else this.date.format(date)
+    /** A date as the list of a Bank Account shows it: the day alone while that is unambiguous ("10-14", see [dayAlone]), the whole date otherwise. */
+    fun day(date: LocalDate, today: LocalDate): String = if (dayAlone(date, today)) dayOfYear.format(date) else this.date.format(date)
+
+    // UC-008 BR-014: Dates omit the year when unambiguous within the current or recent period and show the full year for older dates.
+    /** In the year of [today], or less than a year before it, where each day of the year comes once: late December stays short in January. */
+    private fun dayAlone(date: LocalDate, today: LocalDate): Boolean =
+        date.year == today.year || (date.isBefore(today) && date.isAfter(today.minusYears(1)))
 
     /** A whole date ("2026-10-14"). */
     fun date(date: LocalDate): String = this.date.format(date)

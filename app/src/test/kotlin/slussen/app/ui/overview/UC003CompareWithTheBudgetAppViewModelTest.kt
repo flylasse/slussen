@@ -159,7 +159,9 @@ class UC003CompareWithTheBudgetAppViewModelTest {
         assertEquals(ready, after.budgetAppLine.button)
         assertEquals("$name · read 14:00", after.budgetAppLine.status)
         assertNull(after.budgetAppLine.remedy)
-        assertEquals("Statuses as of 14:00", after.budgets.single { it.name == "Household" }.statuses)
+        // NFR-025: said once for the Budgets that share it.
+        assertEquals("Statuses as of 14:00", after.statuses)
+        assertNull(after.budgets.single { it.name == "Household" }.statuses)
         assertNull(after.budgets.single { it.name == "Household" }.readAgainNote)
         assertEquals(0, slice.feeds.fetches)
     }
@@ -225,7 +227,8 @@ class UC003CompareWithTheBudgetAppViewModelTest {
         )
         assertEquals("Eligible 0 · waiting for a decision 0 · not compared yet 1", household.counts)
         assertEquals("Read $name again to bring them up to date; nothing else is needed.", household.readAgainNote)
-        assertEquals("Statuses as of 16:00", ui.budgets.single { it.name == "Summer House" }.statuses)
+        assertEquals("Statuses as of 16:00", ui.statuses)
+        assertNull(ui.budgets.single { it.name == "Summer House" }.statuses)
     }
 
     @Test
@@ -358,7 +361,7 @@ class UC003CompareWithTheBudgetAppViewModelTest {
 
         val ui = viewModel.state.value!!
         assertEquals("$name · read 14:00", ui.budgetAppLine.status)
-        assertEquals("Statuses as of 14:00", ui.budgets.single { it.name == "Household" }.statuses)
+        assertEquals("Statuses as of 14:00", ui.statuses)
         assertEquals(ready, ui.budgetAppLine.button)
     }
 
@@ -480,7 +483,8 @@ class UC003CompareWithTheBudgetAppViewModelTest {
         tab.readAgain()
         assertEquals("$name read 14:00 · statuses as of 14:00", tab.state.value!!.budgetAppLine.result!!.text)
         assertEquals("$name · read 14:00", tab.state.value!!.budgetAppLine.status)
-        assertEquals("Statuses as of 14:00", tab.state.value!!.statuses)
+        assertEquals("Bank Accounts · $name read 14:00", tab.state.value!!.listTimes)
+        assertNull(tab.state.value!!.statuses)
 
         slice.clock.advance(Duration.ofHours(2))
         stored(checking, firstSeenAt = slice.clock.instant())
@@ -499,7 +503,7 @@ class UC003CompareWithTheBudgetAppViewModelTest {
             ui.notComparedYet,
         )
         assertEquals("Read $name again to bring them up to date; nothing else is needed.", ui.readAgainNote)
-        assertEquals(listOf("Checking", "Not compared yet: 1"), ui.bankAccounts.single().chips.map { it.text })
+        assertEquals(listOf("Not compared yet 1"), ui.bankAccounts.single().chips.map { it.text })
         assertEquals(0, slice.feeds.fetches)
     }
 }

@@ -99,4 +99,6 @@ class UiServices(
     val budgetAppRefusesReusedImportIdentifier: Boolean = true,
     /** Whether the Budget App links transfers, declared by its part (UC-006 BR-009, A10). */
     val budgetAppLinksTransfers: Boolean = true,
+    /** UC-015 step 2: places a text on the device's clipboard; false when the device does not take it (A4). */
+    val copyText: (String) -> Boolean = { false },
 )

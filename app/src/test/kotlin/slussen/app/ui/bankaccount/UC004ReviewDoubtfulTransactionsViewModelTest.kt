@@ -59,6 +59,12 @@ class UC004ReviewDoubtfulTransactionsViewModelTest {
 
     private fun BankAccountViewModel.review(): ReviewUi = state.value.ui!!.sheet!!.review!!
 
+    /** BR-010: a decision stored closed the overlay, and the list says what it came to. */
+    private fun BankAccountViewModel.closedWith(): String? {
+        assertNull(state.value.ui!!.sheet)
+        return state.value.answer
+    }
+
     private fun ReviewUi.line(name: String): String = lines.single { it.name == name }.text
 
     private fun BankAccountViewModel.statusOf(name: String): String =
@@ -78,12 +84,15 @@ class UC004ReviewDoubtfulTransactionsViewModelTest {
         val review = screen.review()
 
         assertEquals("Resembles an Import by another importer in Checking; not proof of a duplicate", review.line("Why it is doubtful"))
-        assertEquals(listOf("Already Present…", "Import Anyway", "Defer"), review.choices.map { it.title })
-        assertEquals("Pick the same Budget App Transaction; it is then Already In Budget App and never sent.", review.choices[0].effect)
+        assertEquals(listOf("Already Present", "Import Anyway", "Defer"), review.choices.map { it.title })
+        assertEquals(
+            "The same as Riverside Apoth. · −18.60 · 2026-10-14 · Budget Account Checking · Other Import Path. It is then Already In Budget App and never sent.",
+            review.choices[0].effect,
+        )
         assertEquals("Eligible for a later Upload Plan as a new transaction.", review.choices[1].effect)
         assertEquals("Held back, Deferred, until you change it.", review.choices[2].effect)
         assertNull(review.clear)
-        assertNull(review.reUpload)
+        assertNull(review.split)
         assertNull(review.answer)
         assertTrue(review.enabled)
         val sheet = screen.state.value.ui!!.sheet!!
@@ -92,8 +101,8 @@ class UC004ReviewDoubtfulTransactionsViewModelTest {
     }
 
     @Test
-    @UseCase(id = "UC-004", scenario = "A3: Exactly One Resembling Transaction", businessRules = ["BR-002", "BR-005", "BR-006"])
-    @DisplayName("A3, steps 6-8 (#one-resembling, #decided): with exactly one resembling Import, Already Present shows it before anything is stored; Store Already Present stores it, answers at the control with the status that follows, shows it in the list and records it in the Decision Journal")
+    @UseCase(id = "UC-004", scenario = "A3: Exactly One Resembling Transaction", businessRules = ["BR-002", "BR-005", "BR-006", "BR-010"], requirements = ["NFR-024"])
+    @DisplayName("A3, steps 6-9 (#one-resembling, #decided): with exactly one resembling Import, which its choice names, one tap on Already Present stores it, closes the overlay, shows the new status in the list and records it in the Decision Journal")
     fun alreadyPresentWithTheOnlyResemblingImport() {
         compared()
         val screen = checking(open = "possible")
@@ -101,19 +110,12 @@ class UC004ReviewDoubtfulTransactionsViewModelTest {
 
         screen.choose(ReviewChoice.AlreadyPresent)
 
-        val chooser = screen.review().chooser!!
-        assertEquals("The only resembling Import:", chooser.question)
-        assertEquals(listOf("Riverside Apoth. · −18.60 · 2026-10-14 · Budget Account Checking · Other Import Path"), chooser.options.map { it.text })
-        assertEquals("Store Already Present", chooser.confirm)
-        assertEquals(TransactionStatus.PossibleImportByOtherPath, stored("possible"))
-
-        screen.chooseTransaction(chooser.options.single().reference)
-
-        assertEquals("Review Decision stored: Already Present · Transaction Status now Already In Budget App", screen.review().answer)
-        assertNull(screen.review().chooser)
+        assertEquals("Review Decision stored: Already Present · Transaction Status now Already In Budget App", screen.closedWith())
         assertEquals("Already In Budget App", screen.statusOf("possible"))
         assertEquals(TransactionStatus.AlreadyInBudgetApp, stored("possible"))
         assertEquals(journaled + 1, decisionsJournaled())
+        screen.open(key("possible"))
+        assertNull(screen.state.value.answer)
         assertTrue(screen.review().line("Current Review Decision").startsWith("Already Present, made "))
     }
 
@@ -134,7 +136,7 @@ class UC004ReviewDoubtfulTransactionsViewModelTest {
         val chooser = screen.review().chooser!!
         assertEquals("Which Budget App Transaction is the same?", chooser.question)
         assertEquals(2, chooser.options.size)
-        assertEquals("This one is the same", chooser.confirm)
+        assertEquals("Already Present…", screen.review().choices.first().title)
         screen.cancelChoosing()
         assertNull(screen.review().chooser)
         assertEquals(TransactionStatus.PossibleImportByOtherPath, stored("possible"))
@@ -162,7 +164,7 @@ class UC004ReviewDoubtfulTransactionsViewModelTest {
 
         screen.choose(ReviewChoice.ImportAnyway)
 
-        assertEquals("Review Decision stored: Import Anyway · Transaction Status now New", screen.review().answer)
+        assertEquals("Review Decision stored: Import Anyway · Transaction Status now New", screen.closedWith())
         assertEquals(TransactionStatus.New, stored("no-reference-1"))
         assertEquals("New", screen.statusOf("no-reference-1"))
     }
@@ -187,34 +189,36 @@ class UC004ReviewDoubtfulTransactionsViewModelTest {
 
         screen.clearDecision()
 
-        assertEquals("Review Decision cleared · Transaction Status now Needs Review", screen.review().answer)
+        assertEquals("Review Decision cleared · Transaction Status now Needs Review", screen.closedWith())
         assertEquals(TransactionStatus.NeedsReview, stored("unsupported"))
+        screen.open(key("unsupported"))
         assertNull(screen.review().clear)
     }
 
     @Test
     @UseCase(id = "UC-004", scenario = "A5: Re-upload a Deleted Transaction", businessRules = ["BR-003"])
-    @DisplayName("A5 (#reupload): a Deleted In Budget App Bank Transaction offers Re-upload, off; switched on it is New, switched off again it is Deleted In Budget App")
-    fun reUploadIsSwitchedOnAndOff() {
+    @DisplayName("A5 (#reupload): a Deleted In Budget App Bank Transaction offers Re-upload, one tap; it is then New, and cleared again it is Deleted In Budget App")
+    fun reUploadIsChosenAndCleared() {
         compared()
         val screen = checking(open = "deleted")
 
-        val off = screen.review().reUpload!!
-        assertFalse(off.on)
+        val choice = screen.review().choices.single()
+        assertEquals("Re-upload", choice.title)
         assertEquals(
-            "Re-upload · off; switch it on to send it again as a new transaction, inside the Upload Window. Check the Budget App first: " +
+            "Sent again as a new transaction under a new Import Identifier, inside the Upload Window. Check the Budget App first: " +
                 "one still there under another date would be there twice.",
-            off.text,
+            choice.effect,
         )
-        assertTrue(screen.review().choices.isEmpty())
+        assertNull(screen.review().clear)
 
-        screen.switchReUpload(on = true)
-        assertEquals("Review Decision stored: Re-upload · Transaction Status now New", screen.review().answer)
-        assertTrue(screen.review().reUpload!!.on)
+        screen.choose(ReviewChoice.ReUpload)
+        assertEquals("Review Decision stored: Re-upload · Transaction Status now New", screen.closedWith())
         assertEquals(TransactionStatus.New, stored("deleted"))
 
-        screen.switchReUpload(on = false)
-        assertEquals("Review Decision cleared · Transaction Status now Deleted In Budget App", screen.review().answer)
+        screen.open(key("deleted"))
+        assertTrue(screen.review().choices.isEmpty())
+        screen.clearDecision()
+        assertEquals("Review Decision cleared · Transaction Status now Deleted In Budget App", screen.closedWith())
         assertEquals(TransactionStatus.DeletedInBudgetApp, stored("deleted"))
     }
 
@@ -241,7 +245,6 @@ class UC004ReviewDoubtfulTransactionsViewModelTest {
         assertTrue(review.line("Current Review Decision").startsWith("Re-upload, made "))
         assertTrue(review.choices.isEmpty())
         assertNull(review.clear)
-        assertNull(review.reUpload)
     }
 
     @Test
@@ -256,11 +259,12 @@ class UC004ReviewDoubtfulTransactionsViewModelTest {
         assertEquals("Never uploaded: Slussen could not read what to send. If you want it in Example Budget App, type it in there.", screen.review().line("Uploaded"))
         screen.choose(ReviewChoice.Defer)
 
-        assertEquals("Review Decision stored: Defer · now Deferred", screen.review().answer)
+        assertEquals("Review Decision stored: Defer · now Deferred", screen.closedWith())
         assertEquals(UnreadableTransactionStatus.Deferred, slice.importStatusStore.unreadableTransactions.single().status)
+        screen.open(TransactionKey(unreadable = true, id = 4900))
         assertTrue(screen.review().choices.isEmpty())
         screen.clearDecision()
-        assertEquals("Review Decision cleared · now Needs Review", screen.review().answer)
+        assertEquals("Review Decision cleared · now Needs Review", screen.closedWith())
         assertEquals(UnreadableTransactionStatus.NeedsReview, slice.importStatusStore.unreadableTransactions.single().status)
     }
 
@@ -331,10 +335,10 @@ class UC004ReviewDoubtfulTransactionsViewModelTest {
         gate.complete(Unit)
         runBlocking { reading.join() }
 
-        assertNull(screen.review().pending)
-        assertEquals("Review Decision stored: Import Anyway · Transaction Status now New", screen.review().answer)
+        assertEquals("Review Decision stored: Import Anyway · Transaction Status now New", screen.closedWith())
         assertEquals(TransactionStatus.New, stored("possible"))
 
+        screen.open(key("possible"))
         slice.coordinatorStore.mode = CoordinatorMode.Uploading
         screen.choose(ReviewChoice.Defer)
         assertEquals("Not stored: unavailable while an Upload is being written; setup is paused until the Upload is written.", screen.review().answer)
@@ -343,33 +347,25 @@ class UC004ReviewDoubtfulTransactionsViewModelTest {
 
     @Test
     @UseCase(id = "UC-004", scenario = "Main Success Scenario", businessRules = ["BR-006"])
-    @DisplayName("Step 7 (#decided): the counts that wait for a decision lead to where it is taken: the Overview to the Budget, the Budget tab to its Bank Accounts and Transfers, a Bank Account card to its own screen; a decision lowers them")
+    @DisplayName("Step 7 (#decided): the counts that wait for a decision lead to where it is taken: the Overview to the Budget, whose tab has one entry to all of them; a decision lowers them")
     fun theCountsLeadToWhereTheDecisionIsTaken() {
         compared()
         val household = runBlocking { slice.connectionStore.budgets().single { it.name == "Household" }.id }
         fun tab() = BudgetViewModel(fixture.services, household).also { it.load() }.state.value!!
 
-        assertEquals(
-            "8 transactions wait for your decision: open a Bank Account below to decide on its own, and the Transfers for the Guessed Transfers.",
-            tab().decide,
-        )
-        // Review B6 F8: a card counts only what its Bank Account screen decides, and leads to the Transfers for its Guessed Transfers.
-        // S-B-137: the whole card leads there, and its chips say what waits.
+        assertEquals(slussen.app.ui.WaitingEntryUi("Waiting for your decision · 8", "including Guessed Transfers: 2"), tab().waiting)
         fun chips(name: String) = tab().bankAccounts.single { it.name == name }.chips.map { it.text }
-        fun toTransfers(name: String) = tab().bankAccounts.single { it.name == name }.inTransfers
-        val checking = chips("Kestrel Checking")
-        assertEquals(listOf("Waiting for a decision: 5", "Guessed Transfer 1", "Not compared yet: 1"), checking.drop(2))
-        assertEquals("Decide in the Transfers ›", toTransfers("Kestrel Checking"))
-        assertEquals(listOf("Guessed Transfer 2"), chips("Pinecrest Rewards Card").filterNot { it.startsWith("Eligible") }.drop(1))
-        assertEquals("Decide in the Transfers ›", toTransfers("Pinecrest Rewards Card"))
+        assertEquals(listOf("Eligible 3", "Waiting 5", "Guessed Transfer 1", "Not compared yet 1"), chips("Kestrel Checking"))
+        assertEquals(listOf("Guessed Transfer 2"), chips("Pinecrest Rewards Card").filterNot { it.startsWith("Eligible") })
         assertTrue(chips("Kestrel Reserve").none { it.startsWith("Waiting") || it.startsWith("Guessed") })
-        assertNull(toTransfers("Kestrel Reserve"))
         val overview = OverviewViewModel(fixture.services).also { it.load() }
-        assertEquals("Waiting for your decision: open Household to decide.", overview.state.value!!.budgets.single { it.name == "Household" }.decide)
+        assertTrue(overview.state.value!!.budgets.single { it.name == "Household" }.waits)
+        assertFalse(overview.state.value!!.budgets.single { it.name == "Care Fund" }.waits)
 
         checking(open = "possible").choose(ReviewChoice.ImportAnyway)
 
-        assertTrue("Waiting for a decision: 4" in chips("Kestrel Checking"))
+        assertTrue("Waiting 4" in chips("Kestrel Checking"))
+        assertEquals("Waiting for your decision · 7", tab().waiting!!.title)
     }
 
     private fun holdTheLane(): Pair<CompletableDeferred<Unit>, kotlinx.coroutines.Job> {
@@ -382,7 +378,7 @@ class UC004ReviewDoubtfulTransactionsViewModelTest {
 
     @Test
     @UseCase(id = "UC-004", scenario = "A6: Change or Clear an Earlier Decision", businessRules = ["BR-005"])
-    @DisplayName("NFR-023 (review B6 F1): while a decision is on its way its sheet cannot be closed and no other line opens, and it says why; its answer lands on its own line only, also when the Operator left the screen meanwhile and comes back")
+    @DisplayName("NFR-023 (review B6 F1): while a decision is on its way its sheet cannot be closed and no other line opens, and it says why; once stored it closes by itself with the answer on the list, also when the Operator left the screen meanwhile and comes back")
     fun aSheetIsNotLeftWhileItsDecisionIsOnItsWay() {
         compared()
         val screen = checking(open = "possible")
@@ -398,25 +394,22 @@ class UC004ReviewDoubtfulTransactionsViewModelTest {
         assertFalse(screen.state.value.ui!!.sheet!!.canLeave)
         gate.complete(Unit)
         runBlocking { job.join() }
-        assertEquals("Review Decision stored: Import Anyway · Transaction Status now New", screen.review().answer)
-        assertTrue(screen.state.value.ui!!.sheet!!.canLeave)
+        assertEquals("Review Decision stored: Import Anyway · Transaction Status now New", screen.closedWith())
         assertEquals(TransactionStatus.NeedsReview, stored("no-reference-1"))
 
-        // Left while the decision runs, the screen comes back to that line with its answer.
+        // Left while the decision runs, the screen comes back to the list with its answer.
         screen.open(key("no-reference-1"))
-        val noReference = screen.openTitle()
         val (gate2, job2) = holdTheLane()
         screen.choose(ReviewChoice.Defer)
         screen.left()
         gate2.complete(Unit)
         runBlocking { job2.join() }
         screen.load()
-        assertEquals(noReference, screen.openTitle())
-        assertEquals("Review Decision stored: Defer · Transaction Status now Deferred", screen.review().answer)
-        // Coming back after a call that had ended before leaving opens the list, as before.
+        assertEquals("Review Decision stored: Defer · Transaction Status now Deferred", screen.closedWith())
+        // Coming back after a call that had ended before leaving opens the plain list, as before.
         screen.left()
         screen.load()
-        assertNull(screen.openTitle())
+        assertNull(screen.closedWith())
     }
 
     /** Kestrel Checking −500.00 and Kestrel Reserve +500.00, the Bank Transfer of the scenario, held back by the Operator. */
@@ -438,7 +431,6 @@ class UC004ReviewDoubtfulTransactionsViewModelTest {
 
         assertEquals(TransactionStatus.PossibleImportByOtherPath, stored("leg-out"))
         assertEquals(listOf(ReviewChoice.AlreadyPresent, ReviewChoice.ImportAnyway, ReviewChoice.Defer), review.choices.map { it.choice })
-        assertNull(review.reUpload)
         assertEquals(
             "This Transfer Leg stays in no Upload Plan while you hold its Transfer back; this decision applies once you change that Transfer Decision.",
             review.choices.single { it.choice == ReviewChoice.ImportAnyway }.effect,
@@ -448,7 +440,7 @@ class UC004ReviewDoubtfulTransactionsViewModelTest {
 
     @Test
     @UseCase(id = "UC-004", scenario = "A5: Re-upload a Deleted Transaction", businessRules = ["BR-009"])
-    @DisplayName("BR-009 (review B6 F2): a Transfer Leg that is Deleted In Budget App offers Re-upload as a new transaction of its own Budget Account, not as a linked transfer; once its Transfer is held back, a Re-upload it has is not shown as on and nothing is offered but clearing")
+    @DisplayName("BR-009 (review B6 F2): a Transfer Leg that is Deleted In Budget App offers Re-upload as a new transaction of its own Budget Account, not as a linked transfer; once its Transfer is held back, nothing is offered but clearing")
     fun aDeletedTransferLegIsReUploadedAsANewTransaction() {
         compared()
         runBlocking {
@@ -461,18 +453,17 @@ class UC004ReviewDoubtfulTransactionsViewModelTest {
 
         assertEquals(TransactionStatus.DeletedInBudgetApp, stored("leg-out"))
         assertEquals(
-            "Re-upload · off; switch it on to send it again as a new transaction of its own Budget Account, not as a linked transfer, inside the Upload Window. " +
+            "Sent again as a new transaction of its own Budget Account, not as a linked transfer, inside the Upload Window. " +
                 "Check the Budget App first: one still there under another date would be there twice.",
-            screen.review().reUpload!!.text,
+            screen.review().choices.single { it.choice == ReviewChoice.ReUpload }.effect,
         )
-        screen.switchReUpload(on = true)
+        screen.choose(ReviewChoice.ReUpload)
         assertEquals(TransactionStatus.New, stored("leg-out"))
 
         runBlocking { slice.transferDecisions.decide(scenario.transaction("leg-in"), TransferChoice.Hold) }
         screen.open(key("leg-out"))
         val held = screen.review()
         assertEquals(TransferDecision.Held, slice.copyStore.transfers.single { it.id == slice.importStatusStore.bankTransactions.single { t -> t.id == scenario.transaction("leg-out") }.transferId }.decision)
-        assertNull(held.reUpload)
         assertTrue(held.choices.isEmpty())
         assertEquals(
             "Kept, but it sends nothing while you hold its Transfer back; change that Transfer Decision first.",
@@ -504,7 +495,6 @@ class UC004ReviewDoubtfulTransactionsViewModelTest {
         compared()
         val screen = checking(open = "possible")
         screen.choose(ReviewChoice.AlreadyPresent)
-        screen.chooseTransaction(screen.review().chooser!!.options.single().reference)
         runBlocking {
             scenario.answerHousehold(
                 listOf(scenario.read("y-possible", LocalDate.of(2026, 10, 14), amount(-18, 600), "Riverside Apoth.", importIdentifier = "BANK:-18600:2026-10-14:1", state = ReadState.Deleted)),
@@ -520,8 +510,7 @@ class UC004ReviewDoubtfulTransactionsViewModelTest {
             "The chosen Budget App Transaction is no longer in Example Budget App: it was deleted, merged into another one or is not read any more.",
             review.line("No longer holds"),
         )
-        assertEquals(listOf(ReviewChoice.ImportAnyway, ReviewChoice.Defer), review.choices.map { it.choice })
-        assertFalse(review.reUpload!!.on)
+        assertEquals(listOf(ReviewChoice.ImportAnyway, ReviewChoice.Defer, ReviewChoice.ReUpload), review.choices.map { it.choice })
         screen.choose(ReviewChoice.Defer)
         assertEquals(TransactionStatus.Deferred, stored("possible"))
     }
@@ -533,12 +522,11 @@ class UC004ReviewDoubtfulTransactionsViewModelTest {
         compared()
         val screen = checking(open = "deleted")
         slice.copyStore.copy.replaceAll { if (it.budgetAppReference == "y-deleted") it.copy(state = BudgetAppTransactionState.Present) else it }
-        screen.switchReUpload(on = true)
+        screen.choose(ReviewChoice.ReUpload)
         assertEquals("Not stored: the Review Decision is locked, because Example Budget App holds this Bank Transaction under its own Import Identifier.", screen.review().answer)
         assertTrue(slice.copyStore.reviewDecisions.isEmpty())
 
         screen.open(key("possible"))
-        screen.choose(ReviewChoice.AlreadyPresent)
         screen.chooseTransaction("y-not-among-them")
         assertEquals("Not stored yet: choose which Budget App Transaction is the same.", screen.review().answer)
         assertEquals(listOf("y-possible"), screen.review().chooser!!.options.map { it.reference })
@@ -589,7 +577,7 @@ class UC004ReviewDoubtfulTransactionsViewModelTest {
             "Not found in $app at its last complete read: deleted there, or its date moved by hand outside the read period; not sent again",
             screen.state.value.ui!!.weeks.flatMap { it.lines }.single { it.key == key("already") }.reason,
         )
-        assertTrue(screen.review().reUpload!!.text.endsWith("Check the Budget App first: one still there under another date would be there twice."))
+        assertTrue(screen.review().choices.single { it.choice == ReviewChoice.ReUpload }.effect.endsWith("Check the Budget App first: one still there under another date would be there twice."))
         screen.openStatuses()
         assertEquals(
             "Not found in $app where Slussen last read it: deleted there, or its date moved by hand outside the read period. It is not sent " +

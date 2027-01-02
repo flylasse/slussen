@@ -197,12 +197,12 @@ class UC002ImportATransactionFileViewModelTest {
 
     @Test
     @UseCase(id = "UC-002", scenario = "Main Success Scenario", businessRules = ["BR-006"])
-    @DisplayName("Steps 4-10 (#imported): the file is read before anything is stored and the control says so; then the answer names the import's time and the number taken in, each with its payee and Transaction Status, and the Budget tab shows the import as the Source Health and Freshness of the Bank Account")
+    @DisplayName("Steps 4-10 (#imported): the file is read before anything is stored and the control says so; then the answer names the import's time and the number taken in, each with its payee and Transaction Status, and the Budget tab shows the import as the Source Health and Freshness of its Transaction File Source")
     fun theImportIsAnsweredWithWhatItTookIn() {
         ready()
         fileBankAccount()
         val budget = BudgetViewModel(fixture.services, budgetId("Care Fund")).also { it.load() }
-        assertEquals("Source Health: no Transaction File imported yet", budget.state.value!!.bankAccounts.single().health)
+        assertEquals("Source Health: no Transaction File imported yet", budget.state.value!!.sources.single { it.fileImport != null }.health)
         converts(line(oct14, -35_000, "Harbor Clinic copay"), line(oct09, 250_000, "Contribution"))
         val gate = CompletableDeferred<Unit>()
         val screen = screen()
@@ -225,10 +225,9 @@ class UC002ImportATransactionFileViewModelTest {
         assertTrue(control.enabled)
         assertFalse(control.running)
         // UC-002 BR-006, `UiServices.ended`: the tab shows the import once it ends, whichever screen started it.
-        val account = budget.state.value!!.bankAccounts.single()
-        assertEquals("Source Health: Imported 2026-10-15 14:00 · delivered: 2", account.health)
-        assertEquals("Freshness: data as of the Transaction File imported 2026-10-15 14:00", account.freshness)
         val source = budget.state.value!!.sources.single { it.fileImport != null }
+        assertEquals("Imported 14:00 · data as of 14:00", source.healthy)
+        assertEquals("Freshness: data as of the Transaction File imported 2026-10-15 14:00", source.freshness)
         assertEquals("Source Health: Imported 2026-10-15 14:00 · delivered: 2", source.health)
     }
 
@@ -413,10 +412,9 @@ class UC002ImportATransactionFileViewModelTest {
         val cut = long.take(200)
         assertEquals(AnswerUi("Transaction File rejected as a whole", AnswerKind.Failed, "$cut · $nothingTakenIn"), screen.at(carePlace()).answer)
         assertTrue(screen.at(carePlace()).lines.isEmpty())
-        val account = budget.state.value!!.bankAccounts.single()
-        assertEquals("Source Health: Rejected 2026-10-15 14:33 · $cut", account.health)
-        assertEquals("Freshness: data as of the Transaction File imported 2026-10-15 14:00", account.freshness)
         val source = budget.state.value!!.sources.single { it.fileImport != null }
+        assertEquals("Source Health: Rejected 2026-10-15 14:33 · $cut", source.health)
+        assertNull(source.healthy)
         assertEquals("Freshness: data as of the Transaction File imported 2026-10-15 14:00", source.freshness)
     }
 

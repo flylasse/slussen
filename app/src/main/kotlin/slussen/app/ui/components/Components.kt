@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,11 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import slussen.app.ui.BalancesUi
 import slussen.app.ui.CardChip
 import slussen.app.ui.ChipTone
 import slussen.app.ui.budget.RemedyAction
@@ -132,42 +129,6 @@ fun Chips(chips: List<CardChip>) {
                 modifier = Modifier.background(background, RoundedCornerShape(5.dp)).padding(horizontal = 7.dp, vertical = 2.dp),
             )
         }
-    }
-}
-
-/**
- * UC-008 step 7 (S-B-137): each balance on a line of its own, its amount in bold at the right edge; an amount that has no
- * room beside its name, with large text, goes below it.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun Balances(balances: BalancesUi) {
-    Column(modifier = Modifier.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        balances.lines.forEach { line ->
-            FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.padding(end = 8.dp)) {
-                    Text(line.name, color = SlussenColors.Text2, fontSize = 13.sp, lineHeight = 17.sp)
-                    line.time?.let { Text(it, color = SlussenColors.Text2, fontSize = 11.sp, lineHeight = 14.sp) }
-                }
-                if (line.known) {
-                    Text(line.value, color = SlussenColors.Text, fontWeight = FontWeight.Bold, fontSize = 18.sp, style = TextStyle(fontFeatureSettings = "tnum"))
-                } else {
-                    Text(line.value, color = SlussenColors.Text2, fontSize = 13.sp)
-                }
-            }
-        }
-        balances.note?.let { Text(it, color = if (balances.warns) SlussenColors.Amber else SlussenColors.Text2, fontSize = 12.sp) }
-    }
-}
-
-/** A link inside a card that opens something else than the card does. */
-@Composable
-fun CardLink(text: String, onOpen: () -> Unit) {
-    Row(
-        modifier = Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onOpen),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(text, color = SlussenColors.Blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 

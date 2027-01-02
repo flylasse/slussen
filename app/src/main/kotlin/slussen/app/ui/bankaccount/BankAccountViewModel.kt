@@ -7,10 +7,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import slussen.app.ui.Formats
+import slussen.app.ui.DifferenceShown
 import slussen.app.ui.Texts
 import slussen.app.ui.UiServices
 import slussen.app.ui.budget.BlockedLine
 import slussen.app.ui.budget.remedyAction
+import slussen.app.ui.fileimport.FileImportTexts
+import slussen.app.ui.transfers.TransfersTexts
 import slussen.core.port.ReviewChoice
 import slussen.core.port.ServiceKey
 import slussen.core.review.ResemblingImport
@@ -18,8 +22,11 @@ import slussen.core.review.ReviewOutcome
 import slussen.core.review.ReviewSheet
 import slussen.core.review.UnreadableOutcome
 import slussen.core.review.UnreadableSheet
+import slussen.core.status.BankAccountPlacement
 import slussen.core.status.BankAccountTransactionsView
 import slussen.core.status.TransactionKey
+import slussen.core.transfer.TransferChoice
+import slussen.core.transfer.TransferOutcome
 import java.time.Instant
 
 /** One transaction of the list: date, payee, the reason for its status, amount and status (`bank-account.html#checking-by-date`). */
@@ -27,10 +34,13 @@ data class TransactionLineUi(
     val key: TransactionKey,
     val date: String,
     val payee: String,
-    val reason: String,
+    /** BR-014: null where the status says all there is to say. */
+    val reason: String?,
     val amount: String,
     val status: String,
     val eligible: Boolean,
+    /** UC-005 BR-017: a tap opens its Transfer. */
+    val opensTransfer: Boolean = false,
 )
 
 /** One heading of the list with its lines (UX-17, UX-D2). */
@@ -58,25 +68,23 @@ data class TransactionSheetUi(
 /** One choice of the Review Decision sheet with what it does (`review-decision.html`). */
 data class ReviewChoiceUi(val choice: ReviewChoice?, val title: String, val effect: String)
 
-/** UC-004 A5, BR-003: the Re-upload switch, off by default. */
-data class ReUploadUi(val on: Boolean, val text: String)
-
 /** One resembling Import the Operator can name as the same (UC-004 step 4, BR-002). */
 data class ResemblingUi(val reference: String, val text: String)
 
-/** UC-004 steps 4-5, A3 (`#choose-resembling`, `#one-resembling`): the Budget App Transaction Already Present names. */
-data class ChooserUi(val question: String, val options: List<ResemblingUi>, val confirm: String)
+/** UC-004 steps 4-5 (`#choose-resembling`): the Budget App Transactions Already Present can name; a tap on one stores it. */
+data class ChooserUi(val question: String, val options: List<ResemblingUi>)
 
 /**
  * The Review Decision part of a line's sheet (UC-004; `review-decision.html`): why it is doubtful, its Transfer, the current
- * decision or the lock, the choices of its Transaction Status, Re-upload and clearing, the Budget App Transaction to
+ * decision or the lock, the choices of its Transaction Status, Split and clearing, the Budget App Transaction to
  * name, and at the control what it is doing ([pending]) and its answer ([answer]). [enabled] is false while a decision
  * of this sheet is on its way.
  */
 data class ReviewUi(
     val lines: List<DetailLine>,
     val choices: List<ReviewChoiceUi>,
-    val reUpload: ReUploadUi?,
+    /** UC-005 A9 step 2: splitting its Transfer, while this Transfer Leg keeps it waiting; null otherwise. */
+    val split: ReviewChoiceUi?,
     val clear: ReviewChoiceUi?,
     val chooser: ChooserUi?,
     val pending: String?,
@@ -93,8 +101,16 @@ data class UnknownOutcomeUi(val itIsIn: String?, val itIsNot: String?, val withd
 /** One Transaction Status in "What the statuses mean", with what it means and what to do now. */
 data class StatusMeaningUi(val status: String, val meaning: String, val now: String)
 
-/** "What the statuses mean" (`bank-account.html#statuses`). */
-data class StatusesSheetUi(val title: String, val subtitle: String, val intro: String, val statuses: List<StatusMeaningUi>, val closing: String)
+/** The info overlay of a Bank Account (BR-014): what it is, and "What the statuses mean" (`bank-account.html#statuses`). */
+data class StatusesSheetUi(
+    val title: String,
+    val subtitle: String,
+    val intro: String,
+    val statuses: List<StatusMeaningUi>,
+    val closing: String,
+    /** BR-014: the Bank Account's Source Health, Freshness, balances with their times, Start Date and Funded By or Transfer Partner. */
+    val about: List<String> = emptyList(),
+)
 
 /** One Bank Account's screen (UC-008 steps 5-8; `docs/mockups/bank-account.html`). */
 data class BankAccountUi(
@@ -104,24 +120,22 @@ data class BankAccountUi(
     /** Its Budget, Budget Account, Bank and Source; or not mapped, or a Retired Account. */
     val placement: String,
     val placementNote: String?,
-    val health: String?,
-    val freshness: String?,
+    /** BR-014: the balance comparison in few words, its [difference] apart; null while it is not mapped. */
     val balance: String?,
+    val difference: DifferenceShown?,
+    /** What is not yet uploaded or waits for a decision (BR-003). */
+    val counts: String?,
     /** UC-008 A2 (UX-24): the remedy of an outdated Account Balance. */
     val balanceRemedy: String?,
     /** UC-001 A21: the balance its last Fetch reported in another currency. */
     val balanceNotice: String?,
     val blocked: List<BlockedLine>,
-    /** UC-003 step 7, A1: when its statuses were given, with its counts. */
+    /** UC-003 A1: that its statuses were never given, or that a read failed since; null while there is nothing to say. */
     val statuses: String?,
     /** UC-003 A1 step 2, S-T-08: its Bank Transactions not compared yet. */
     val notComparedYet: String?,
     /** UC-003 A1 step 2: the next action when its statuses are not current. */
     val readAgainNote: String?,
-    val startDate: String?,
-    /** UC-005 BR-006: the Funded By or Transfer Partner, read-only. */
-    val otherSide: String,
-    val covers: String?,
     val weeks: List<WeekUi>,
     /** `#fetched-empty`: no transaction at all. */
     val nothingStored: String?,
@@ -129,8 +143,8 @@ data class BankAccountUi(
     val statusesSheet: StatusesSheetUi? = null,
 )
 
-/** What the screen shows: the Bank Account, and a failure to read it again (NFR-023). */
-data class BankAccountState(val ui: BankAccountUi?, val failure: String?)
+/** What the screen shows: the Bank Account, a failure to read it again (NFR-023), and what the decision just stored came to ([answer]). */
+data class BankAccountState(val ui: BankAccountUi?, val failure: String?, val answer: String? = null)
 
 /**
  * One Bank Account's screen (UC-008 steps 5-8), from stored data only (BR-001): its Bank Transactions and Unreadable
@@ -150,6 +164,10 @@ class BankAccountViewModel(private val services: UiServices, private val bankAcc
     private var reviewSheet: ReviewSheet? = null
     private var unreadableSheet: UnreadableSheet? = null
     private var reviewNotRead = false
+    private var reviewRead = false
+
+    /** UC-005 A9 step 2: its Transfer waits for the Review Decision on this line and can be split. */
+    private var canSplit = false
     private var chooser: List<ResemblingImport>? = null
     private var reviewPending: String? = null
     private var reviewAnswer: String? = null
@@ -178,12 +196,19 @@ class BankAccountViewModel(private val services: UiServices, private val bankAcc
             openLine = null
             statusesOpen = false
             forgetReview()
+            mutableState.value = mutableState.value.copy(failure = null, answer = null)
         }
         publish()
         viewModelScope.launch {
             reload()
-            if (keep) openLine?.let { readReview(it) } else openKey?.let(::open)
+            if (keep) openLine?.let { readReview(it) } else openKey?.let(::openListed)
         }
+    }
+
+    /** Opens the line [key] the Operator came to decide on, or says that it is no longer there (NFR-023). */
+    private fun openListed(key: TransactionKey) {
+        val listed = view?.weeks.orEmpty().any { week -> week.lines.any { it.key == key } }
+        if (listed) open(key) else if (view != null) mutableState.value = mutableState.value.copy(answer = BankAccountTexts.NO_LONGER_LISTED)
     }
 
     /** Opens the details of the line [key], with its Review Decision (UC-004 step 1); not while a decision of the open line is on its way. */
@@ -192,6 +217,7 @@ class BankAccountViewModel(private val services: UiServices, private val bankAcc
         openLine = key
         statusesOpen = false
         forgetReview()
+        dismissAnswer()
         publish()
         viewModelScope.launch { readReview(key) }
     }
@@ -208,6 +234,8 @@ class BankAccountViewModel(private val services: UiServices, private val bankAcc
         reviewSheet = null
         unreadableSheet = null
         reviewNotRead = false
+        reviewRead = false
+        canSplit = false
         chooser = null
         reviewPending = null
         reviewAnswer = null
@@ -217,6 +245,9 @@ class BankAccountViewModel(private val services: UiServices, private val bankAcc
     private suspend fun readReview(key: TransactionKey) {
         try {
             if (key.unreadable) unreadableSheet = services.review.unreadableSheet(key.id) else reviewSheet = services.review.sheet(key.id)
+            // A9 step 2 of UC-005: while a Transfer Leg waits for a Review Decision, its Transfer can still be split.
+            canSplit = !key.unreadable && reviewSheet?.transfer?.decidesWholeTransfer == true &&
+                services.transferDecisions.sheet(key.id)?.let { it.canSplit && it.waitsForReviewDecision == key.id } == true
             reviewNotRead = false
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -225,14 +256,15 @@ class BankAccountViewModel(private val services: UiServices, private val bankAcc
             unreadableSheet = null
             reviewNotRead = true
         }
+        reviewRead = true
         if (openLine == key) publish()
     }
 
     // ---- UC-004: the choices of the Review Decision sheet ---------------------------------------------------------------
 
     /**
-     * Steps 3-5, A1-A4, A9-A11: the Operator chooses [choice]. Already Present first shows the Budget App Transaction it
-     * would name (A3) or the list to name it from (step 4); nothing is stored until the Operator names it.
+     * Steps 3-5, A1-A5, A9-A11: the Operator chooses [choice], which is stored at once. Only Already Present with more than
+     * one resembling Import first shows the list to name the same one from (step 4).
      */
     fun choose(choice: ReviewChoice) {
         val key = openLine ?: return
@@ -242,12 +274,14 @@ class BankAccountViewModel(private val services: UiServices, private val bankAcc
             return
         }
         val resembling = reviewSheet?.resembling.orEmpty()
-        if (choice == ReviewChoice.AlreadyPresent && resembling.isNotEmpty()) {
+        if (choice == ReviewChoice.AlreadyPresent && resembling.size > 1) {
             chooser = resembling
             reviewAnswer = null
             publish()
             return
         }
+        // UC-004 BR-010: Already Present when a single Budget App Transaction resembles the Bank Transaction is a complete choice, stored without a picker (A3).
+        resembling.singleOrNull()?.takeIf { choice == ReviewChoice.AlreadyPresent }?.let { return chooseTransaction(it.budgetAppReference) }
         decide(key, choice.text) { services.review.decide(key.id, choice) }
     }
 
@@ -264,9 +298,14 @@ class BankAccountViewModel(private val services: UiServices, private val bankAcc
         publish()
     }
 
-    /** A5, BR-003: Re-upload switched on stores the decision; switched off clears it. */
-    fun switchReUpload(on: Boolean) {
-        if (on) choose(ReviewChoice.ReUpload) else clearDecision()
+    /** UC-005 A1, A9 step 2: the Operator splits the Transfer that waits for the Review Decision on this line. */
+    fun splitTransfer() {
+        val key = openLine ?: return
+        if (reviewPending != null || !canSplit) return
+        run(key, ReviewDecisionTexts.SPLIT, TransfersTexts.NOT_STORED) {
+            val outcome = services.transferDecisions.decide(key.id, TransferChoice.Split)
+            Answer(TransfersTexts.answer(outcome, null, null, null), outcome is TransferOutcome.Stored || outcome is TransferOutcome.Unchanged)
+        }
     }
 
     /** UC-004 A13 step 2: the Operator answers that the send is in the Budget App ([inTheBudgetApp]) or that it is not. */
@@ -295,52 +334,61 @@ class BankAccountViewModel(private val services: UiServices, private val bankAcc
         }
     }
 
-    /**
-     * One decision: the control shows at once that it stores, or what it waits for (NFR-023, ADR-007 §1), takes no second
-     * tap, then answers in the same place; whatever the call throws is answered there as not stored.
-     */
     private fun decide(
         key: TransactionKey,
         what: String,
         answerOf: (ReviewOutcome, String) -> String = ReviewDecisionTexts::answer,
         call: suspend () -> ReviewOutcome,
-    ) {
+    ) = run(key, what, ReviewDecisionTexts.NOT_STORED) {
+        val outcome = call()
+        chooser = (outcome as? ReviewOutcome.ChooseTransaction)?.resembling
+        Answer(answerOf(outcome, view?.budgetAppName.orEmpty()), outcome is ReviewOutcome.Stored)
+    }
+
+    private fun unreadable(key: TransactionKey, what: String, call: suspend () -> UnreadableOutcome) = run(key, what, ReviewDecisionTexts.NOT_STORED) {
+        val outcome = call()
+        Answer(ReviewDecisionTexts.unreadableAnswer(outcome), outcome is UnreadableOutcome.Stored || outcome is UnreadableOutcome.Unchanged)
+    }
+
+    /** What a decision came to, and whether it [settled] the line, so that its overlay closes. */
+    private class Answer(val text: String, val settled: Boolean)
+
+    // UC-004 BR-010: Selecting any complete choice stores the decision immediately without a separate save or close action and dismisses the overlay once stored; it stays open only while storage or coordination is still running, or to report a refusal with its reason.
+    /**
+     * One decision: the control shows at once that it stores, or what it waits for (NFR-023, ADR-007 §1), and takes no
+     * second tap. Once stored the overlay closes over the list, which shows the new status and the answer; a refusal is
+     * answered in the overlay, and whatever the call throws is answered there as [notStored].
+     */
+    private fun run(key: TransactionKey, what: String, notStored: String, call: suspend () -> Answer) {
         reviewPending = ReviewDecisionTexts.pending(what, services.running.value)
         reviewAnswer = null
         publish()
         viewModelScope.launch {
-            val outcome = try {
+            val answer = try {
                 call()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                ReviewOutcome.NotStored
+                Answer(notStored, settled = false)
             }
-            chooser = (outcome as? ReviewOutcome.ChooseTransaction)?.resembling
-            reviewAnswer = answerOf(outcome, view?.budgetAppName.orEmpty())
+            if (answer.settled) {
+                // Step 9: the list under the overlay has the updated Transaction Status before the overlay goes.
+                reload()
+                openLine = null
+                forgetReview()
+                mutableState.value = mutableState.value.copy(ui = ui(), answer = answer.text)
+                return@launch
+            }
+            reviewAnswer = answer.text
             reviewPending = null
             readReview(key)
             publish()
         }
     }
 
-    private fun unreadable(key: TransactionKey, what: String, call: suspend () -> UnreadableOutcome) {
-        reviewPending = ReviewDecisionTexts.pending(what, services.running.value)
-        reviewAnswer = null
-        publish()
-        viewModelScope.launch {
-            val outcome = try {
-                call()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                UnreadableOutcome.NotStored
-            }
-            reviewAnswer = ReviewDecisionTexts.unreadableAnswer(outcome)
-            reviewPending = null
-            readReview(key)
-            publish()
-        }
+    /** The Operator puts the answer of the last decision away, or goes on to another line. */
+    fun dismissAnswer() {
+        mutableState.value = mutableState.value.copy(answer = null)
     }
 
     /** The Review Decision part of the open line's sheet, or null while it offers no choice and has no decision. */
@@ -353,7 +401,7 @@ class BankAccountViewModel(private val services: UiServices, private val bankAcc
                 lines = ReviewDecisionTexts.unreadableLines(sheet, budgetAppName) +
                     listOfNotNull(DetailLine("While it is stored", ReviewDecisionTexts.STAYS_OPEN).takeIf { pending != null }),
                 choices = listOfNotNull(ReviewChoiceUi(ReviewChoice.Defer, ReviewChoice.Defer.text, ReviewDecisionTexts.unreadableEffect()).takeIf { sheet.canDefer }),
-                reUpload = null,
+                split = null,
                 clear = ReviewChoiceUi(null, "Clear the decision", ReviewDecisionTexts.unreadableClearEffect()).takeIf { sheet.canClear },
                 chooser = null,
                 pending = pending,
@@ -380,27 +428,18 @@ class BankAccountViewModel(private val services: UiServices, private val bankAcc
                     DetailLine("Re-upload", ReviewDecisionTexts.reUploadKept(sheet)).takeIf { keptReUpload },
                     DetailLine("While it is stored", ReviewDecisionTexts.STAYS_OPEN).takeIf { pending != null },
                 ),
-            // A6: the choices of the status without the decision, the current one apart; Re-upload is its own switch.
+            // A6: the choices of the status without the decision, the current one apart.
             choices = if (open) {
-                sheet.choices.filter { it != ReviewChoice.ReUpload && it != current }.map {
-                    ReviewChoiceUi(it, ReviewDecisionTexts.choiceTitle(it), ReviewDecisionTexts.effect(it, sheet, budgetAppName))
+                sheet.choices.filter { it != current }.map {
+                    ReviewChoiceUi(it, ReviewDecisionTexts.choiceTitle(it, sheet), ReviewDecisionTexts.effect(it, sheet, budgetAppName, formats))
                 }
             } else {
                 emptyList()
             },
-            reUpload = if (reUploadShown) {
-                ReUploadUi(current == ReviewChoice.ReUpload, ReviewDecisionTexts.reUpload(current == ReviewChoice.ReUpload, sheet))
-            } else {
-                null
-            },
-            clear = ReviewChoiceUi(null, "Clear the decision", ReviewDecisionTexts.clearEffect(sheet))
-                .takeIf { sheet.canClear && !(reUploadShown && current == ReviewChoice.ReUpload) },
+            split = ReviewChoiceUi(null, ReviewDecisionTexts.SPLIT, ReviewDecisionTexts.SPLIT_EFFECT).takeIf { canSplit },
+            clear = ReviewChoiceUi(null, "Clear the decision", ReviewDecisionTexts.clearEffect(sheet)).takeIf { sheet.canClear },
             chooser = chooser?.let { options ->
-                if (options.size == 1) {
-                    ChooserUi("The only resembling Import:", options.map { ResemblingUi(it.budgetAppReference, ReviewDecisionTexts.resembling(it, formats)) }, "Store Already Present")
-                } else {
-                    ChooserUi("Which Budget App Transaction is the same?", options.map { ResemblingUi(it.budgetAppReference, ReviewDecisionTexts.resembling(it, formats)) }, "This one is the same")
-                }
+                ChooserUi("Which Budget App Transaction is the same?", options.map { ResemblingUi(it.budgetAppReference, ReviewDecisionTexts.resembling(it, formats)) })
             },
             pending = pending,
             answer = reviewAnswer,
@@ -410,7 +449,10 @@ class BankAccountViewModel(private val services: UiServices, private val bankAcc
         )
     }
 
-    /** Opens "What the statuses mean". */
+    /** The Budget the Bank Account is mapped into, whose Transfers its lines lead to; null while it is in none. */
+    fun budgetId(): Long? = (view?.placement as? BankAccountPlacement.Mapped)?.budgetId
+
+    /** Opens the info overlay with "What the statuses mean". */
     fun openStatuses() {
         if (reviewPending != null) return
         openLine = null
@@ -447,7 +489,7 @@ class BankAccountViewModel(private val services: UiServices, private val bankAcc
             } catch (failure: Exception) {
                 false
             }
-            mutableState.value = BankAccountState(ui(), failure = null)
+            mutableState.value = mutableState.value.copy(ui = ui(), failure = null)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -459,6 +501,27 @@ class BankAccountViewModel(private val services: UiServices, private val bankAcc
     private fun publish() {
         if (view == null) return
         mutableState.value = mutableState.value.copy(ui = ui())
+    }
+
+    // UC-008 BR-014: Source Health, Freshness, Start Date, Funded By or Transfer Partner, and status definitions are placed in an info overlay rather than occupying space above the list.
+    private fun about(view: BankAccountTransactionsView, formats: Formats, now: Instant): List<String> = buildList {
+        val account = view.status
+        add("${formats.type(view.type)} · ${view.currency.code}")
+        if (account != null) {
+            // UC-002 BR-006: The Source Health of a file-imported Bank Account is its last Transaction File import, and its Freshness is measured from the last imported one.
+            add(if (account.fileFormatId != null) Texts.fileHealth(account.health, formats) else Texts.health(account.health, formats))
+            add(
+                if (account.fileFormatId != null) {
+                    FileImportTexts.freshness(account.freshness, formats)
+                } else {
+                    account.freshness?.let { "Freshness: data as of ${formats.dateTime(it)}" } ?: "Freshness: no data yet"
+                },
+            )
+            add(Texts.balance(account.balance, formats, now))
+        }
+        BankAccountTexts.startDate(view.startDate, formats)?.let(::add)
+        add(BankAccountTexts.otherSide(view.otherSide))
+        BankAccountTexts.covers(view.covers, formats)?.let(::add)
     }
 
     private fun ui(): BankAccountUi? {
@@ -476,16 +539,10 @@ class BankAccountViewModel(private val services: UiServices, private val bankAcc
             kind = "${formats.type(view.type)} · ${view.currency.code}",
             placement = BankAccountTexts.placement(view),
             placementNote = BankAccountTexts.placementNote(view.placement),
-            // UC-002 BR-006: The Source Health of a file-imported Bank Account is its last Transaction File import, and its Freshness is measured from the last imported one.
-            health = account?.let { if (it.fileFormatId != null) Texts.fileHealth(it.health, formats) else Texts.health(it.health, formats) },
-            freshness = account?.let { status ->
-                if (status.fileFormatId != null) {
-                    slussen.app.ui.fileimport.FileImportTexts.freshness(status.freshness, formats)
-                } else {
-                    status.freshness?.let { "Freshness: data as of ${formats.dateTime(it)}" } ?: "Freshness: no data yet"
-                }
-            },
-            balance = account?.let { Texts.balance(it.balance, formats, now) },
+            // UC-008 BR-014: The compact header names the Account Mapping and the balance comparison; an outdated-balance notice stays visible at the top.
+            balance = account?.let { Texts.balanceSummary(it, formats) },
+            difference = account?.let { Texts.differenceShown(it.balance, it.accountBalance, formats) },
+            counts = account?.let { Texts.counts(it.notYetUploaded, it.notComparedYet) },
             balanceRemedy = account?.let { Texts.balanceRemedy(it.balance) },
             balanceNotice = account?.balanceInOtherCurrency?.let { Texts.balanceInOtherCurrencyNotice(it, formats) },
             blocked = account?.blocked.orEmpty().map { blocked ->
@@ -496,14 +553,9 @@ class BankAccountViewModel(private val services: UiServices, private val bankAcc
                     Texts.advice(blocked, formats),
                 )
             } + slussen.app.ui.budget.notListedLine(notListed, view.name, budgetApp),
-            statuses = account?.let { status ->
-                listOfNotNull(statusesAsOf, Texts.counts(status.notYetUploaded, status.notComparedYet)).joinToString(" · ")
-            },
+            statuses = statusesAsOf?.takeIf { Texts.statusesNeedANote(summary.statusesAsOf) },
             notComparedYet = account?.let { Texts.notComparedYet(it.notComparedYet, budgetApp) },
             readAgainNote = summary?.let { Texts.readAgainNote(it.copy(notComparedYet = account?.notComparedYet ?: 0), budgetApp) },
-            startDate = BankAccountTexts.startDate(view.startDate, formats),
-            otherSide = BankAccountTexts.otherSide(view.otherSide),
-            covers = BankAccountTexts.covers(view.covers, formats),
             weeks = view.weeks.map { week ->
                 WeekUi(
                     BankAccountTexts.heading(week, formats, today),
@@ -512,23 +564,28 @@ class BankAccountViewModel(private val services: UiServices, private val bankAcc
                             key = line.key,
                             date = BankAccountTexts.date(line, formats, today),
                             payee = BankAccountTexts.payee(line),
-                            reason = BankAccountTexts.reason(line, view, formats, today),
+                            reason = BankAccountTexts.listReason(line, view, formats, today),
                             amount = BankAccountTexts.amount(line.amount, formats),
                             status = BankAccountTexts.status(line),
                             eligible = line.eligible,
+                            opensTransfer = BankAccountTexts.opensTransfer(line),
                         )
                     },
                 )
             },
             nothingStored = view.nothingStored?.let { BankAccountTexts.nothingStored(it, formats) },
-            sheet = openLine?.let { key -> lines.firstOrNull { it.key == key } }?.let { line ->
-                BankAccountTexts.sheet(line, view, formats, today).copy(
+            // The sheet opens once its choices are read, so that nothing moves under the finger.
+            sheet = openLine?.takeIf { reviewRead }?.let { key -> lines.firstOrNull { it.key == key } }?.let { line ->
+                BankAccountTexts.sheet(line, view, formats, today).let { shown ->
+                    // Its Transfer waits for the decision on this very line, which is beside Split here: the way there would only lead back.
+                    shown.copy(transferLeg = shown.transferLeg.takeUnless { canSplit })
+                }.copy(
                     review = reviewUi(line.key, budgetApp),
                     reviewNotRead = ReviewDecisionTexts.NOT_READ.takeIf { reviewNotRead },
                     canLeave = reviewPending == null,
                 )
             },
-            statusesSheet = if (statusesOpen) BankAccountTexts.statusesSheet(view, statusesAsOf, formats, today) else null,
+            statusesSheet = if (statusesOpen) BankAccountTexts.statusesSheet(view, statusesAsOf, formats, today).copy(about = about(view, formats, now)) else null,
         )
     }
 }

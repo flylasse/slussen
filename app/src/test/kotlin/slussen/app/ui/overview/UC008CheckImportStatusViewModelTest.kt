@@ -8,10 +8,10 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
-import slussen.app.ui.BalanceLine
-import slussen.app.ui.BalancesUi
 import slussen.app.ui.CardChip
 import slussen.app.ui.ChipTone
+import slussen.app.ui.DifferenceTone
+import slussen.app.ui.DifferenceShown
 import slussen.app.ui.Texts
 import slussen.core.status.BalanceComparison
 import slussen.core.status.NotYetUploaded
@@ -393,8 +393,8 @@ class UC008CheckImportStatusViewModelTest {
     }
 
     @Test
-    @UseCase(id = "UC-008", scenario = "Main Success Scenario", businessRules = ["BR-003", "BR-005"])
-    @DisplayName("Steps 5-7 (UX-08, UX-25): a Budget shows its Sources with Source Health and Freshness apart, and each Account Balance with its difference: the Bank balance as of the time the Data Provider reported it, the Budget Account balance read at the time of the Budget App's read")
+    @UseCase(id = "UC-008", scenario = "Main Success Scenario", businessRules = ["BR-003", "BR-005", "BR-013"])
+    @DisplayName("Steps 5-7, BR-013: a Budget shows a Source that is not healthy with Source Health and Freshness apart, and each Account Balance with its difference highlighted, under the shared times of the check and of the Budget App's read")
     fun budgetShowsHealthFreshnessAndBalances() {
         val checking = household()
         val fetchedAt = slice.clock.instant().minus(Duration.ofHours(30))
@@ -406,23 +406,18 @@ class UC008CheckImportStatusViewModelTest {
         val ui = BudgetViewModel(fixture.services, budgetId("Household")).also { it.load() }.state.value!!
 
         assertEquals("Household", ui.title)
-        assertEquals("Budget · USD · from stored data", ui.subtitle)
+        assertEquals("Budget · USD", ui.subtitle)
+        assertEquals("Bank Accounts · checked 10-14 08:00", ui.listTimes)
         val source = ui.sources.single()
         assertEquals("Source Health: Failed 2026-10-15 13:00 · Fetch Schedule", source.health)
         assertEquals("Freshness: data as of 2026-10-14 08:00", source.freshness)
+        assertNull(source.healthy)
         val account = ui.bankAccounts.single()
-        assertEquals(
-            BalancesUi(
-                listOf(
-                    BalanceLine("Bank balance", "5,135.28", "as of 13:00"),
-                    BalanceLine("Budget Account balance", "4,140.05", "read 14:00"),
-                    BalanceLine("Difference", "+995.23", null),
-                ),
-            ),
-            account.balances,
-        )
-        // S-B-137: with nothing to upload and balances that differ, the card says that nothing is Eligible, and not that they match.
-        assertEquals(listOf(CardChip("Checking", ChipTone.Plain), CardChip("Eligible 0", ChipTone.Plain)), account.chips)
+        assertEquals("5,135.28", account.balance)
+        assertEquals(DifferenceShown("+995.23", DifferenceTone.Differs), account.difference)
+        // NFR-025: no count of none; its own Source Health, a Fetch that went well, differs from its Source's only by the blocked Source itself.
+        assertTrue(account.chips.isEmpty())
+        assertEquals("Bank balance 5,135.28 as of 13:00 · Budget Account balance 4,140.05 read 14:00 · Difference +995.23", bankAccountAbout(checking).single { it.startsWith("Bank balance") })
     }
 
     @Test
@@ -434,30 +429,46 @@ class UC008CheckImportStatusViewModelTest {
 
         val account = BudgetViewModel(fixture.services, budgetId("Household")).also { it.load() }.state.value!!.bankAccounts.single()
 
+        assertEquals("5,135.28", account.balance)
+        assertEquals(DifferenceShown("outdated", DifferenceTone.Hidden), account.difference)
+        assertTrue("as of 10-13 22:00" in account.notes, account.notes.toString())
         assertEquals(
-            BalancesUi(
-                listOf(BalanceLine("Bank balance", "5,135.28", "as of 10-13 22:00"), BalanceLine("Budget Account balance", "4,140.05", "read 14:00")),
-                "Account Balance outdated · difference hidden",
-                warns = true,
-            ),
-            account.balances,
+            "Bank balance 5,135.28 as of 10-13 22:00 · Budget Account balance 4,140.05 read 14:00 · Account Balance outdated · difference hidden",
+            bankAccountAbout(checking).single { it.startsWith("Bank balance") },
         )
-        assertEquals("Fetch to ask Kestrel Feeds for a newer one; nothing else is needed.", account.balanceRemedy)
+        val detail = slussen.app.ui.bankaccount.BankAccountViewModel(fixture.services, checking).also { it.load() }.state.value.ui!!
+        assertEquals("Fetch to ask Kestrel Feeds for a newer one; nothing else is needed.", detail.balanceRemedy)
     }
 
     @Test
     @UseCase(id = "UC-008", scenario = "Main Success Scenario", businessRules = ["BR-005"])
-    @DisplayName("BR-005 (S-B-139): an Account Balance its Data Provider gives only a date for is shown as of that date, with no time; of an earlier year with the whole date")
+    @DisplayName("BR-005 (S-B-139): an Account Balance its Data Provider gives only a date for is shown as of that date, with no time; more than a year back with the whole date")
     fun aBalanceOfADateShowsTheDateAlone() {
         val checking = household()
         fun shown(on: String): String {
             slice.importStatusStore.balances.clear()
             slice.importStatusStore.balances += StoredAccountBalance(checking, amount(5135, 280), USD, slice.clock.instant(), java.time.LocalDate.parse(on))
-            return BudgetViewModel(fixture.services, budgetId("Household")).also { it.load() }.state.value!!.bankAccounts.single().balances.lines.first().time!!
+            return Texts.balances(runBlocking { slice.status.workspace(budgetId("Household")) }.bankAccounts.single().balance, fixture.services.formats, slice.clock.instant()).lines.first().time!!
         }
         assertEquals("as of 10-15", shown("2026-10-15"))
         assertEquals("as of 10-14", shown("2026-10-14"))
-        assertEquals("as of 2025-12-31", shown("2025-12-31"))
+        // BR-014: a day less than a year back is unambiguous without its year, also in an earlier year.
+        assertEquals("as of 12-31", shown("2025-12-31"))
+        assertEquals("as of 2025-10-15", shown("2025-10-15"))
+    }
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "Main Success Scenario", businessRules = ["BR-014"])
+    @DisplayName("BR-014: in January the days of late December stay short, a day a year back or more has its year, and so has a day of a later year")
+    fun daysStayShortAcrossTheNewYear() {
+        val formats = fixture.services.formats
+        val newYear = LocalDate.of(2027, 1, 1)
+
+        assertEquals("12-28", formats.day(LocalDate.of(2026, 12, 28), newYear))
+        assertEquals("01-02", formats.day(LocalDate.of(2027, 1, 2), newYear))
+        assertEquals("2026-01-01", formats.day(LocalDate.of(2026, 1, 1), newYear))
+        assertEquals("2027-01-02", formats.day(LocalDate.of(2027, 1, 2), LocalDate.of(2026, 12, 31)))
+        assertEquals("12-31 23:30", formats.moment(java.time.Instant.parse("2026-12-31T22:30:00Z"), java.time.Instant.parse("2027-01-01T08:00:00Z")))
     }
 
     @Test
@@ -468,44 +479,39 @@ class UC008CheckImportStatusViewModelTest {
 
         val account = BudgetViewModel(fixture.services, budgetId("Household")).also { it.load() }.state.value!!.bankAccounts.single()
 
-        assertEquals(
-            BalancesUi(
-                listOf(BalanceLine("Account Balance", "not known", null, known = false), BalanceLine("Budget Account balance", "4,140.05", "read 14:00")),
-                "no difference shown",
-            ),
-            account.balances,
-        )
-        assertNull(account.balanceRemedy)
+        assertEquals("not known", account.balance)
+        assertNull(account.difference)
     }
 
     @Test
     @UseCase(id = "UC-008", scenario = "Main Success Scenario", businessRules = ["BR-003"])
-    @DisplayName("Step 6, BR-003 (S-B-137): the chips of a card count what is Eligible, what waits for a decision and what is in a Guessed Transfer apart, and together as the Budget does")
+    @DisplayName("Step 6, BR-003 (S-B-137): the chips of an entry count what is Eligible, what waits for a decision and what is in a Guessed Transfer apart, and never a count of none")
     fun theChipsCountWhatIsNotYetUploaded() {
-        val chips = Texts.cardChips("Checking", NotYetUploaded(eligible = 5, waitingForDecision = 6), notComparedYet = 0, guessedLegs = 2, BalanceComparison.NotKnown(false, false, null, null))
+        val chips = Texts.listChips(NotYetUploaded(eligible = 5, waitingForDecision = 6), notComparedYet = 0, guessedLegs = 2)
 
         assertEquals(
             listOf(
-                CardChip("Checking", ChipTone.Plain),
                 CardChip("Eligible 5", ChipTone.Good),
-                CardChip("Waiting for a decision: 4", ChipTone.Attention),
+                CardChip("Waiting 4", ChipTone.Attention),
                 CardChip("Guessed Transfer 2", ChipTone.Attention),
             ),
             chips,
         )
+        assertTrue(Texts.listChips(NotYetUploaded(0, 0), notComparedYet = 0, guessedLegs = 0).isEmpty())
     }
 
     @Test
     @UseCase(id = "UC-008", scenario = "Main Success Scenario", businessRules = ["BR-005"])
-    @DisplayName("Step 7, BR-005 (S-B-137): the card says that the balances match at a shown difference of zero, and never when they differ by less than is shown, when the Account Balance is outdated, not known or in another currency")
+    @DisplayName("Step 7, BR-005 (S-B-137): the entry marks that the balances match at a shown difference of zero, and never when they differ by less than is shown, when the Account Balance is outdated, not known or in another currency")
     fun balancesMatchOnlyAtAShownDifferenceOfZero() {
         val now = slice.clock.instant()
         val balance = amount(4140, 50)
-        fun chips(comparison: BalanceComparison) = Texts.cardChips("Checking", NotYetUploaded(0, 0), 0, 0, comparison)
+        val stored = slussen.core.status.AccountBalanceShown(balance, USD, now, null, outdated = false, currencyMismatch = false)
+        fun tone(comparison: BalanceComparison) = Texts.differenceShown(comparison, stored, fixture.services.formats)?.tone
 
         assertEquals(
-            listOf(CardChip("Checking", ChipTone.Plain), CardChip("Balances match", ChipTone.Good)),
-            chips(BalanceComparison.Compared(balance, balance, slussen.pluginapi.value.Amount(0), now, now)),
+            DifferenceTone.Match,
+            tone(BalanceComparison.Compared(balance, balance, slussen.pluginapi.value.Amount(0), now, now)),
         )
         listOf(
             BalanceComparison.Compared(amount(4140, 54), balance, slussen.pluginapi.value.Amount(4), now, now),
@@ -513,7 +519,7 @@ class UC008CheckImportStatusViewModelTest {
             BalanceComparison.NotKnown(false, true, null, balance),
             BalanceComparison.NotKnown(false, false, null, null),
             BalanceComparison.CurrencyMismatch(USD, slussen.pluginapi.value.CurrencyCode("EUR")),
-        ).forEach { assertEquals(listOf("Checking", "Eligible 0"), chips(it).map(CardChip::text), it.toString()) }
+        ).forEach { assertTrue(tone(it) != DifferenceTone.Match, it.toString()) }
     }
 
     @Test
@@ -542,7 +548,7 @@ class UC008CheckImportStatusViewModelTest {
 
     @Test
     @UseCase(id = "UC-008", scenario = "Main Success Scenario", businessRules = ["BR-003", "BR-005"])
-    @DisplayName("Steps 6-7 after a Fetch (UX-08): each Bank Account card shows the Source Health and Freshness of its Fetch Result and its Account Balance next to the Budget Account's, with the difference; the tab no longer says that the Bank Transactions are not compared, only that nothing is uploaded yet and no action is needed for it")
+    @DisplayName("Steps 6-7 after a Fetch (UX-08): the healthy Source says so in one line, which its Bank Account does not repeat (NFR-025), and its Account Balance stands with the difference; there is nothing to upload")
     fun budgetShowsWhatAFetchStored() {
         household()
         slice.feeds.fetchAnswer = {
@@ -557,15 +563,19 @@ class UC008CheckImportStatusViewModelTest {
         val ui = BudgetViewModel(fixture.services, budgetId("Household")).also { it.load() }.state.value!!
 
         val account = ui.bankAccounts.single()
-        assertEquals("Source Health: Fetched 2026-10-15 14:00 · started by you", account.health)
-        assertEquals("Freshness: data as of 2026-10-15 14:00", account.freshness)
-        assertEquals(listOf("as of 14:00", "read 14:00", null), account.balances.lines.map { it.time })
-        assertEquals(listOf("5,135.28", "4,140.05", "+995.23"), account.balances.lines.map { it.value })
+        assertEquals(listOf("→ Checking"), account.notes)
+        assertEquals("5,135.28" to "+995.23", account.balance to account.difference?.text)
+        val about = bankAccountAbout(account.bankAccountId)
+        assertTrue("Source Health: Fetched 2026-10-15 14:00 · started by you" in about, about.toString())
+        assertTrue("Freshness: data as of 2026-10-15 14:00" in about, about.toString())
         assertTrue(account.blocked.isEmpty())
         assertEquals("Source Health: Fetched 2026-10-15 14:00 · started by you", ui.sources.single().health)
-        // UC-006 step 1 (`budget.html`): Review Upload Plan replaces the line of the version without Uploads.
-        assertEquals("Review Upload Plan · Eligible 0", ui.upload?.text)
-        assertEquals("Statuses as of 14:00", ui.statuses)
+        assertEquals("Fetched 14:00 · data as of 14:00", ui.sources.single().healthy)
+        assertEquals("Bank Accounts · checked 14:00 · Example Budget App read 14:00", ui.listTimes)
+        // UC-006 BR-002 (`budget.html#in-sync`): quiet words in place of the Upload action.
+        assertNull(ui.upload)
+        assertEquals("Nothing to upload", ui.nothingToUpload)
+        assertNull(ui.statuses)
     }
 
     @Test
@@ -588,7 +598,7 @@ class UC008CheckImportStatusViewModelTest {
 
         val household = BudgetViewModel(fixture.services, budgetId("Household")).also { it.load() }.state.value!!
 
-        assertEquals("Eligible 1 · waiting for a decision 0", household.counts)
+        assertEquals("Upload 1…", household.upload?.text)
         assertTrue(household.bankAccounts.isEmpty())
         assertEquals(
             listOf(
@@ -734,9 +744,13 @@ class UC008CheckImportStatusViewModelTest {
 
     private val budgetApp = ExampleData.BUDGET_APP_NAME
 
+    /** What the info overlay of the Bank Account [id] says of it (BR-014). */
+    private fun bankAccountAbout(id: Long): List<String> =
+        slussen.app.ui.bankaccount.BankAccountViewModel(fixture.services, id).also { it.load(); it.openStatuses() }.state.value.ui!!.statusesSheet!!.about
+
     @Test
     @UseCase(id = "UC-008", scenario = "Main Success Scenario", businessRules = ["BR-003"])
-    @DisplayName("Steps 4-5 (budget.html → bank-account.html#checking-by-date): a Bank Account card of the Budget tab opens its own screen, which shows its Bank Transactions newest first under week headings with the dates the list covers, each with its status and its reason in the Operator's words, the statuses as of the last read with the counts, the Start Date and the Transfer Partner read-only")
+    @DisplayName("Steps 4-5 (budget.html → bank-account.html#checking-by-date): a Bank Account card of the Budget tab opens its own screen, which shows its Bank Transactions newest first under week headings each with its status and, where the status does not say it all, its reason in the Operator's words; the dates the list covers, the Start Date and the Transfer Partner are in the info overlay (BR-014)")
     fun bankAccountScreenShowsTheList() {
         runBlocking { scenario.compareEveryStatus() }
         val card = BudgetViewModel(fixture.services, budgetId("Household")).also { it.load() }.state.value!!.bankAccounts.first()
@@ -747,26 +761,29 @@ class UC008CheckImportStatusViewModelTest {
         assertEquals("Kestrel Checking", ui.title)
         assertEquals("Checking · USD", ui.kind)
         assertEquals("Household → Budget Account Checking · Kestrel Bank · Kestrel Feeds", ui.placement)
-        assertEquals("Newest first · 2026-09-29 to 2026-10-16", ui.covers)
+        val about = bankAccountAbout(scenario.bankAccount("Kestrel Checking"))
+        assertTrue("Newest first · 2026-09-29 to 2026-10-16" in about, about.toString())
         assertEquals(
             listOf("This week · from Monday 10-12", "Last week · 10-05 to 10-11", "Earlier · 09-29 to 10-04", "Without a readable date"),
             ui.weeks.map { it.heading },
         )
-        assertEquals("Statuses as of 14:00 · Eligible 3 · waiting for a decision 6 · not compared yet 1", ui.statuses)
+        assertEquals("Eligible 3 · waiting for a decision 6 · not compared yet 1", ui.counts)
+        assertNull(ui.statuses)
         assertEquals("Read $budgetApp again to bring them up to date; nothing else is needed.", ui.readAgainNote)
-        assertEquals("Start Date 2026-10-01", ui.startDate)
-        assertEquals("Transfer Partner: not set · set it in Account Mappings", ui.otherSide)
+        assertTrue("Start Date 2026-10-01" in about, about.toString())
+        assertTrue("Transfer Partner: not set · set it in Account Mappings" in about, about.toString())
         val typed = ui.line("typed")
         assertEquals(
             listOf("10-12", "Northwind Power", "A possible pairing with your Typed Entry; nothing paired or written yet", "−88.40", "Match For Typed Entry"),
             listOf(typed.date, typed.payee, typed.reason, typed.amount, typed.status),
         )
-        assertEquals("No match in $budgetApp at the latest Comparison", ui.line("new").reason)
+        // BR-014, NFR-025: a New and an Already In Budget App entry say no more than their status.
+        assertNull(ui.line("new").reason)
         assertTrue(ui.line("new").eligible)
         assertEquals("Resembles an Import by another importer in Checking; not proof of a duplicate", ui.line("possible").reason)
         assertEquals("No Stable Reference: same date, amount and text as 1 other, so Slussen cannot tell them apart", ui.line("no-reference-1").reason)
         assertEquals("Resembles a Slussen Import in a form this version does not support", ui.line("unsupported").reason)
-        assertEquals("$budgetApp already holds it under Slussen's own Import Identifier", ui.line("already").reason)
+        assertNull(ui.line("already").reason)
         assertEquals("Not found in $budgetApp at its last complete read: deleted there, or its date moved by hand outside the read period; not sent again", ui.line("deleted").reason)
         assertEquals("Merged in $budgetApp into your Typed Entry Dentist 10-08 −95.00; not sent again", ui.line("merged").reason)
         assertEquals("Before the Upload Window, which starts 10-08", ui.line("too-old").reason)
@@ -776,7 +793,7 @@ class UC008CheckImportStatusViewModelTest {
         assertEquals("Card Payment Slussen cannot pair for certain; proposed with Pinecrest Rewards Card 10-13 +410.00", ui.line("guessed-pay").reason)
         val notCompared = ui.line("not-compared")
         assertEquals("Not compared yet", notCompared.status)
-        assertEquals("Stored since the last successful read of $budgetApp; compared at the next read", notCompared.reason)
+        assertNull(notCompared.reason)
         val unreadable = ui.weeks.last().lines.single()
         assertEquals(listOf("—", "Unreadable Transaction · Kiosk Nord", "Slussen could not read it (date missing); never uploaded", "−7.25", "Needs Review"),
             listOf(unreadable.date, unreadable.payee, unreadable.reason, unreadable.amount, unreadable.status))
@@ -801,10 +818,10 @@ class UC008CheckImportStatusViewModelTest {
             reserve.line("late-side").reason,
         )
         assertEquals("New", reserve.line("late-side").status)
-        assertEquals("Transfer Partner: Checking", reserve.otherSide)
+        assertTrue("Transfer Partner: Checking" in bankAccountAbout(scenario.bankAccount("Kestrel Reserve")))
         assertEquals("Card Payment; its paying side is not known, since Pinecrest Rewards Card has no Funded By", card.line("guessed-alone").reason)
         assertEquals("Card Payment Slussen cannot pair for certain; proposed with Kestrel Checking 10-12 −410.00", card.line("guessed-card").reason)
-        assertEquals("Funded By: not set · set it in Account Mappings", card.otherSide)
+        assertTrue("Funded By: not set · set it in Account Mappings" in bankAccountAbout(scenario.bankAccount("Pinecrest Rewards Card")))
     }
 
     @Test
@@ -951,8 +968,7 @@ class UC008CheckImportStatusViewModelTest {
             ui.nothingStored,
         )
         assertTrue(ui.weeks.isEmpty())
-        assertNull(ui.covers)
-        assertEquals("Source Health: Fetched 2026-10-15 13:45 · started by you", ui.health)
+        assertTrue("Source Health: Fetched 2026-10-15 13:45 · started by you" in bankAccountAbout(scenario.bankAccount("Bonus Saver")))
     }
 
     @Test
@@ -990,7 +1006,8 @@ class UC008CheckImportStatusViewModelTest {
         assertEquals("Retired Account · history kept · not compared or offered for Upload.", retired.placementNote)
         assertNull(retired.statuses)
         assertNull(retired.balance)
-        assertEquals("Kept as it was; this Bank Account is not compared or offered for Upload", retired.line("late-side").reason)
+        // BR-014: said once, in the note above the list.
+        assertNull(retired.line("late-side").reason)
         assertEquals("New", retired.line("late-side").status)
         slice.connectionStore.bankAccountList.replaceAll { if (it.id == reserve) it.copy(retired = false, mapping = null) else it }
         val unmapped = bankAccountScreen("Kestrel Reserve").ui()
@@ -1013,7 +1030,7 @@ class UC008CheckImportStatusViewModelTest {
         runBlocking { slice.comparison.readAgain() }
 
         assertEquals("New", screen.ui().line("not-compared").status)
-        assertEquals("Statuses as of 14:10 · Eligible 4 · waiting for a decision 6", screen.ui().statuses)
+        assertEquals("Eligible 4 · waiting for a decision 6", screen.ui().counts)
         assertNull(screen.ui().readAgainNote)
 
         slice.copyStore.failsToRead = true

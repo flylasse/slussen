@@ -569,6 +569,12 @@ object EligibleTransactions {
         TransactionStatus.TransferCounterpartChanged,
     )
 
+    /**
+     * Whether a transaction with [status] waits for the Operator's decision, as the counts take it, so that a list of those
+     * waiting holds the ones counted. Outcome Unknown is counted apart ([SentRecords.unknownSendCounts]).
+     */
+    fun waitsForDecision(status: TransactionStatus?): Boolean = status in WAITING
+
     // UC-003 BR-014: An Eligible Transaction is New or Match For Typed Entry, in its Upload Window, not before its Start Date, of a Bank Account that is neither blocked nor a Retired Account.
     /**
      * Whether [transaction] of [bankAccount], mapped into [budget], is an Eligible Transaction. The Upload Window and the

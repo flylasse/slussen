@@ -13,7 +13,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import de.mannodermaus.junit5.compose.createComposeExtension
@@ -22,7 +24,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
-import slussen.app.ui.budget.BankAccountCard
+import slussen.app.ui.budget.BankAccountListed
 import slussen.app.ui.budget.BlockedLine
 import slussen.app.ui.budget.BudgetScreen
 import slussen.app.ui.budget.BudgetUi
@@ -168,8 +170,7 @@ class UC008CheckImportStatusScreenIT {
     fun aSendCountedAfterTheMoveIsShown() = compose.use {
         val ui = BudgetUi(
             title = "Household",
-            subtitle = "Budget · USD · from stored data",
-            counts = "Eligible 1 · waiting for a decision 0",
+            subtitle = "Budget · USD",
             sources = emptyList(),
             bankAccounts = emptyList(),
             sentBeforeTheMove = listOf(SentBeforeTheMoveCard(1, "Kestrel Checking", "Now mapped into Summer House", "Eligible 1 · waiting for a decision 0", "Sent to Household before.")),
@@ -182,26 +183,24 @@ class UC008CheckImportStatusScreenIT {
     }
 
     @Test
-    @UseCase(id = "UC-008", scenario = "Main Success Scenario", businessRules = ["BR-006"])
-    @DisplayName("Steps 5-8 (budget.html#household, S-B-137): the card of a Bank Account is one button that opens it, wherever it is tapped, while its remedy and the way to the Transfers keep their own taps")
-    fun theWholeCardOpensTheBankAccount() = compose.use {
+    @UseCase(id = "UC-008", scenario = "Main Success Scenario", businessRules = ["BR-006", "BR-013"])
+    @DisplayName("Steps 5-8, BR-013 (budget.html#household, S-B-137): the entry of a Bank Account is one button that opens it, wherever it is tapped, while its remedy and the entry to what waits keep their own taps")
+    fun theWholeEntryOpensTheBankAccount() = compose.use {
         val taps = mutableListOf<String>()
         val ui = BudgetUi(
-            title = "Household", subtitle = "Budget · USD · from stored data", counts = "Eligible 0 · waiting for a decision 1", sources = emptyList(),
+            title = "Household", subtitle = "Budget · USD", waiting = WaitingEntryUi("Waiting for your decision · 1", "including Guessed Transfers: 1"), sources = emptyList(),
             bankAccounts = listOf(
-                BankAccountCard(
+                BankAccountListed(
                     bankAccountId = 7, name = "Kestrel Checking",
-                    chips = listOf(CardChip("Checking", ChipTone.Plain), CardChip("Guessed Transfer 1", ChipTone.Attention)),
-                    health = "Source Health: no Fetch yet", freshness = "Freshness: no data yet",
-                    balances = BalancesUi(listOf(BalanceLine("Bank balance", "5,135.28", "as of 13:00"))),
+                    chips = listOf(CardChip("Guessed Transfer 1", ChipTone.Attention)),
+                    balance = "5,135.28",
                     blocked = listOf(BlockedLine("Blocked: Kestrel Checking, Fetch failed", RemedyAction("Fetch again", true, ServiceKey.dataProvider(1), null))),
-                    inTransfers = "Decide in the Transfers ›",
                 ),
             ),
         )
         setContent {
             SlussenTheme {
-                BudgetScreen(ui, onRemedy = { taps += it.title }, onStartFirstUploadMatching = {}, onBankAccount = { taps += "Bank Account $it" }, onTransfers = { taps += "Transfers" })
+                BudgetScreen(ui, onRemedy = { taps += it.title }, onStartFirstUploadMatching = {}, onBankAccount = { taps += "Bank Account $it" }, onWaiting = { taps += "Waiting" })
             }
         }
 
@@ -214,10 +213,9 @@ class UC008CheckImportStatusScreenIT {
         onNodeWithText("Guessed Transfer 1", useUnmergedTree = true).performClick()
         assertEquals(List(3) { "Bank Account 7" }, taps)
         taps.clear()
-        onNode(hasScrollAction()).performScrollToNode(hasText("Decide in the Transfers ›"))
         onNodeWithText("Fetch again").performClick()
-        onNodeWithText("Decide in the Transfers ›").performClick()
-        assertEquals(listOf("Fetch again", "Transfers"), taps)
+        onNodeWithText("Waiting for your decision · 1").performClick()
+        assertEquals(listOf("Fetch again", "Waiting"), taps)
     }
 
     @Test
@@ -227,15 +225,13 @@ class UC008CheckImportStatusScreenIT {
         var opened: ServiceKey? = null
         val ui = BudgetUi(
             title = "Household",
-            subtitle = "Budget · USD · from stored data",
-            counts = "Eligible 0 · waiting for a decision 0",
+            subtitle = "Budget · USD",
             sources = listOf(
                 SourceCard(
                     name = "Kestrel Feeds",
                     kind = "Data Provider",
                     health = "Source Health: no Fetch yet",
                     freshness = "Freshness: no data yet",
-                    counts = "Not yet uploaded: Eligible 0 · waiting for a decision 0",
                     blocked = listOf(
                         BlockedLine("Blocked: Kestrel Feeds, credentials missing", RemedyAction("Enter credentials", true, ServiceKey.dataProvider(1), null)),
                         BlockedLine("Blocked: Kestrel Feeds, Fetch failed", RemedyAction("Fetch again", true, ServiceKey.dataProvider(1), null)),
@@ -324,7 +320,7 @@ class UC008CheckImportStatusScreenIT {
 
     @Test
     @UseCase(id = "UC-008", scenario = "Main Success Scenario")
-    @DisplayName("Steps 4-5 (budget.html → bank-account.html#checking-by-date, review 4a): the Bank Account card of the Budget tab opens its screen, whose list shows each Bank Transaction newest first under week headings with its status and reason; a tap opens its read-only details in place of the list, which system back and Close each close again")
+    @DisplayName("Steps 4-5 (budget.html → bank-account.html#checking-by-date, review 4a): the Bank Account entry of the Budget tab opens its screen, whose list shows each Bank Transaction newest first under week headings with its status; a tap opens its details over the list, which system back and Close each close again; Details opens what the Bank Account is")
     fun bankAccountListAndOneSheet() = compose.use {
         val fixture = ScreenFixture()
         val scenario = slussen.testing.EveryStatusScenario(fixture.slice)
@@ -356,7 +352,12 @@ class UC008CheckImportStatusScreenIT {
         onNodeWithText("Kestrel Checking", useUnmergedTree = true).performClick()
         assertEquals(scenario.bankAccount("Kestrel Checking"), opened)
         onNodeWithText("Household → Budget Account Checking · Kestrel Bank · Kestrel Feeds").assertExists()
-        onNodeWithText("Newest first · 2026-09-29 to 2026-10-16").assertExists()
+        // BR-014: the dates it covers, its Source Health and the rest are in the info overlay.
+        onNodeWithText("Newest first · 2026-09-29 to 2026-10-16").assertDoesNotExist()
+        onNodeWithText("Details ›").performClick()
+        waitUntil(5_000) { onAllNodesWithText("Newest first · 2026-09-29 to 2026-10-16").fetchSemanticsNodes().isNotEmpty() }
+        androidx.test.espresso.Espresso.pressBack()
+        waitUntil(5_000) { onAllNodesWithText("Newest first · 2026-09-29 to 2026-10-16").fetchSemanticsNodes().isEmpty() }
         onNode(hasScrollAction()).performScrollToNode(hasText("This week · from Monday 10-12".uppercase()))
         onNodeWithText("This week · from Monday 10-12".uppercase()).assertExists()
         onNode(hasScrollAction()).performScrollToNode(hasText("Northwind Power"))
@@ -364,15 +365,15 @@ class UC008CheckImportStatusScreenIT {
         onNodeWithText("A possible pairing with your Typed Entry; nothing paired or written yet").assertExists()
         onAllNodesWithText("Match For Typed Entry").onFirst().assertExists()
         onNodeWithText("Northwind Power").performClick()
-        onNodeWithText("Northwind Power · −88.40 USD").assertExists()
+        waitUntil(5_000) { onAllNodesWithText("Northwind Power · −88.40 USD").fetchSemanticsNodes().isNotEmpty() }
         onNodeWithText("1 · Northwind 2026-10-11 −88.40 in Budget Account Checking").assertExists()
-        onNodeWithText("Newest first · 2026-09-29 to 2026-10-16").assertDoesNotExist()
         androidx.test.espresso.Espresso.pressBack()
-        onNodeWithText("Newest first · 2026-09-29 to 2026-10-16").assertExists()
-        onNode(hasScrollAction()).performScrollToNode(hasText("Northwind Power"))
+        waitUntil(5_000) { onAllNodesWithText("Northwind Power · −88.40 USD").fetchSemanticsNodes().isEmpty() }
+        // NFR-024: the list is where it was.
         onNodeWithText("Northwind Power").performClick()
-        onNodeWithText("Close").performClick()
-        onNodeWithText("Newest first · 2026-09-29 to 2026-10-16").assertExists()
+        waitUntil(5_000) { onAllNodesWithText("Close").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("Close").performScrollTo().performClick()
+        waitUntil(5_000) { onAllNodesWithText("Close").fetchSemanticsNodes().isEmpty() }
     }
 
     @Test
@@ -399,7 +400,44 @@ class UC008CheckImportStatusScreenIT {
 
         onNodeWithText("No Bank Transactions: the Fetch of 2026-10-15 13:45 by Kestrel Feeds succeeded", substring = true).assertExists()
         onNodeWithText("Nothing is wrong and no action is needed", substring = true).assertExists()
-        onNodeWithText("Source Health: Fetched 2026-10-15 13:45 · started by you").assertExists()
+    }
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "Main Success Scenario", businessRules = ["BR-003", "BR-013", "BR-014"], requirements = ["NFR-025"])
+    @DisplayName("NFR-025: a Budget where all is well has one line for its Source, one entry with balance and a quiet match for its Bank Account, and no card for decisions, Transfers or an Upload; on the Bank Account screen a New and an Already In Budget App line say no more than their status")
+    fun nothingThatSaysOnlyThatAllIsWell() = compose.use {
+        val fixture = ScreenFixture()
+        val scenario = slussen.testing.EveryStatusScenario(fixture.slice)
+        kotlinx.coroutines.runBlocking { scenario.compareEveryStatus() }
+        val viewModel = bankAccountScreen(fixture, scenario.bankAccount("Kestrel Checking"))
+        val ui = BudgetUi(
+            title = "Household", subtitle = "Budget · USD", nothingToUpload = "Nothing to upload", listTimes = "Bank Accounts · checked 13:20",
+            sources = listOf(SourceCard("Kestrel Feeds", "Data Provider", "Source Health: Fetched", "Freshness: data as of 13:20", emptyList(), healthy = "Fetched 13:20 · data as of 13:20")),
+            bankAccounts = List(8) { BankAccountListed(it.toLong(), "Bank Account $it", "100.00", DifferenceShown("✓ 0.00", DifferenceTone.Match)) },
+        )
+        var onBudget by androidx.compose.runtime.mutableStateOf(true)
+        setContent {
+            SlussenTheme {
+                if (onBudget) {
+                    BudgetScreen(ui, onRemedy = {}, onStartFirstUploadMatching = {})
+                } else {
+                    slussen.app.ui.bankaccount.BankAccountScreen(viewModel.state.collectAsState().value, onBack = {}, onOpen = {}, onStatuses = {}, onClose = {})
+                }
+            }
+        }
+
+        onNodeWithText("Fetched 13:20 · data as of 13:20").assertExists()
+        onNodeWithText("Source Health", substring = true).assertDoesNotExist()
+        onNodeWithText("Eligible", substring = true).assertDoesNotExist()
+        onNodeWithText("Waiting for your decision", substring = true).assertDoesNotExist()
+        onNodeWithText("Last Upload", substring = true).assertDoesNotExist()
+        // The whole list fits together without scrolling (the plan's density goal).
+        onNodeWithText("Bank Account 7").assertIsDisplayed()
+
+        onBudget = false
+        onNode(hasScrollAction()).performScrollToNode(hasText("Already In Budget App"))
+        onNodeWithText("already holds it under Slussen's own Import Identifier", substring = true).assertDoesNotExist()
+        onNodeWithText("No match in", substring = true).assertDoesNotExist()
     }
 
     /** The Recent Fetches of [viewModel], wired as `SlussenScreens` wires them. */

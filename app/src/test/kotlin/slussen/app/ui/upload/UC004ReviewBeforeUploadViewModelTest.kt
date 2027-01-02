@@ -134,16 +134,17 @@ class UC004ReviewBeforeUploadViewModelTest : UploadScreensFixture() {
         val screen = bankAccountScreen(grocer.bankAccountId)
         screen.open(TransactionKey(unreadable = false, id = grocer.id))
         screen.answerUnknownOutcome(inTheBudgetApp = true)
+        screen.open(TransactionKey(unreadable = false, id = grocer.id))
         assertEquals("Withdraw the answer", screen.state.value.ui!!.sheet!!.review!!.unknownOutcome?.withdraw)
 
         screen.withdrawUnknownOutcome()
 
-        val review = screen.state.value.ui!!.sheet!!.review!!
         assertEquals(SentRecordOutcome.Unknown, slice.copyStore.sentRecords.single().outcome)
-        assertEquals(UnknownOutcomeUi("It is in $app", "It is not", null), review.unknownOutcome)
         assertEquals(
             "Answer withdrawn · Transaction Status now Outcome Unknown · a Review Decision your answer replaced is not restored",
-            review.answer,
+            screen.state.value.answer,
         )
+        screen.open(TransactionKey(unreadable = false, id = grocer.id))
+        assertEquals(UnknownOutcomeUi("It is in $app", "It is not", null), screen.state.value.ui!!.sheet!!.review!!.unknownOutcome)
     }
 }

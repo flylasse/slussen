@@ -2,8 +2,11 @@ package slussen.app.ui.overview
 
 import slussen.core.port.ServiceKey
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,12 +20,18 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import slussen.app.ui.budget.RemedyAction
+import slussen.app.ui.Texts
 import slussen.app.ui.components.Banner
+import slussen.app.ui.components.InlineAction
 import slussen.app.ui.components.BudgetAppLine
 import slussen.app.ui.components.FetchButton
 import slussen.app.ui.components.FetchResultLine
@@ -42,6 +51,7 @@ import slussen.app.ui.theme.SlussenColors
  * does in this build (UC-001 A11, with the confirmation of a warning, A16; P9-14), the expiring Bank Consents, and every
  * Budget with its counts and blocked states.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OverviewScreen(
     ui: OverviewUi,
@@ -55,6 +65,8 @@ fun OverviewScreen(
     onReadAgain: () -> Unit = {},
     onRemedy: (RemedyAction) -> Unit = {},
     onRenew: (ServiceKey, Long) -> Unit = { _, _ -> },
+    /** UC-015: Copy balances. */
+    onCopyBalances: () -> Unit = {},
 ) {
     val firstRun = ui.firstRun
     if (firstRun != null) {
@@ -89,8 +101,18 @@ fun OverviewScreen(
         ui.backupWarning?.let { warning -> item { Banner(warning.title, warning.detail) } }
         // P9-14: the Fetch action stands above the Budget cards, where it is seen without scrolling.
         item {
-            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                FetchButton(ui.fetchButton, onFetchAll)
+            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                // UC-008 BR-007: The overview pairs the Fetch all Data Providers action with the action that copies the Account Balances of all Budgets as text.
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FetchButton(ui.fetchButton, onFetchAll, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp))
+                    OutlinedButton(onClick = onCopyBalances, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) { Text(Texts.COPY_BALANCES) }
+                }
+                ui.copied?.let {
+                    Text(
+                        (if (it.done) "✓ " else "") + it.text, color = if (it.done) SlussenColors.Green else SlussenColors.Amber, fontSize = 12.sp,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
                 // P9-16: the result of each tap, marked, one per Data Provider.
                 ui.fetchResults.forEach { result ->
                     FetchResultLine(result, onMappings = {
@@ -107,28 +129,28 @@ fun OverviewScreen(
             }
         }
         items(ui.budgets) { budget ->
-            SlussenCard(modifier = Modifier.clickable { onBudget(budget.budgetId) }) {
-                Row {
+            val blocked = budget.blocked.isNotEmpty() || budget.firstUploadMatching != null
+            SlussenCard(
+                border = if (blocked || budget.waits) SlussenColors.Amber else SlussenColors.Line, opens = "open this Budget", onOpen = { onBudget(budget.budgetId) },
+            ) {
+                FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
                     Text(budget.name, color = SlussenColors.Text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     Spacer(Modifier.width(8.dp))
                     Text(budget.currency, color = SlussenColors.Text2, fontSize = 12.sp)
+                    Spacer(Modifier.width(8.dp))
+                    Muted(budget.counts)
                 }
-                Muted(budget.counts)
-                // For UC-004, UC-005: the card leads to the Budget's tab, where what waits for a decision is decided.
-                budget.decide?.let { Text(it, color = SlussenColors.Amber, fontSize = 12.sp) }
                 // A1 step 2 of UC-003: statuses never shown as current when the read since failed.
                 budget.statuses?.let { Muted(it) }
                 budget.readAgainNote?.let { Text(it, color = SlussenColors.Amber, fontSize = 12.sp) }
                 budget.firstUploadMatching?.let { chip -> Text(chip.text, color = toneColours(chip.tone).second, fontSize = 12.sp) }
-                if (budget.blocked.isEmpty() && budget.firstUploadMatching == null) {
-                    Text("Nothing blocked", color = SlussenColors.Green, fontSize = 12.sp)
-                } else {
-                    budget.blocked.forEach { Text(it, color = SlussenColors.Amber, fontSize = 12.sp) }
-                }
+                // UC-008 BR-007: The overview omits "Nothing blocked" on clean Budget cards (NFR-025).
+                budget.blocked.forEach { Text(it, color = SlussenColors.Amber, fontSize = 12.sp) }
             }
         }
         item {
-            OutlinedButton(onClick = onRecentFetches, modifier = Modifier.padding(vertical = 8.dp)) { Text("Recent Fetches") }
+            ui.statuses?.let { Muted(it) }
+            InlineAction("Recent Fetches", onRecentFetches)
         }
     }
     val warning = ui.fetchWarning

@@ -1,5 +1,7 @@
 package slussen.app.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -145,13 +147,32 @@ class UC006UploadToTheBudgetAppScreenIT {
     @DisplayName("Step 1 (budget.html, #leave): the Budget tab leads to the plan, says when a plan left was discarded, and shows no line of the version without Uploads")
     fun theBudgetTabLeadsToThePlan() = compose.use {
         var opened: UploadEntryUi? = null
-        val entry = UploadEntryUi("Review Upload Plan · Eligible 1", 1, "Household")
-        val ui = BudgetUi(title = "Household", subtitle = "Budget · USD · from stored data", counts = "Eligible 1", sources = emptyList(), bankAccounts = emptyList(), upload = entry)
+        val entry = UploadEntryUi("Upload 1…", 1, "Household")
+        val ui = BudgetUi(title = "Household", subtitle = "Budget · USD", sources = emptyList(), bankAccounts = emptyList(), upload = entry)
         setContent { SlussenTheme { BudgetScreen(ui, onRemedy = {}, onStartFirstUploadMatching = {}, onUpload = { opened = it }, leftNotice = UploadTexts.DISCARDED) } }
 
         onNodeWithText(UploadTexts.DISCARDED).assertExists()
         onNodeWithText("in this version", substring = true).assertDoesNotExist()
-        onNodeWithText("Review Upload Plan · Eligible 1").performClick()
+        onNodeWithText("Upload 1…").performClick()
         assertTrue(opened == entry)
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "Main Success Scenario", businessRules = ["BR-002", "BR-019"], requirements = ["NFR-025"])
+    @DisplayName("BR-002, BR-019 (budget.html#in-sync): with nothing to upload the tab has quiet words and no Upload button; an all-confirmed outcome has only its quiet link, and one with a rejected or unknown item a banner instead")
+    fun theLastUploadIsQuietOnceAllIsConfirmed() = compose.use {
+        var shown by androidx.compose.runtime.mutableStateOf(
+            BudgetUi(title = "Household", subtitle = "Budget · USD", sources = emptyList(), bankAccounts = emptyList(), nothingToUpload = UploadTexts.NOTHING_TO_UPLOAD, lastUpload = "Last Upload · 2026-10-14 ›"),
+        )
+        var opened = 0
+        setContent { SlussenTheme { BudgetScreen(shown, onRemedy = {}, onStartFirstUploadMatching = {}, onLastUpload = { opened++ }) } }
+
+        onNodeWithText(UploadTexts.NOTHING_TO_UPLOAD).assertExists()
+        onNodeWithText("Waiting for your decision", substring = true).assertDoesNotExist()
+        onNodeWithText("Last Upload · 2026-10-14 ›").performClick()
+        shown = shown.copy(uploadProblem = "Last Upload · 1 not written ›")
+        onNodeWithText("Last Upload · 2026-10-14 ›").assertDoesNotExist()
+        onNodeWithText("Last Upload · 1 not written ›").performClick()
+        assertEquals(2, opened)
     }
 }

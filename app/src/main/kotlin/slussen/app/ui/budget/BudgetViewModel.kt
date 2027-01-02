@@ -8,14 +8,16 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import slussen.app.ui.Formats
-import slussen.app.ui.BalancesUi
 import slussen.app.ui.CardChip
 import slussen.app.ui.ReadAgain
+import slussen.app.ui.DifferenceShown
 import slussen.app.ui.Texts
 import slussen.app.ui.UiServices
+import slussen.app.ui.WaitingEntryUi
 import slussen.app.ui.components.BudgetAppLineUi
 import slussen.app.ui.components.FetchButtonUi
-import slussen.app.ui.transfers.TransfersTexts
+import slussen.app.ui.upload.UploadEntryUi
+import slussen.app.ui.upload.UploadTexts
 import slussen.core.operation.RunningOperation
 import slussen.app.ui.components.FirstUploadMatchingUi
 import slussen.app.ui.fileimport.FileImportEntry
@@ -23,7 +25,9 @@ import slussen.app.ui.fileimport.FileImportTexts
 import slussen.app.ui.fileimport.ImportPlace
 import slussen.app.ui.fileimport.ImportBankAccount
 import slussen.core.port.ServiceKey
+import slussen.core.status.BankAccountStatus
 import slussen.core.status.Blocked
+import slussen.core.status.BudgetWorkspace
 import slussen.core.status.NotYetUploaded
 import slussen.core.status.Remedy
 import java.time.Instant
@@ -46,36 +50,35 @@ data class RemedyAction(
 /** One Blocked Reason with its action, and the advice it carries (UC-001 A19, A20). */
 data class BlockedLine(val text: String, val action: RemedyAction?, val advice: String? = null)
 
-/** One Source of the Budget (UC-008 steps 5-6, BR-003). */
+/** One Source of the Budget (UC-008 steps 5-6, BR-003; NFR-025): a healthy one in one line, [healthy]; any other with its [health] and [freshness]. */
 data class SourceCard(
     val name: String,
     val kind: String,
     val health: String,
     val freshness: String,
-    /** Null for a Source of the balance only, which brings no Bank Transaction to upload. */
-    val counts: String?,
     val blocked: List<BlockedLine>,
     /** UC-002 step 1, S-B-34: a Transaction File Source imports for its Bank Accounts of this Budget; null for a Data Provider. */
     val fileImport: FileImportEntry? = null,
+    /** NFR-025 (`budget.html#in-sync`): its Source Health and Freshness in a few words; null while it is not healthy. */
+    val healthy: String? = null,
 )
 
-/** One Bank Account of the Budget (UC-008 steps 5-8, A2-A4). */
-data class BankAccountCard(
-    /** The Bank Account the card opens (`budget.html` → `bank-account.html`). */
+/** One Bank Account in the Budget's list (UC-008 step 7, BR-013, A2-A4; `budget.html#household`). */
+data class BankAccountListed(
+    /** The Bank Account the entry opens (`budget.html` → `bank-account.html`). */
     val bankAccountId: Long,
     val name: String,
-    /** Its type, and what of it is not yet uploaded or waits for a decision (BR-003, S-B-137). */
-    val chips: List<CardChip>,
-    val health: String,
-    val freshness: String,
-    val balances: BalancesUi,
-    val blocked: List<BlockedLine>,
+    /** Its Account Balance, or that it is not known (A4). */
+    val balance: String,
+    /** BR-005: the difference from its Budget Account, or why it is hidden. */
+    val difference: DifferenceShown? = null,
+    /** BR-003: what of it is not yet uploaded or waits for a decision, without a count of none. */
+    val chips: List<CardChip> = emptyList(),
+    /** What differs from what stands above the list: its Budget Account's name, its own check time, its Source Health. */
+    val notes: List<String> = emptyList(),
+    val blocked: List<BlockedLine> = emptyList(),
     /** UC-001 A21: the balance its last Fetch reported in another currency, or null. */
     val balanceNotice: String? = null,
-    /** UC-008 A2 (UX-24): the remedy of an outdated Account Balance, a Fetch of its Data Provider; null otherwise. */
-    val balanceRemedy: String? = null,
-    /** UC-005 (review B6 F8): the way to the Transfers, where its Guessed Transfers are decided; null while it has none. */
-    val inTransfers: String? = null,
 )
 
 /** UC-008 BR-003 (`budget.html#sent-before-the-move`): sends counted in this Budget whose Bank Account moved out of it. */
@@ -85,20 +88,25 @@ data class SentBeforeTheMoveCard(val bankAccountId: Long, val name: String, val 
 data class BudgetUi(
     val title: String,
     val subtitle: String,
-    val counts: String,
     val sources: List<SourceCard>,
-    val bankAccounts: List<BankAccountCard>,
-    /** UC-008 BR-003: beside the [bankAccounts], so that the [counts] equal the sum of the lines. */
+    /** BR-013: the shared times above the list of Bank Accounts. */
+    val listTimes: String = "Bank Accounts",
+    val bankAccounts: List<BankAccountListed>,
+    /** UC-008 BR-003: beside the [bankAccounts], so that the counts of the Budget equal the sum of the lines. */
     val sentBeforeTheMove: List<SentBeforeTheMoveCard> = emptyList(),
-    /** UC-006 step 1 (`budget.html`): Review Upload Plan with the count of Eligible Transactions. */
+    /** UC-006 step 1, BR-002: the Upload action, only while there is something to upload. */
     val upload: slussen.app.ui.upload.UploadEntryUi? = null,
-    /** BR-019: the outcome of the latest confirmed Upload Plan of this Budget, read back; null while none is stored. */
+    /** UC-006 BR-002: the quiet words in place of the Upload action; null while it is offered or Uploads wait. */
+    val nothingToUpload: String? = null,
+    /** UC-006 BR-019: the latest Upload holds a rejected or Outcome Unknown item: the banner that leads to its outcome; null otherwise. */
+    val uploadProblem: String? = null,
+    /** UC-006 BR-019: the quiet link to the outcome of the latest confirmed Upload Plan; null while none is stored. */
     val lastUpload: String? = null,
     /** UC-008 A8, BR-006, BR-009 (`budget.html#recovery-blocked`): Uploads wait for First Upload Matching; null while none is open. */
     val firstUploadMatching: FirstUploadMatchingUi? = null,
     /** FR-040, UC-003 (`budget.html`, the states of Read again): the line of the Budget App with Read again and its answer. */
     val budgetAppLine: BudgetAppLineUi = BudgetAppLineUi("", FetchButtonUi("", enabled = false, running = false)),
-    /** UC-003 step 7, A1 step 2: when this Budget's statuses were given, and a read that failed since; null with nothing to compare. */
+    /** UC-003 step 7, A1 step 2: that this Budget's statuses were never given, or that a read failed since; null while the read above says it all. */
     val statuses: String? = null,
     /** UC-003 A1 step 2, S-T-08 (`budget.html#first-read-failed`): its Bank Transactions not compared yet; null when none is. */
     val notComparedYet: String? = null,
@@ -106,13 +114,8 @@ data class BudgetUi(
     val readAgainNote: String? = null,
     /** UC-003 BR-016 (`budget.html#period-read-owed`): a read of the read period is owed, with why and the next action; null otherwise. */
     val periodReadOwed: Pair<String, String>? = null,
-    /**
-     * UC-005 step 1, UX-27 (`budget.html` → `transfers.html#list`): the counts of the entry that leads to the Transfers,
-     * from the same read model as the list, or that they could not be read.
-     */
-    val transfers: String = "",
-    /** UC-004, UC-005: where the transactions waiting for a decision are decided; null while none waits. */
-    val decide: String? = null,
+    /** UC-008 BR-013, UC-005 BR-017: the one entry to what waits for a decision; null while nothing does. */
+    val waiting: WaitingEntryUi? = null,
 )
 
 /** A Budget tab (UC-008 steps 4-8), from stored data only. */
@@ -210,16 +213,17 @@ class BudgetViewModel(private val services: UiServices, private val budgetId: Lo
             val serviceByName = services.settingsOverview.entries().entries
                 .mapNotNull { entry -> entry.service?.let { entry.name to it } }.toMap()
             // NFR-023 (review 4a): every read that suspends comes before the state is built, so that a line that changed meanwhile, such as Read again, is not overwritten.
-            val (transfers, guessedLegs, guessedByBankAccount) = transfersEntry()
+            val guessed = guessedTransfers()
             val notListed = quietly(emptySet()) { services.bankAccountsNotListed() }
             val lastUpload = quietly(null) { services.uploads?.outcome(budgetId) }
+            val toClear = quietly(0) { services.uploads?.counterpartsToClear(budgetId) ?: 0 }
             fun lines(blocked: List<Blocked>, dataProvider: ServiceKey?) =
                 blocked.map { BlockedLine(Texts.blocked(it, formats), remedyAction(it, serviceByName[it.subject] ?: dataProvider), Texts.advice(it, formats)) }
             mutableFailure.value = null
             mutableState.value = BudgetUi(
                 title = workspace.summary.name,
-                subtitle = "Budget · ${workspace.summary.currency.code} · from stored data",
-                counts = Texts.counts(workspace.summary.notYetUploaded, workspace.summary.notComparedYet),
+                subtitle = "Budget · ${workspace.summary.currency.code}",
+                listTimes = Texts.listTimes(workspace.checkedAt, workspace.summary.statusesAsOf, workspace.budgetAppName, formats, now),
                 sources = workspace.sources.map { source ->
                     SourceCard(
                         name = source.name,
@@ -230,8 +234,10 @@ class BudgetViewModel(private val services: UiServices, private val budgetId: Lo
                         },
                         health = if (source.isFileFormat) Texts.fileHealth(source.health, formats) else Texts.health(source.health, formats),
                         freshness = if (source.isFileFormat) FileImportTexts.freshness(source.freshness, formats) else freshness(source.freshness, formats),
-                        // UC-001 BR-011: a Source of the balance only brings no Bank Transaction to upload.
-                        counts = if (source.balanceOnly) null else "Not yet uploaded: " + counts(source.notYetUploaded),
+                        // UC-008 BR-003: On a Budget tab, each healthy Source shows its Source Health and Freshness concisely in one summary block.
+                        healthy = Texts.healthyInShort(source.health, formats, now)?.takeIf { source.blocked.isEmpty() }?.let { health ->
+                            listOfNotNull(health, source.freshness?.let { "data as of ${formats.moment(it, now)}" }, "Account Balance only".takeIf { source.balanceOnly }).joinToString(" · ")
+                        },
                         blocked = lines(source.blocked, dataProvider = null),
                         // S-B-34: later files are imported from the Bank Account's Transaction File Source on its Budget's tab.
                         fileImport = source.fileFormatId?.let { fileFormatId ->
@@ -243,59 +249,72 @@ class BudgetViewModel(private val services: UiServices, private val budgetId: Lo
                     )
                 },
                 bankAccounts = workspace.bankAccounts.map { account ->
-                    val guessed = guessedByBankAccount[account.bankAccountId] ?: 0
-                    BankAccountCard(
+                    BankAccountListed(
                         bankAccountId = account.bankAccountId,
                         name = account.name,
-                        // UX-27 (review B6 F8): of what waits, the Transfer Legs of Guessed Transfers are decided in the Transfers, the rest on the Bank Account.
-                        chips = Texts.cardChips(formats.type(account.type), account.notYetUploaded, account.notComparedYet, guessed, account.balance),
-                        health = if (account.fileFormatId != null) Texts.fileHealth(account.health, formats) else Texts.health(account.health, formats),
-                        freshness = if (account.fileFormatId != null) FileImportTexts.freshness(account.freshness, formats) else freshness(account.freshness, formats),
-                        balances = Texts.balances(account.balance, formats, now),
+                        balance = Texts.listBalance(account.accountBalance, formats),
+                        difference = Texts.differenceShown(account.balance, account.accountBalance, formats),
+                        // UX-27 (review B6 F8): of what waits, the Transfer Legs of Guessed Transfers are counted apart.
+                        chips = Texts.listChips(account.notYetUploaded, account.notComparedYet, guessed?.legsByBankAccount?.get(account.bankAccountId) ?: 0),
+                        notes = notes(account, workspace, formats, now),
                         blocked = lines(account.blocked, account.dataProviderId?.let(ServiceKey::dataProvider)) +
                             notListedLine(account.bankAccountId in notListed, account.name, workspace.budgetAppName),
                         balanceNotice = account.balanceInOtherCurrency?.let { Texts.balanceInOtherCurrencyNotice(it, formats) },
-                        balanceRemedy = Texts.balanceRemedy(account.balance),
-                        inTransfers = Texts.DECIDE_IN_THE_TRANSFERS.takeIf { guessed > 0 },
                     )
                 },
                 // UC-008 BR-003: What is counted here though its Bank Account moved on, so that the counts equal the sum of the lines.
                 sentBeforeTheMove = workspace.sentBeforeTheMove.map {
                     SentBeforeTheMoveCard(it.bankAccountId, it.name, Texts.mappedInto(it.mappedInto), counts(it.notYetUploaded), Texts.countedHere(workspace.summary.name))
                 },
-                upload = slussen.app.ui.upload.UploadEntryUi(
-                    slussen.app.ui.upload.UploadTexts.entry(workspace.summary.notYetUploaded.eligible, workspace.firstUploadMatching != null),
-                    budgetId,
-                    workspace.summary.name,
-                ),
-                lastUpload = lastUpload?.let { slussen.app.ui.upload.UploadTexts.LAST_OUTCOME },
+                // UC-006 BR-002: The Upload action is a primary action only while the Budget has at least one Eligible Transaction or a Transfer Counterpart to mark Cleared; while 0 exist, the tab shows quiet words instead.
+                upload = UploadTexts.entry(workspace.summary.notYetUploaded.eligible, toClear)
+                    ?.takeIf { workspace.firstUploadMatching == null }
+                    ?.let { UploadEntryUi(it, budgetId, workspace.summary.name) },
+                nothingToUpload = UploadTexts.NOTHING_TO_UPLOAD
+                    .takeIf { workspace.firstUploadMatching == null && UploadTexts.entry(workspace.summary.notYetUploaded.eligible, toClear) == null },
+                // UC-006 BR-019: A prominent banner leads to the outcome while it holds any rejected or Outcome Unknown item; an all-confirmed outcome has only a quiet link at the bottom of the tab.
+                uploadProblem = lastUpload?.let(UploadTexts::problem),
+                lastUpload = lastUpload?.let { UploadTexts.lastUpload(it, formats) },
                 // UC-008 BR-009: The Budget shows that its Uploads wait for First Upload Matching, as information, never as an error.
                 firstUploadMatching = workspace.firstUploadMatching?.let { Texts.firstUploadMatching(it, workspace.budgetAppName) },
                 budgetAppLine = budgetAppLine(),
-                statuses = Texts.statusesAsOf(workspace.summary.statusesAsOf, workspace.budgetAppName, formats, now),
+                statuses = Texts.statusesAsOf(workspace.summary.statusesAsOf, workspace.budgetAppName, formats, now)
+                    .takeIf { Texts.statusesNeedANote(workspace.summary.statusesAsOf) },
                 notComparedYet = Texts.notComparedYet(workspace.summary.notComparedYet, workspace.budgetAppName),
                 readAgainNote = Texts.readAgainNote(workspace.summary, workspace.budgetAppName),
                 periodReadOwed = Texts.periodReadOwed(workspace.summary, workspace.budgetAppName, formats, now),
-                transfers = transfers,
-                decide = Texts.decideOnBudget(workspace.summary.notYetUploaded.waitingForDecision, guessedLegs),
+                waiting = Texts.waitingEntry(workspace.summary.notYetUploaded.waitingForDecision, guessed?.transfers),
             )
         }
     }
 
-    /**
-     * UX-27: the entry's counts come from the read model the Transfers list shows, with the number of Transfer Legs of its
-     * Guessed Transfers, which wait for a Transfer Decision there; a read that fails is said there (NFR-023), the number null.
-     */
-    private suspend fun transfersEntry(): Triple<String, Int?, Map<Long, Int>> = try {
+    // UC-008 BR-003: On the Budget's list, a healthy Bank Account whose Source Health and Freshness match its Source omits them; full Source Health and Freshness are in the Bank Account's detail view.
+    /** What of [account] differs from what its Source and the shared times above the list say already (BR-013, NFR-025). */
+    private fun notes(account: BankAccountStatus, workspace: BudgetWorkspace, formats: Formats, now: Instant): List<String> = buildList {
+        if (!account.budgetAccountName.equals(account.name, ignoreCase = true)) add("→ ${account.budgetAccountName}")
+        val balance = account.accountBalance
+        if (balance?.outdated == true) add("as of ${balance.reportedOn?.let { formats.day(it, formats.today(now)) } ?: formats.moment(balance.reportedAt, now)}")
+        // UC-008 BR-013: A Bank Account whose Account Balance came with another Fetch shows the start of that Fetch on its own entry when the shown times differ.
+        account.checkedAt?.let { formats.moment(it, now) }?.takeIf { own -> own != workspace.checkedAt?.let { formats.moment(it, now) } }?.let { add("checked $it") }
+        val source = workspace.sources.firstOrNull {
+            if (account.fileFormatId != null) it.fileFormatId == account.fileFormatId else it.dataProviderId != null && it.dataProviderId == account.dataProviderId
+        }
+        val own = Texts.healthyInShort(account.health, formats, now)
+        // A Blocked Reason of the Bank Account, or of its Source, says what is wrong; here only what neither says.
+        if (account.blocked.isEmpty() && source?.blocked.isNullOrEmpty() && own != source?.let { Texts.healthyInShort(it.health, formats, now) }) {
+            add(own ?: if (account.fileFormatId != null) Texts.fileHealth(account.health, formats) else Texts.health(account.health, formats))
+        }
+    }
+
+    /** UC-008 BR-003, UX-27: the Guessed Transfers of the Budget, and their Transfer Legs by Bank Account; null when they cannot be read (NFR-023). */
+    private class Guessed(val transfers: Int, val legsByBankAccount: Map<Long, Int>)
+
+    private suspend fun guessedTransfers(): Guessed? = quietly(null) {
         val view = services.transfers.of(budgetId)
-        // The Transfer Legs that are Guessed Transfer, by Bank Account: those waiting for a Transfer Decision.
-        val byBankAccount = view.transfers.flatMap { it.legs }.filter { it.status == slussen.core.port.TransactionStatus.GuessedTransfer }
-            .groupingBy { it.bankAccountId }.eachCount()
-        Triple(TransfersTexts.entry(view), view.guessedTransferLegs, byBankAccount)
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (failure: Exception) {
-        Triple(TransfersTexts.ENTRY_NOT_READ, null, emptyMap())
+        Guessed(
+            view.guessedTransfers,
+            view.transfers.flatMap { it.legs }.filter { it.status == slussen.core.port.TransactionStatus.GuessedTransfer }.groupingBy { it.bankAccountId }.eachCount(),
+        )
     }
 
     private fun counts(counts: NotYetUploaded) = Texts.counts(counts, notComparedYet = 0)

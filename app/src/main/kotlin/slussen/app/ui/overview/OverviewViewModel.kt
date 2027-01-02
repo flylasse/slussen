@@ -16,6 +16,7 @@ import slussen.core.status.StatusesAsOf
 import slussen.app.ui.service.FetchWarningUi
 import slussen.core.fetch.FetchReport
 import slussen.core.fetch.FetchStart
+import slussen.core.status.BalancesText
 import slussen.core.status.BlockedReason
 import slussen.core.status.FirstRunCard
 import slussen.core.status.Overview
@@ -36,12 +37,12 @@ data class BudgetLine(
     val blocked: List<String>,
     /** BR-006, BR-009 (`overview.html#recovery`): "Uploads wait for First Upload Matching" in its tone, or null. */
     val firstUploadMatching: FirstUploadMatchingChip? = null,
-    /** UC-003 step 7, A1 step 2 (`overview.html#read-one-failed`): when its statuses were given; null with nothing to compare. */
+    /** UC-003 step 7, A1 step 2 (`overview.html#read-one-failed`): when its statuses were given, where the line below the Budgets does not say it. */
     val statuses: String? = null,
     /** UC-003 A1 step 2: the remedy of statuses that are not current, a read of the Budget App; null while they are. */
     val readAgainNote: String? = null,
-    /** UC-004, UC-005: where its transactions waiting for a decision are decided, the Budget's tab; null while none waits. */
-    val decide: String? = null,
+    /** Whether something of it waits for the Operator's decision, so that its card stands out. */
+    val waits: Boolean = false,
 )
 
 /** A notice of the Overview: its [title] and what it means with what comes next, the [detail] (NFR-023). */
@@ -76,9 +77,16 @@ data class OverviewUi(
     val fetchWarning: FetchWarningUi?,
     /** A10, BR-011: while no Bank Account is added, the only thing shown; null from the first added Bank Account on. */
     val firstRun: FirstRunUi? = null,
+    /** UC-003 step 7: when the statuses of the Budgets were given, once for all that share it; null while none has any. */
+    val statuses: String? = null,
+    /** UC-015: the answer of Copy balances, in place; null before a tap. */
+    val copied: CopiedUi? = null,
     /** UC-001 BR-014: the stored Fetch Schedule; the question about notifications is asked only while it is above 0. */
     val fetchSchedule: Int = 0,
 )
+
+/** UC-015 steps 2-3, A4: what Copy balances came to; [done] false when nothing was copied. */
+data class CopiedUi(val text: String, val done: Boolean)
 
 /** Step 2: an expiring Bank Consent with its renew action, which opens the sheet of its Bank on its Data Provider's page (UC-007 BR-003). */
 data class ExpiringConsentUi(val text: String, val action: String, val service: ServiceKey, val bankId: Long)
@@ -111,6 +119,12 @@ class OverviewViewModel(private val services: UiServices) : ViewModel() {
 
     /** P9-16: the taps of this screen, so that every result is shown as new. */
     private var taps = 0
+
+    /** UC-015: the answer of the last Copy balances, until the Overview is opened again. */
+    private var copied: CopiedUi? = null
+
+    /** True while the text is put together, so that a second tap copies nothing twice. */
+    private var copying = false
 
     /** UC-001 A16: the Data Providers that warned and wait for the Operator's confirmation, first one shown. */
     private var pendingWarnings: List<FetchWarningUi> = emptyList()
@@ -175,8 +189,33 @@ class OverviewViewModel(private val services: UiServices) : ViewModel() {
         }
     }
 
+    // UC-015 BR-003: Slussen changes nothing in the Budget App here; it only puts together what it last stored (BR-002).
+    /** UC-015: the Operator copies the Account Balances of every Budget as text; the answer stands at the action (step 3, A4, NFR-023). */
+    fun copyBalances() {
+        if (copying || mutableState.value == null) return
+        copying = true
+        viewModelScope.launch {
+            copied = try {
+                val text = BalancesText.of(services.status.balances(), services.clock.instant(), services.formats.zone)
+                when {
+                    text == null -> CopiedUi(Texts.NOTHING_TO_COPY, done = false)
+                    services.copyText(text.text) -> CopiedUi(Texts.balancesCopied(text), done = true)
+                    else -> CopiedUi(Texts.BALANCES_NOT_COPIED, done = false)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                CopiedUi(Texts.BALANCES_NOT_COPIED, done = false)
+            } finally {
+                copying = false
+            }
+            mutableState.value = mutableState.value?.copy(copied = copied)
+        }
+    }
+
     /** UC-008 steps 1-3: the first load of a session records its start; later loads only read the stored status again. */
     fun load() {
+        copied = null
         viewModelScope.launch {
             try {
                 show(if (opened) services.status.overview() else services.status.open().also { opened = true })
@@ -239,9 +278,15 @@ class OverviewViewModel(private val services: UiServices) : ViewModel() {
             formats,
             now,
         )
+        // UC-008 BR-007: The overview presents the time of the read once, and a Budget's own only where it differs (NFR-025).
+        val statuses = overview.budgets.filter { it.statusesAsOf is StatusesAsOf.LastRead && !Texts.statusesNeedANote(it.statusesAsOf) }
+            .maxByOrNull { (it.statusesAsOf as StatusesAsOf.LastRead).readAt }
+            ?.let { Texts.statusesAsOf(it.statusesAsOf, overview.budgetAppName, formats, now) }
         mutableState.value = OverviewUi(
             heading = "Overview · ${formats.dateTime(now)} · device time",
             budgetAppLine = budgetAppLine(),
+            statuses = statuses,
+            copied = copied,
             unreadableNotices = overview.unreadable.map { Texts.unreadableNotice(it, firstUploadMatchingShown = firstUploadMatching != null) },
             // UC-008 BR-009: Every opening shows that Uploads wait for First Upload Matching, as information, never as an error.
             firstUploadMatching = firstUploadMatching?.let { Texts.firstUploadMatching(it, overview.budgetAppName) },
@@ -278,8 +323,8 @@ class OverviewViewModel(private val services: UiServices) : ViewModel() {
                     firstUploadMatching = firstUploadMatching?.takeIf {
                         budget.blocked.any { it.reason == BlockedReason.UploadsWaitForFirstUploadMatching }
                     }?.let { FirstUploadMatchingChip(Texts.UPLOADS_WAIT_FOR_FIRST_UPLOAD_MATCHING, it.tone) },
-                    statuses = Texts.statusesAsOf(budget.statusesAsOf, overview.budgetAppName, formats, now),
-                    decide = Texts.decideOnOverview(budget.notYetUploaded.waitingForDecision, budget.name),
+                    statuses = Texts.statusesAsOf(budget.statusesAsOf, overview.budgetAppName, formats, now)?.takeIf { it != statuses },
+                    waits = budget.notYetUploaded.waitingForDecision > 0,
                     readAgainNote = Texts.readAgainNote(budget, overview.budgetAppName),
                 )
             },
@@ -355,9 +400,9 @@ class OverviewViewModel(private val services: UiServices) : ViewModel() {
         tap,
     )
 
-    /** UC-001 A11 (P9-16): on the Overview each result names its Data Provider. */
+    /** UC-001 A11 (P9-16), UC-008 BR-007: on the Overview each result names its Data Provider and is concise; its page says all of it. */
     private fun onOverview(report: FetchReport, tap: Int): FetchResultUi =
-        Texts.fetchResult(report, services.formats, tap).let { it.copy(text = "${report.dataProviderName} · ${it.text}") }
+        Texts.fetchResultInShort(report, services.formats, tap)
 
     /** UC-001 A16: the Operator confirms the Fetch of the Data Provider that warned. */
     fun confirmFetch() {

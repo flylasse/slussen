@@ -10,6 +10,7 @@ import kotlinx.coroutines.launch
 import slussen.app.ui.Formats
 import slussen.app.ui.Texts
 import slussen.app.ui.UiServices
+import slussen.core.comparison.EligibleTransactions
 import slussen.core.port.SentRecordOutcome
 import slussen.core.port.StoredUploadPlan
 import slussen.core.port.TransactionStatus
@@ -259,7 +260,7 @@ class UploadViewModel(private val services: UiServices) : ViewModel() {
                 else -> null
             }
         }
-        val waiting = lines.filter { (_, line) -> line.status in WAITING }.map { (bankAccountId, line) ->
+        val waiting = lines.filter { (_, line) -> EligibleTransactions.waitsForDecision(line.status) }.map { (bankAccountId, line) ->
             WaitingLineUi(
                 key = line.key,
                 bankAccountId = bankAccountId,
@@ -716,14 +717,6 @@ class UploadViewModel(private val services: UiServices) : ViewModel() {
     }
 
     private companion object {
-        /** The statuses that wait for the Operator's decision (UC-008 BR-003). */
-        val WAITING = setOf(
-            TransactionStatus.PossibleImportByOtherPath,
-            TransactionStatus.NeedsReview,
-            TransactionStatus.DecisionNoLongerHolds,
-            TransactionStatus.GuessedTransfer,
-        )
-
         /** The order of the tallies: what was written first, then what was not, Outcome Unknown above what was not sent. */
         fun rank(result: String): Int = when {
             result == "Written" -> 0

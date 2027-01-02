@@ -301,7 +301,7 @@ class UC001FetchTransactionsViewModelTest {
 
         assertEquals(
             listOf(
-                FetchResultUi("Kestrel Feeds · Fetched 14:00", "Bank Accounts offered: 3 · not added: 3", FetchResultKind.Fetched, tap = 1),
+                FetchResultUi("Kestrel Feeds · Fetched 14:00", null, FetchResultKind.Fetched, tap = 1),
                 // A4 (phase E5): with no Bank Consent and no Bank Account added for it, nothing is sent, and the way on is said.
                 FetchResultUi(
                     "Aurora Open Banking · Not fetched: no Bank Account to read through Aurora Open Banking yet",
@@ -333,7 +333,7 @@ class UC001FetchTransactionsViewModelTest {
 
         assertNull(overview.state.value!!.fetchWarning)
         assertEquals(
-            listOf(FetchResultUi("Kestrel Feeds · Fetched 14:00", "Bank Accounts offered: 3 · not added: 3", FetchResultKind.Fetched, tap = 2)),
+            listOf(FetchResultUi("Kestrel Feeds · Fetched 14:00", null, FetchResultKind.Fetched, tap = 2)),
             overview.state.value!!.fetchResults,
         )
     }
@@ -389,7 +389,7 @@ class UC001FetchTransactionsViewModelTest {
         gate.complete(Unit)
         assertEquals(FetchButtonUi("Fetch all Data Providers", enabled = true, running = false), overview.state.value!!.fetchButton)
         assertEquals(
-            listOf(FetchResultUi("Kestrel Feeds · Fetched 14:00", "Bank Accounts offered: 3 · not added: 3", FetchResultKind.Fetched, tap = 1)),
+            listOf(FetchResultUi("Kestrel Feeds · Fetched 14:00", null, FetchResultKind.Fetched, tap = 1)),
             overview.state.value!!.fetchResults,
         )
     }
@@ -676,7 +676,7 @@ class UC001FetchTransactionsViewModelTest {
                 "which currency it shows for Kestrel Checking.",
             ui.balanceNotice,
         )
-        assertTrue(ui.balance!!.startsWith("Bank balance 5,071.10 as of 14:00"), ui.balance)
+        assertTrue(ui.balance!!.startsWith("Bank balance 5,071.10"), ui.balance)
         assertEquals(listOf("Corner Grocer"), ui.weeks.flatMap { it.lines }.map { it.payee })
         assertTrue(ui.blocked.isEmpty())
     }

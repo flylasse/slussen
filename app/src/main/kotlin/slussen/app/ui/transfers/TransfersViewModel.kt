@@ -57,26 +57,23 @@ data class TransferActionUi(val action: TransferAction?, val title: String, val 
 data class ReviewLegUi(val storedBankTransaction: Long, val bankAccountId: Long, val title: String)
 
 /** One Budget Account the Operator can choose as the other side (UC-005 step 3, BR-014). */
-data class BudgetAccountOptionUi(val budgetAccountId: Long, val name: String, val detail: String?, val chosen: Boolean)
+data class BudgetAccountOptionUi(val budgetAccountId: Long, val name: String, val detail: String?)
 
 /** UC-005 A10 (`transfer-budget-account.html#refused`): why the choice was not stored, and the Transfer that holds the other side. */
 data class RefusedUi(val title: String, val text: String, val showTransferLeg: Long?)
 
 /**
- * UC-005 A3, A8 (`transfer-budget-account.html#choose`, `#choose-pair`, `#partner`): the Budget Accounts to choose from,
- * "Keep this answer?" with the answer Slussen proposes (BR-016), and the refusal of A10.
+ * UC-005 A3, A8 (`transfer-budget-account.html#choose`, `#choose-pair`, `#partner`): the toggle that keeps the chosen
+ * Budget Account, set to what Slussen proposes (BR-016), the Budget Accounts, each stored with one tap and saying what it
+ * does, and the refusal of A10.
  */
 data class TransferChooserUi(
     val question: String,
     val subtitle: String,
     val options: List<BudgetAccountOptionUi>,
-    val justThis: String,
-    /** Null until a Budget Account is chosen. */
-    val keepAnswer: String?,
+    val keepTitle: String,
     val keepEffect: String,
     val keep: Boolean,
-    /** Null until a Budget Account is chosen. */
-    val use: String?,
     val refused: RefusedUi?,
 )
 
@@ -127,7 +124,7 @@ data class TransfersState(val ui: TransfersUi?, val failure: String?)
 
 /**
  * The Transfers of one Budget (UC-005 step 1, A4, A5, A8), read-only and from stored data only (UC-008 BR-001): the list,
- * and one selected Transfer in place of the list. It reads the stored data again whenever an operation ends, whichever
+ * and one selected Transfer in an overlay over it, or over the list the Operator opened it from (BR-017). It reads the stored data again whenever an operation ends, whichever
  * screen started it (NFR-023), and catches whatever the read throws.
  */
 class TransfersViewModel(private val services: UiServices, private val budgetId: Long) : ViewModel() {
@@ -146,7 +143,9 @@ class TransfersViewModel(private val services: UiServices, private val budgetId:
     private var decisionNotRead = false
     private var chooserOpen = false
     private var chosen: Long? = null
-    private var keep = false
+
+    /** A3 step 2: what the Operator set the toggle to; null while they left it as Slussen proposes for each Budget Account (BR-016). */
+    private var keep: Boolean? = null
     private var taken: List<TakenOtherSide>? = null
     private var pending: String? = null
     private var answer: String? = null
@@ -169,7 +168,7 @@ class TransfersViewModel(private val services: UiServices, private val budgetId:
         decisionNotRead = false
         chooserOpen = false
         chosen = null
-        keep = false
+        keep = null
         taken = null
         pending = null
         answer = null
@@ -207,32 +206,27 @@ class TransfersViewModel(private val services: UiServices, private val budgetId:
         if (decisionSheet == null || pending != null) return
         chooserOpen = true
         chosen = null
+        keep = null
         taken = null
         answer = null
         publish()
     }
 
     // UC-005 BR-016: Slussen proposes keeping the answer for its own proposal or a first Card Payment without one, and not keeping it for another Budget Account than its proposal.
-    /** A3 step 1: the Operator chooses [budgetAccountId]; "Keep this answer?" takes the answer Slussen proposes for it, which the Operator can change. */
+    /** A3 steps 2-4: the Operator selects [budgetAccountId], which is stored at once (BR-017) and kept as its entry says: as the toggle is set, or as Slussen proposes. */
     fun selectBudgetAccount(budgetAccountId: Long) {
+        if (pending != null) return
         val offered = decisionSheet?.offered?.firstOrNull { it.budgetAccountId == budgetAccountId } ?: return
         chosen = budgetAccountId
-        keep = offered.proposesKeeping
         taken = null
-        publish()
+        store("Use ${offered.name}", TransferChoice.ChooseBudgetAccount(budgetAccountId, keep ?: offered.proposesKeeping))
     }
 
-    /** A3 step 2: the Operator's answer to "Keep this answer?". */
+    /** A3 step 2: the Operator sets the toggle; it then holds for whichever Budget Account they choose. */
     fun setKeep(keepIt: Boolean) {
+        if (pending != null) return
         keep = keepIt
         publish()
-    }
-
-    /** A3 steps 3-4: the chosen Budget Account is used, with the Operator's answer. */
-    fun useChosen() {
-        val budgetAccountId = chosen ?: return
-        val name = decisionSheet?.offered?.firstOrNull { it.budgetAccountId == budgetAccountId }?.name.orEmpty()
-        store("Use $name", TransferChoice.ChooseBudgetAccount(budgetAccountId, keep))
     }
 
     fun cancelChooser() {
@@ -292,8 +286,12 @@ class TransfersViewModel(private val services: UiServices, private val budgetId:
                 PairedNow("${joined.bankAccountName} ${services.formats.date(joined.bookedDate)} ${services.formats.difference(joined.amount)}", dissolved)
             }
             val answered = TransfersTexts.answer(outcome, towards, stays?.bankAccountName, chosenName, paired)
-            answer = answered
-            if (selected == null) listAnswer = answered
+            // UC-005 BR-017: Selecting a complete choice stores the decision immediately without a separate save or close action and dismisses the overlay once stored.
+            if (outcome is TransferOutcome.Stored || outcome is TransferOutcome.Unchanged) {
+                selected = null
+                forgetDecision()
+            }
+            if (selected == null) listAnswer = answered else answer = answered
             pending = null
             publish()
         }
@@ -323,6 +321,7 @@ class TransfersViewModel(private val services: UiServices, private val budgetId:
             notListed = false
             listAnswer = null
             forgetDecision()
+            mutableState.value = mutableState.value.copy(failure = null)
         }
         publish()
         viewModelScope.launch {
@@ -356,6 +355,12 @@ class TransfersViewModel(private val services: UiServices, private val budgetId:
         notListed = false
         listAnswer = null
         forgetDecision()
+        publish()
+    }
+
+    /** The Operator puts the answer of the last decision away. */
+    fun dismissAnswer() {
+        listAnswer = null
         publish()
     }
 
@@ -415,7 +420,8 @@ class TransfersViewModel(private val services: UiServices, private val budgetId:
                 NoLongerUi(TransfersTexts.noLongerTitle(item), formats.difference(item.leg.amount), TransfersTexts.noLongerReason(item, formats, today))
             },
             notListed = if (notListed && listAnswer == null) TransfersTexts.NO_LONGER_LISTED else null,
-            sheet = open?.let { item ->
+            // The Transfer opens once its decisions are read, so that nothing moves under the finger.
+            sheet = open?.takeIf { decisionRead }?.let { item ->
                 TransferSheetUi(
                     title = TransfersTexts.sheetTitle(item, view, formats),
                     subtitle = TransfersTexts.budgetAccounts(item),
@@ -474,12 +480,10 @@ class TransfersViewModel(private val services: UiServices, private val budgetId:
                         sheet.type.text, staysName, stays?.bookedDate?.let(formats::date), stays?.amount?.let(formats::difference),
                         "${view.budgetName} (${view.currency.code})",
                     ).joinToString(" · "),
-                    options = sheet.offered.map { BudgetAccountOptionUi(it.budgetAccountId, it.name, "Current proposal".takeIf { _ -> it.proposed }, it.budgetAccountId == chosen) },
-                    justThis = TransfersTexts.justThis(sheet.keptAs, staysName),
-                    keepAnswer = chosenOption?.let { TransfersTexts.keepAnswer(sheet.keptAs, staysName, it.name) },
+                    options = sheet.offered.map { BudgetAccountOptionUi(it.budgetAccountId, it.name, TransfersTexts.optionDetail(it.proposed, keep ?: it.proposesKeeping, sheet.keptAs)) },
+                    keepTitle = TransfersTexts.keepChosen(sheet.keptAs, staysName),
                     keepEffect = TransfersTexts.keepEffect(sheet.keptAs),
-                    keep = keep,
-                    use = chosenOption?.let { "Use ${it.name}" },
+                    keep = keep ?: (sheet.offered.isNotEmpty() && sheet.offered.all { it.proposesKeeping }),
                     refused = taken?.let { list ->
                         RefusedUi(
                             title = "Not stored: ${chosenOption?.name ?: "that Budget Account"} cannot be the other side now",

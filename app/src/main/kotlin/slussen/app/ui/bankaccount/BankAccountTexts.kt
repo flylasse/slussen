@@ -33,6 +33,12 @@ object BankAccountTexts {
     /** `bank-account.html#statuses`: what the list reaches from every Bank Account. */
     const val WHAT_THE_STATUSES_MEAN = "What the statuses mean"
 
+    /** BR-014: the way from the compact header to the info overlay. */
+    const val DETAILS = "Details ›"
+
+    /** A line the Operator came to decide on that the stored data no longer holds (NFR-023). */
+    const val NO_LONGER_LISTED = "That Bank Transaction is no longer stored as it was; the list shows the Bank Transactions as they are stored now."
+
     // ---- The header (steps 5-8) ---------------------------------------------------------------------------------------
 
     /** Where the Bank Account stands: its Budget and Budget Account, its Bank and its Source; or not mapped, or retired. */
@@ -105,7 +111,24 @@ object BankAccountTexts {
 
     fun date(line: TransactionLine, formats: Formats, today: LocalDate): String = line.bookedDate?.let { formats.day(it, today) } ?: "—"
 
-    /** The reason of one line, short, as the list shows it (`bank-account.html#checking-by-date`). */
+    // UC-008 BR-014: Routine Already In Budget App and New entries omit boilerplate explanation sub-lines; a reason sub-line appears only when the status requires specific context.
+    /** The reason the list shows under [line], or null where its status says all there is to say (NFR-025); its details always give it. */
+    fun listReason(line: TransactionLine, view: BankAccountTransactionsView, formats: Formats, today: LocalDate): String? = when (line.reason) {
+        StatusReason.NoMatch, is StatusReason.HeldInBudgetApp -> null
+        // The screen says these once, above the list.
+        StatusReason.NotComparedYet, StatusReason.NotComparedAnyMore -> null
+        else -> reason(line, view, formats, today)
+    }
+
+    // UC-005 BR-017: The Operator can open and take a Transfer Decision in an overlay directly from any Transfer Leg or Guessed Transfer in a list.
+    /** Whether a tap on [line] opens its Transfer, and not its own details: nothing of the line itself is to be decided or explained. */
+    fun opensTransfer(line: TransactionLine): Boolean = !line.key.unreadable && when (line.status) {
+        TransactionStatus.GuessedTransfer -> true
+        TransactionStatus.TransferLeg, TransactionStatus.HeldTransfer -> line.transfer != null
+        else -> false
+    }
+
+    /** The reason of one line, short, as its details and, where it has something to add, the list show it (`bank-account.html#checking-by-date`). */
     fun reason(line: TransactionLine, view: BankAccountTransactionsView, formats: Formats, today: LocalDate): String {
         val budgetApp = view.budgetAppName
         fun day(date: LocalDate) = formats.day(date, today)

@@ -28,7 +28,7 @@ object ReviewDecisionTexts {
     const val NOT_READ = "The Review Decision stored on this device could not be read; nothing was changed. Close the line and open it again to decide."
 
     /** NFR-023: why the sheet cannot be left while its decision is on its way. */
-    const val STAYS_OPEN = "This sheet stays open until the answer is in; then you can close it or open another line."
+    const val STAYS_OPEN = "This stays open until it is stored."
 
     /** The closing line of the Review Decision part. */
     const val CLOSING = "A Review Decision can be changed until the Bank Transaction is uploaded, and each one is recorded in the Decision Journal."
@@ -36,10 +36,16 @@ object ReviewDecisionTexts {
     /** NFR-023: the answer when the stored data could not be read or written; nothing changed. */
     const val NOT_STORED = "Not stored: Slussen could not use the data stored on this device; nothing was changed · try again"
 
-    fun choiceTitle(choice: ReviewChoice): String = when (choice) {
-        ReviewChoice.AlreadyPresent -> "Already Present…"
-        else -> choice.text
-    }
+    /** The words of [choice]: Already Present goes on to a picker only when more than one Import resembles the Bank Transaction. */
+    fun choiceTitle(choice: ReviewChoice, sheet: ReviewSheet): String =
+        if (choice == ReviewChoice.AlreadyPresent && sheet.resembling.size > 1) "${choice.text}…" else choice.text
+
+    /** UC-004 step 2, A3: Already Present with the single Import that resembles it, which one tap names. */
+    private fun onlyOne(sheet: ReviewSheet, formats: Formats): String? = sheet.resembling.singleOrNull()?.let { "The same as ${resembling(it, formats)}." }
+
+    /** UC-005 A1, A9 step 2: splitting its Transfer, beside the choices of the Transfer Leg. */
+    const val SPLIT = "Split"
+    const val SPLIT_EFFECT = "Each Transfer Leg is then decided and compared as an ordinary Bank Transaction."
 
     // UC-004 BR-009: On a doubtful Transfer Leg the decision decides its whole Transfer, unless it is split; while the Transfer is held back the decision releases nothing.
     /**
@@ -47,7 +53,7 @@ object ReviewDecisionTexts {
      * `#outcome-unknown`): from the core's own answer whether the decision decides the whole Transfer and whether the
      * Operator holds that Transfer back (S-B-17); the choices themselves are the core's.
      */
-    fun effect(choice: ReviewChoice, sheet: ReviewSheet, budgetAppName: String): String {
+    fun effect(choice: ReviewChoice, sheet: ReviewSheet, budgetAppName: String, formats: Formats): String {
         val whole = sheet.transfer?.decidesWholeTransfer == true
         val held = whole && sheet.transfer?.decision == TransferDecision.Held
         val replaces = sheet.decision != null
@@ -56,7 +62,8 @@ object ReviewDecisionTexts {
             ReviewChoice.AlreadyPresent -> when {
                 held -> "The whole Transfer counts as already in $budgetAppName; it stays held back until you change that Transfer Decision."
                 whole -> "The whole Transfer counts as already in $budgetAppName; neither side is proposed for an Upload Plan."
-                sheet.decision?.noLongerHolds != null -> "Choose another Budget App Transaction; it is then Already In Budget App and never sent."
+                sheet.decision?.noLongerHolds != null && sheet.resembling.size != 1 -> "Choose another Budget App Transaction; it is then Already In Budget App and never sent."
+                sheet.resembling.size == 1 -> "It is then Already In Budget App and never sent."
                 else -> "Pick the same Budget App Transaction; it is then Already In Budget App and never sent."
             }
             ReviewChoice.ImportAnyway -> when {
@@ -72,31 +79,27 @@ object ReviewDecisionTexts {
                 unknown -> "Held back, still Outcome Unknown, until you change it."
                 else -> "Held back, Deferred, until you change it."
             }
-            ReviewChoice.ReUpload -> reUpload(on = false, sheet)
+            ReviewChoice.ReUpload -> reUpload(sheet)
         }
-        return if (replaces) "Replace the decision: ${text.replaceFirstChar { it.lowercase() }}" else text
+        val what = if (replaces) "Replace the decision: ${text.replaceFirstChar { it.lowercase() }}" else text
+        return if (choice == ReviewChoice.AlreadyPresent) listOfNotNull(onlyOne(sheet, formats), what).joinToString(" ") else what
     }
 
     // UC-004 BR-003: Re-upload is chosen per Bank Transaction, is off by default, and sends it only inside the Upload Window.
     /**
-     * The switch of Re-upload (`#reupload`, `#reupload-merged`, `#no-longer-holds`). On a Transfer Leg that is Decision No
+     * What Re-upload does (`#reupload`, `#reupload-merged`, `#no-longer-holds`). On a Transfer Leg that is Decision No
      * Longer Holds it lets the Transfer Leg rejoin its Transfer (UC-005 BR-013); one that is Deleted or Merged In Budget
      * App is sent as a new transaction of its own Budget Account, not as a linked transfer (UC-004 BR-009).
      */
-    fun reUpload(on: Boolean, sheet: ReviewSheet): String {
+    private fun reUpload(sheet: ReviewSheet): String {
         val leg = sheet.transfer?.decidesWholeTransfer == true
         val deletedOrMerged = sheet.statusWithoutDecision == TransactionStatus.DeletedInBudgetApp || sheet.statusWithoutDecision == TransactionStatus.MergedInBudgetApp
         // UC-003 BR-004: one not found may only have had its date moved outside the read period; a Re-upload would then put it in twice.
         val check = if (sheet.statusWithoutDecision == TransactionStatus.DeletedInBudgetApp) " $CHECK_FIRST" else ""
         return when {
-            leg && !deletedOrMerged && on -> "Re-upload · on: this Transfer Leg rejoins its Transfer. Switch it off to clear the decision."
-            leg && !deletedOrMerged -> "Re-upload · off; switch it on to let this Transfer Leg rejoin its Transfer."
-            sheet.transfer != null && on ->
-                "Re-upload · on: sent again as a new transaction of its own Budget Account, not as a linked transfer, inside the Upload Window. Switch it off to clear the decision.$check"
-            sheet.transfer != null ->
-                "Re-upload · off; switch it on to send it again as a new transaction of its own Budget Account, not as a linked transfer, inside the Upload Window.$check"
-            on -> "Re-upload · on: sent again as a new transaction under a new Import Identifier, inside the Upload Window. Switch it off to clear the decision.$check"
-            else -> "Re-upload · off; switch it on to send it again as a new transaction, inside the Upload Window.$check"
+            leg && !deletedOrMerged -> "This Transfer Leg rejoins its Transfer."
+            sheet.transfer != null -> "Sent again as a new transaction of its own Budget Account, not as a linked transfer, inside the Upload Window.$check"
+            else -> "Sent again as a new transaction under a new Import Identifier, inside the Upload Window.$check"
         }
     }
 

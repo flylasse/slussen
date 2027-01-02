@@ -81,7 +81,7 @@ class UC005ReviewTransfersViewModelTest {
         assertEquals("one side arrived · eligible, through the Kestrel Reserve side", lonely.state)
 
         val tab = BudgetViewModel(fixture.services, household()).also { it.load() }.state.value!!
-        assertEquals("Transfers: 4 · Guessed Transfers: 2", tab.transfers)
+        assertEquals("including Guessed Transfers: 2", tab.waiting?.detail)
     }
 
     @Test
@@ -229,11 +229,6 @@ class UC005ReviewTransfersViewModelTest {
             before.empty,
         )
         assertEquals("Read $budgetApp again to bring them up to date; nothing else is needed.", before.readAgainNote)
-        // Review 2b: the Budget tab's entry says the same, not a count of 0.
-        assertEquals(
-            "Transfers: none detected yet · $budgetApp has not been read for Household",
-            BudgetViewModel(fixture.services, household()).also { it.load() }.state.value!!.transfers,
-        )
 
         runBlocking {
             scenario.answerHousehold(emptyList())
@@ -250,7 +245,6 @@ class UC005ReviewTransfersViewModelTest {
             ui.empty,
         )
         assertNull(ui.readAgainNote)
-        assertEquals("Transfers: 0 · Guessed Transfers: 0", BudgetViewModel(fixture.services, household()).also { it.load() }.state.value!!.transfers)
     }
 
     @Test
@@ -305,7 +299,9 @@ class UC005ReviewTransfersViewModelTest {
         assertNull(unread.state.value.ui)
         assertEquals(TransfersTexts.NOT_READ, unread.state.value.failure)
         val tab = BudgetViewModel(fixture.services, household()).also { it.load() }.state.value!!
-        assertEquals(TransfersTexts.ENTRY_NOT_READ, tab.transfers)
+        // The tab is shown all the same, with the count of what waits and without the Guessed Transfers among it.
+        assertTrue(tab.waiting != null)
+        assertNull(tab.waiting?.detail)
     }
 
     @Test

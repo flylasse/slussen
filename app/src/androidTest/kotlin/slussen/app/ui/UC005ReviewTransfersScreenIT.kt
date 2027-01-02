@@ -5,10 +5,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.platform.app.InstrumentationRegistry
 import de.mannodermaus.junit5.compose.createComposeExtension
@@ -32,8 +35,8 @@ class UC005ReviewTransfersScreenIT {
     val compose = createComposeExtension()
 
     @Test
-    @UseCase(id = "UC-005", scenario = "Main Success Scenario")
-    @DisplayName("Step 1 (budget.html → transfers.html#list, #selected): the Budget tab's entry, whose counts agree with the list, opens the Transfers; each Transfer shows its two Budget Accounts, sides and state, and a tap opens one read-only in place of the list, which system back and Close each close again")
+    @UseCase(id = "UC-005", scenario = "Main Success Scenario", businessRules = ["BR-017"])
+    @DisplayName("Step 1, BR-017 (budget.html → transfers.html#list, #selected): the Budget tab's quiet link opens the Transfers; each Transfer shows its two Budget Accounts, sides and state, and a tap opens one over the list, which system back and Close each close again")
     fun listAndASelectedTransfer() = compose.use {
         val fixture = ScreenFixture()
         val scenario = EveryStatusScenario(fixture.slice)
@@ -58,7 +61,8 @@ class UC005ReviewTransfersScreenIT {
             }
         }
 
-        onNodeWithText("Transfers: 4 · Guessed Transfers: 2").assertExists()
+        onNodeWithText("including Guessed Transfers: 2").assertExists()
+        onNode(hasScrollAction()).performScrollToNode(hasText(TransfersTexts.OPEN_TRANSFERS))
         onNodeWithText(TransfersTexts.OPEN_TRANSFERS).performClick()
         onNodeWithText("Transfers in Household: 4 · of them Guessed Transfers: 2").assertExists()
         onNodeWithText(TransfersTexts.DECISIONS_NOTE).assertExists()
@@ -71,23 +75,24 @@ class UC005ReviewTransfersScreenIT {
 
         onNode(hasScrollAction()).performScrollToNode(hasText("Kestrel Reserve +500.00 · 10-11 · arrived"))
         onNodeWithText("Kestrel Reserve +500.00 · 10-11 · arrived").performClick()
-        onNodeWithText("Bank Transfer · 500.00 USD").assertExists()
-        onNodeWithText("Transfers in Household: 4 · of them Guessed Transfers: 2").assertDoesNotExist()
+        waitUntil(5_000) { onAllNodesWithText("Bank Transfer · 500.00 USD").fetchSemanticsNodes().isNotEmpty() }
+        // NFR-024: the list stays where it was underneath, and after.
+        onNodeWithText("Kestrel Reserve +500.00 · 10-11 · arrived").assertExists()
         androidx.test.espresso.Espresso.pressBack()
-        onNodeWithText("Transfers in Household: 4 · of them Guessed Transfers: 2").assertExists()
+        waitUntil(5_000) { onAllNodesWithText("Bank Transfer · 500.00 USD").fetchSemanticsNodes().isEmpty() }
+        onNodeWithText("Kestrel Reserve +500.00 · 10-11 · arrived").assertIsDisplayed()
 
         onNode(hasScrollAction()).performScrollToNode(hasText("Checking? → Rewards Card"))
         onNodeWithText("Checking? → Rewards Card").performClick()
-        onNodeWithText("Pinecrest Rewards Card has no Funded By, so its paying side is only proposed.").assertExists()
+        waitUntil(5_000) { onAllNodesWithText("Pinecrest Rewards Card has no Funded By, so its paying side is only proposed.").fetchSemanticsNodes().isNotEmpty() }
         // Close stands below the fold of a Guessed Transfer's details.
-        onNode(hasScrollAction()).performScrollToNode(hasText("Close"))
-        onNodeWithText("Close").performClick()
-        onNodeWithText("Transfers in Household: 4 · of them Guessed Transfers: 2").assertExists()
+        onNodeWithText("Close").performScrollTo().performClick()
+        waitUntil(5_000) { onAllNodesWithText("Close").fetchSemanticsNodes().isEmpty() }
     }
 
     @Test
-    @UseCase(id = "UC-005", scenario = "A2: Hold the Transfer Back", businessRules = ["BR-007"])
-    @DisplayName("A2 (#selected, #held): a selected Transfer offers its Transfer Decisions with what each does; Hold back answers at the control and both Transfer Legs are Held Transfer")
+    @UseCase(id = "UC-005", scenario = "A2: Hold the Transfer Back", businessRules = ["BR-007", "BR-017"], requirements = ["NFR-024"])
+    @DisplayName("A2, BR-017 (#selected, #held): a selected Transfer offers its Transfer Decisions with what each does; one tap on Hold back stores it and closes, the list says so, and both Transfer Legs are Held Transfer")
     fun aTransferIsHeldBack() = compose.use {
         val fixture = ScreenFixture()
         val scenario = EveryStatusScenario(fixture.slice)
@@ -104,15 +109,50 @@ class UC005ReviewTransfersScreenIT {
             }
         }
 
-        onNode(hasScrollAction()).performScrollToNode(hasText("Hold back"))
+        waitUntil(5_000) { onAllNodesWithText("Hold back").fetchSemanticsNodes().isNotEmpty() }
         onNodeWithText("Neither Transfer Leg is in any Upload Plan until you change it.").assertExists()
-        onNodeWithText("Hold back").performClick()
+        onNodeWithText("Hold back").performScrollTo().performClick()
 
-        onNode(hasScrollAction()).performScrollToNode(hasText("Transfer Decision stored: Held"))
+        waitUntil(5_000) { onAllNodesWithText("Hold back").fetchSemanticsNodes().isEmpty() }
         onNodeWithText("Transfer Decision stored: Held").assertExists()
         org.junit.jupiter.api.Assertions.assertEquals(
             slussen.core.port.TransactionStatus.HeldTransfer,
             fixture.slice.importStatusStore.bankTransactions.single { it.id == scenario.transaction("leg-in") }.status,
         )
+    }
+
+    @Test
+    @UseCase(id = "UC-005", scenario = "A3: Choose Another Budget Account", businessRules = ["BR-016", "BR-017"], requirements = ["NFR-024"])
+    @DisplayName("BR-017, NFR-024: a Guessed Transfer opened from the Budget's list of what waits opens over it; choosing a Budget Account stores it with one tap, closes, and the list stays with the line decided in its place")
+    fun aGuessedTransferIsDecidedOverTheWaitingList() = compose.use {
+        val fixture = ScreenFixture()
+        val scenario = EveryStatusScenario(fixture.slice)
+        kotlinx.coroutines.runBlocking { scenario.compareEveryStatus() }
+        val household = kotlinx.coroutines.runBlocking { fixture.slice.connectionStore.budgets().single { it.name == "Household" }.id }
+        val list = slussen.app.ui.decisions.DecisionsViewModel(fixture.services, household)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { list.load() }
+        var opened by mutableStateOf<slussen.app.ui.decisions.OpenDecision?>(null)
+        var answer by mutableStateOf<String?>(null)
+        setContent {
+            SlussenTheme {
+                slussen.app.ui.decisions.DecisionsScreen(list.state.collectAsState().value, onBack = {}) {
+                    opened = slussen.app.ui.decisions.OpenDecision.OfTransfer(it.line.key.id, household)
+                }
+                opened?.let { open ->
+                    slussen.app.ui.decisions.DecisionOverlay(open, fixture.services, onInstead = { opened = it }, onDone = { opened = null; answer = it }, onAccountMappings = {})
+                }
+            }
+        }
+
+        onNode(hasScrollAction()).performScrollToNode(hasText("Pinecrest Rewards Card · Card Payment; its paying side is not known", substring = true))
+        onNodeWithText("Pinecrest Rewards Card · Card Payment; its paying side is not known", substring = true).performClick()
+        waitUntil(5_000) { onAllNodesWithText("Choose the paying Budget Account…").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("Choose the paying Budget Account…").performScrollTo().performClick()
+        onNodeWithText("Reserve Savings").performScrollTo().performClick()
+
+        waitUntil(5_000) { opened == null }
+        org.junit.jupiter.api.Assertions.assertTrue(answer!!.startsWith("Transfer Decision stored: Budget Account Chosen"), answer)
+        onNodeWithText("Household · 7").assertExists()
+        onNodeWithText("Lonely Transfer from Reserve Savings", substring = true).assertIsDisplayed()
     }
 }

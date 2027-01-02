@@ -60,11 +60,17 @@ class UC005TransferDecisionsViewModelTest {
         return slice.copyStore.transfers.single { it.id == transferId }.decision
     }
 
+    /** BR-017: a decision stored closed the overlay, and the list says what it came to. */
+    private fun TransfersViewModel.closedWith(): String? {
+        assertNull(ui().sheet)
+        return ui().answer
+    }
+
     private fun status(name: String): TransactionStatus? = slice.importStatusStore.bankTransactions.single { it.id == scenario.transaction(name) }.status
 
     @Test
     @UseCase(id = "UC-005", scenario = "Main Success Scenario", businessRules = ["BR-014"])
-    @DisplayName("Steps 2-6 (transfers.html#selected, #confirmed): a selected Guessed Transfer offers Confirm, Split, Hold back and another Budget Account, each with what it does; Confirm answers at the control, removes the flag and lowers the count; no line says that decisions come later")
+    @DisplayName("Steps 2-6 (transfers.html#selected, #confirmed): a selected Guessed Transfer offers Confirm, Split, Hold back and another Budget Account, each with what it does; Confirm closes the overlay with its answer on the list, removes the flag and lowers the count; no line says that decisions come later")
     fun confirmingAGuessedTransfer() {
         runBlocking { scenario.compareEveryStatus() }
         val screen = transfers(open = "guessed-pay")
@@ -80,8 +86,9 @@ class UC005TransferDecisionsViewModelTest {
 
         screen.decide(TransferAction.Confirm)
 
-        assertEquals("Transfer Decision stored: Confirmed", screen.decision().answer)
+        assertEquals("Transfer Decision stored: Confirmed", screen.closedWith())
         assertEquals(TransferDecision.Confirmed, decisionOf("guessed-pay"))
+        screen.open(scenario.transaction("guessed-pay"))
         assertEquals("Your Transfer Decision", screen.decision().lines.first().name)
         assertEquals("Confirmed", screen.decision().line("Your Transfer Decision"))
         assertEquals(listOf("Split into ordinary transactions", "Hold back"), screen.decision().actions.map { it.title })
@@ -100,10 +107,11 @@ class UC005TransferDecisionsViewModelTest {
 
         screen.decide(TransferAction.Split)
 
-        assertEquals("Transfer Decision stored: Split", screen.decision().answer)
+        assertEquals("Transfer Decision stored: Split", screen.closedWith())
         assertEquals(TransferDecision.Split, decisionOf("leg-out"))
         assertEquals(TransactionStatus.New, status("leg-out"))
         assertEquals(TransactionStatus.New, status("leg-in"))
+        screen.open(scenario.transaction("leg-out"))
         assertEquals(listOf("Confirm", "Hold back"), screen.decision().actions.map { it.title })
     }
 
@@ -118,13 +126,14 @@ class UC005TransferDecisionsViewModelTest {
 
         assertEquals(TransactionStatus.HeldTransfer, status("leg-out"))
         assertEquals(TransactionStatus.HeldTransfer, status("leg-in"))
+        screen.open(scenario.transaction("leg-out"))
         assertEquals("Held: neither side is in an Upload Plan until you change it", screen.decision().line("Your Transfer Decision"))
         assertEquals(listOf("Confirm", "Split into ordinary transactions"), screen.decision().actions.map { it.title })
     }
 
     @Test
-    @UseCase(id = "UC-005", scenario = "A3: Choose Another Budget Account", businessRules = ["BR-016"])
-    @DisplayName("A3 (transfer-budget-account.html#choose-pair, #lonely-result): the Budget Accounts Slussen fetches are offered with the current proposal marked; choosing another than the proposal proposes not keeping the answer, choosing the proposal proposes keeping it, and the Operator's answer decides")
+    @UseCase(id = "UC-005", scenario = "A3: Choose Another Budget Account", businessRules = ["BR-016", "BR-017"], requirements = ["NFR-024"])
+    @DisplayName("A3 (transfer-budget-account.html#choose-pair, #lonely-result): the Budget Accounts Slussen fetches are offered with the current proposal marked; until the Operator sets the toggle only the proposal would be kept, the toggle then holds for each, and one tap on a Budget Account stores it with what its entry says")
     fun choosingAnotherBudgetAccount() {
         runBlocking { scenario.compareEveryStatus() }
         val screen = transfers(open = "guessed-pay")
@@ -133,23 +142,18 @@ class UC005TransferDecisionsViewModelTest {
         val chooser = screen.decision().chooser!!
         assertEquals("Which Budget Account is the other side?", chooser.question)
         assertEquals(listOf("Checking", "Reserve Savings"), chooser.options.map { it.name })
-        assertEquals("Current proposal", chooser.options.first().detail)
-        assertNull(chooser.use)
+        assertEquals(listOf("Current proposal · also kept as the Funded By", null), chooser.options.map { it.detail })
+        assertEquals("Keep the one you choose as the Funded By of Pinecrest Rewards Card", chooser.keepTitle)
+        assertFalse(chooser.keep)
+        screen.setKeep(true)
+        assertEquals(listOf("Current proposal · also kept as the Funded By", "also kept as the Funded By"), screen.decision().chooser!!.options.map { it.detail })
+        screen.setKeep(false)
+        assertEquals(listOf("Current proposal", null), screen.decision().chooser!!.options.map { it.detail })
+        assertNull(slice.connectionStore.bankAccountList.single { it.id == scenario.bankAccount("Pinecrest Rewards Card") }.fundedByBudgetAccountId)
 
         screen.selectBudgetAccount(budgetAccount("Reserve Savings"))
-        assertFalse(screen.decision().chooser!!.keep)
-        assertEquals("Keep Reserve Savings as the Funded By of Pinecrest Rewards Card", screen.decision().chooser!!.keepAnswer)
-        assertEquals("Use Reserve Savings", screen.decision().chooser!!.use)
-        screen.selectBudgetAccount(budgetAccount("Checking"))
-        assertTrue(screen.decision().chooser!!.keep)
-        screen.selectBudgetAccount(budgetAccount("Reserve Savings"))
 
-        screen.useChosen()
-
-        // The answer is at the control that asked: the sheet of the Transfer, shown through the Transfer Leg that stays.
-        assertNull(screen.ui().answer)
-        assertEquals(scenario.transaction("guessed-card"), screen.ui().sheet!!.let { screen.selectedLeg() })
-        assertEquals("Transfer Decision stored: Budget Account Chosen · a Lonely Transfer towards Reserve Savings; it waits for a side that arrives later", screen.decision().answer)
+        assertEquals("Transfer Decision stored: Budget Account Chosen · a Lonely Transfer towards Reserve Savings; it waits for a side that arrives later", screen.closedWith())
         val stored = slice.importStatusStore.bankTransactions.single { it.id == scenario.transaction("guessed-card") }
         assertEquals(TransferDecision.BudgetAccountChosen, slice.copyStore.transfers.single { it.id == stored.transferId }.decision)
         assertNull(slice.connectionStore.bankAccountList.single { it.id == scenario.bankAccount("Pinecrest Rewards Card") }.fundedByBudgetAccountId)
@@ -168,18 +172,16 @@ class UC005TransferDecisionsViewModelTest {
 
         screen.openChooser()
         assertEquals("Which Budget Account paid Pinecrest Rewards Card?", screen.decision().chooser!!.question)
-        screen.selectBudgetAccount(budgetAccount("Checking"))
         assertTrue(screen.decision().chooser!!.keep)
         assertEquals(
             "Used for later Card Payments; you can change it in Account Mappings.",
             screen.decision().chooser!!.keepEffect,
         )
-        screen.useChosen()
+        screen.selectBudgetAccount(budgetAccount("Checking"))
 
-        assertNull(screen.ui().answer)
         assertEquals(
             "Transfer Decision stored: Budget Account Chosen · a Lonely Transfer towards Checking; it waits for a side that arrives later · Funded By of Pinecrest Rewards Card set to Checking, recorded in the Decision Journal",
-            screen.decision().answer,
+            screen.closedWith(),
         )
         assertEquals(budgetAccount("Checking"), slice.connectionStore.bankAccountList.single { it.id == scenario.bankAccount("Pinecrest Rewards Card") }.fundedByBudgetAccountId)
     }
@@ -196,9 +198,8 @@ class UC005TransferDecisionsViewModelTest {
         }
         val screen = transfers(open = "card-500")
         screen.openChooser()
-        screen.selectBudgetAccount(budgetAccount("Checking"))
 
-        screen.useChosen()
+        screen.selectBudgetAccount(budgetAccount("Checking"))
 
         val refused = screen.decision().chooser!!.refused!!
         assertEquals("Not stored: Checking cannot be the other side now", refused.title)
@@ -230,7 +231,7 @@ class UC005TransferDecisionsViewModelTest {
 
         screen.decide(TransferAction.Confirm)
 
-        assertEquals("Transfer Decision stored: Confirmed · a Lonely Transfer towards Checking; it waits for a side that arrives later", screen.decision().answer)
+        assertEquals("Transfer Decision stored: Confirmed · a Lonely Transfer towards Checking; it waits for a side that arrives later", screen.closedWith())
         assertEquals(TransferDecision.Confirmed, decisionOf("lonely-in"))
         // S-B-03: a decided Lonely Transfer stays one, with no date by which it must arrive, and says that its other side joins it.
         screen.close()
@@ -311,7 +312,8 @@ class UC005TransferDecisionsViewModelTest {
             "Card Payment; its paying side is not known, since its Funded By Current no longer applies",
             bankAccount.weeks.flatMap { it.lines }.single { it.key.id == scenario.transaction("guessed-alone") }.reason,
         )
-        assertEquals("Funded By: Current · no longer applies · change or clear it in Account Mappings", bankAccount.otherSide)
+        cardScreen.openStatuses()
+        assertTrue("Funded By: Current · no longer applies · change or clear it in Account Mappings" in cardScreen.state.value.ui!!.statusesSheet!!.about)
     }
 
     @Test
@@ -340,7 +342,7 @@ class UC005TransferDecisionsViewModelTest {
         gate.complete(Unit)
         runBlocking { reading.join() }
 
-        assertNull(screen.decision().pending)
+        assertEquals("Transfer Decision stored: Held", screen.closedWith())
         assertEquals(TransferDecision.Held, decisionOf("leg-out"))
     }
 
@@ -352,7 +354,7 @@ class UC005TransferDecisionsViewModelTest {
 
     @Test
     @UseCase(id = "UC-005", scenario = "A2: Hold the Transfer Back", businessRules = ["BR-011"])
-    @DisplayName("NFR-023 (review B6 F1): while a Transfer Decision is on its way its Transfer cannot be closed and no other opens, and it says why; the answer lands on its own Transfer only, also when the Operator left the screen meanwhile and comes back")
+    @DisplayName("NFR-023 (review B6 F1): while a Transfer Decision is on its way its Transfer cannot be closed and no other opens, and it says why; once stored it closes by itself with the answer on the list, also when the Operator left the screen meanwhile and comes back")
     fun aTransferIsNotLeftWhileItsDecisionIsOnItsWay() {
         runBlocking { scenario.compareEveryStatus() }
         val screen = transfers(open = "leg-out")
@@ -367,17 +369,17 @@ class UC005TransferDecisionsViewModelTest {
         assertFalse(screen.ui().sheet!!.canLeave)
         gate.complete(Unit)
         runBlocking { job.join() }
-        assertEquals("Transfer Decision stored: Held", screen.decision().answer)
+        assertEquals("Transfer Decision stored: Held", screen.closedWith())
         assertEquals(TransferDecision.Proposed, decisionOf("guessed-pay"))
 
+        screen.open(scenario.transaction("leg-out"))
         val (gate2, job2) = holdTheLane()
         screen.decide(TransferAction.Split)
         screen.left()
         gate2.complete(Unit)
         runBlocking { job2.join() }
         screen.load()
-        assertEquals(scenario.transaction("leg-out"), screen.selectedLeg())
-        assertEquals("Transfer Decision stored: Split", screen.decision().answer)
+        assertEquals("Transfer Decision stored: Split", screen.closedWith())
     }
 
     @Test
@@ -418,8 +420,9 @@ class UC005TransferDecisionsViewModelTest {
         assertEquals(
             "Transfer Decision stored: Confirmed · paired at once with Kestrel Checking 2026-10-14 −120.00, which had arrived; " +
                 "the Transfer Slussen had proposed for it was dissolved",
-            screen.decision().answer,
+            screen.closedWith(),
         )
+        screen.open(scenario.transaction("lonely-in"))
         assertEquals(2, screen.ui().sheet!!.details.count { it.name.endsWith("side") && it.name != "Expected other side" && it.name != "Its other side" })
         assertTrue(screen.decision().lines.none { it.name == "Its other side" })
     }

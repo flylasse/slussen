@@ -476,18 +476,43 @@ class UC006UploadToTheBudgetAppViewModelTest : UploadScreensFixture() {
     // ---- Step 1: the entry points, and the lines of the version without Uploads gone ---------------------------------
 
     @Test
-    @UseCase(id = "UC-006", scenario = "Main Success Scenario", businessRules = ["BR-019"])
-    @DisplayName("Step 1 (budget.html): the Budget tab offers Review Upload Plan with its Eligible Transactions, and once an Upload is confirmed its outcome read back")
+    @UseCase(id = "UC-006", scenario = "Main Success Scenario", businessRules = ["BR-002", "BR-019"], requirements = ["NFR-025"])
+    @DisplayName("Step 1, BR-002, BR-019 (budget.html#household, #in-sync): the Budget tab offers Upload only with its Eligible Transactions; once all of it is confirmed it has quiet words and only a quiet link to the outcome")
     fun theBudgetTabLeadsToThePlanAndTheOutcome() {
         grocer()
         compare()
 
         val before = budgetTab()
-        assertEquals("Review Upload Plan · Eligible 1", before.upload?.text)
+        assertEquals("Upload 1…", before.upload?.text)
+        assertNull(before.nothingToUpload)
         assertNull(before.lastUpload)
 
         screen().opened().confirm()
 
-        assertEquals("Outcome of the last Upload ›", budgetTab().lastUpload)
+        val after = budgetTab()
+        assertEquals("Last Upload · 2026-10-15 ›", after.lastUpload)
+        assertNull(after.uploadProblem)
+        assertNull(after.upload)
+        assertEquals("Nothing to upload", after.nothingToUpload)
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "A8: Outcome Unknown", businessRules = ["BR-019"])
+    @DisplayName("BR-019: while the latest Upload holds an Outcome Unknown item, the Budget tab has a banner that says so and leads to the outcome")
+    fun anUnknownOutcomeStaysAtTheTopOfTheBudgetTab() {
+        grocer()
+        slice.budgetApp.writer.script = { ScriptedBudgetAppWriter.Script.NotReceived }
+        screen().opened().confirm()
+
+        assertEquals("Last Upload · 1 Outcome Unknown ›", budgetTab().uploadProblem)
+    }
+
+    @Test
+    @UseCase(id = "UC-006", scenario = "Main Success Scenario", businessRules = ["BR-002", "BR-016"])
+    @DisplayName("BR-002: with no Eligible Transaction but a Transfer Counterpart to mark Cleared, the Budget tab still offers the Upload and says what it does")
+    fun aCounterpartToClearIsOffered() {
+        assertEquals("Mark 1 Transfer Counterpart Cleared…", UploadTexts.entry(eligible = 0, counterparts = 1))
+        assertEquals("Upload 2…", UploadTexts.entry(eligible = 2, counterparts = 1))
+        assertNull(UploadTexts.entry(eligible = 0, counterparts = 0))
     }
 }

@@ -37,9 +37,6 @@ object TransfersTexts {
     /** The way to the Transfers of a Budget, on its tab (`budget.html` → `transfers.html#list`). */
     const val OPEN_TRANSFERS = "Transfers ›"
 
-    /** NFR-023: the entry's counts could not be read; the list says why when it is opened. */
-    const val ENTRY_NOT_READ = "The Transfers stored on this device could not be read; open them to try again."
-
     /** The way from a Transfer Leg on the Bank Account screen to its Transfer. */
     const val OPEN_ITS_TRANSFER = "Its Transfer, with both sides ›"
 
@@ -48,7 +45,7 @@ object TransfersTexts {
         "Open a Transfer to confirm it, split it, hold it back or choose another Budget Account."
 
     /** NFR-023: why the Transfer cannot be left while its decision is on its way. */
-    const val STAYS_OPEN = "This Transfer stays open until the answer is in; then you can close it or open another."
+    const val STAYS_OPEN = "This stays open until it is stored."
 
     /** The closing line of a selected Transfer. */
     const val CLOSING = "A Transfer Decision can be changed until a Transfer Leg is uploaded, and each one is recorded in the Decision Journal."
@@ -67,16 +64,6 @@ object TransfersTexts {
     /** The counting unit of each count, apart (UX-27): Transfers, and of them the Guessed Transfers. */
     fun counts(view: BudgetTransfersView): String =
         "Transfers in ${view.budgetName}: ${view.transfers.size} · of them Guessed Transfers: ${view.guessedTransfers}"
-
-    /**
-     * The entry on the Budget tab, which leads to the list and counts what it counts (UX-27); for a Budget with nothing
-     * compared it says so, as the list does, instead of a count of 0.
-     */
-    fun entry(view: BudgetTransfersView): String = when (view.summary.statusesAsOf) {
-        StatusesAsOf.NothingToCompare -> "Transfers: none · no Bank Account of this Budget is compared"
-        is StatusesAsOf.NotReadYet -> "Transfers: none detected yet · ${view.budgetAppName} has not been read for ${view.budgetName}"
-        is StatusesAsOf.LastRead -> "Transfers: ${view.transfers.size} · Guessed Transfers: ${view.guessedTransfers}"
-    }
 
     /**
      * UX-27: how the Transfers relate to the Budget's counts of Bank Transactions: the Transfer Legs of the Guessed
@@ -480,9 +467,12 @@ object TransfersTexts {
     fun chooserQuestion(sheet: TransferSheet, stays: String): String =
         if (sheet.outflowBudgetAccountName == null && sheet.keptAs == OtherSideKind.FundedBy) "Which Budget Account paid $stays?" else "Which Budget Account is the other side?"
 
-    fun justThis(kind: OtherSideKind, stays: String): String = "Just this Transfer · the ${kind.text} of $stays stays as it is."
+    /** UC-005 A3 step 1: the toggle beside the Budget Accounts, set before one is chosen. */
+    fun keepChosen(kind: OtherSideKind, stays: String): String = "Keep the one you choose as the ${kind.text} of $stays"
 
-    fun keepAnswer(kind: OtherSideKind, stays: String, name: String): String = "Keep $name as the ${kind.text} of $stays"
+    /** What a tap on one Budget Account does besides pairing: whether it is the proposal, and whether it is kept (UC-005 BR-016). */
+    fun optionDetail(proposed: Boolean, kept: Boolean, kind: OtherSideKind): String? =
+        listOfNotNull("Current proposal".takeIf { proposed }, "also kept as the ${kind.text}".takeIf { kept }).joinToString(" · ").ifEmpty { null }
 
     fun keepEffect(kind: OtherSideKind): String = when (kind) {
         OtherSideKind.FundedBy -> "Used for later Card Payments; you can change it in Account Mappings."

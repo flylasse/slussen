@@ -47,6 +47,10 @@ class UiFixture(
     /** Whether the device allows Slussen's notifications (UC-001 BR-014); a test switches it. */
     var notificationsAllowed: Boolean = true
 
+    /** What the device's clipboard holds (UC-015), and whether it takes a text (A4). */
+    var clipboard: String? = null
+    var clipboardTakes: Boolean = true
+
     val services = UiServices(
         credentials = slice.credentials,
         settingsOverview = slice.settingsOverview,
@@ -87,6 +91,7 @@ class UiFixture(
         },
         budgetAppRefusesReusedImportIdentifier = slice.plugins.budgetApp.profile.refusesReusedImportIdentifier,
         budgetAppLinksTransfers = slice.plugins.budgetApp.profile.supportsLinkedTransfers,
+        copyText = { text -> clipboardTakes.also { if (it) clipboard = text } },
         restartForStartOver = { result ->
             if (restartFails) error("invented: the app could not be started again")
             restarted += result

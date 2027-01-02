@@ -41,6 +41,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -50,6 +51,10 @@ import slussen.app.SlussenApplication
 import slussen.app.ui.bankaccount.BankAccountScreen
 import slussen.app.ui.bankaccount.BankAccountViewModel
 import slussen.app.ui.bankaccount.reviewActionsOf
+import slussen.app.ui.decisions.DecisionOverlay
+import slussen.app.ui.decisions.OpenDecision
+import slussen.app.ui.decisions.DecisionsScreen
+import slussen.app.ui.decisions.DecisionsViewModel
 import slussen.app.ui.budget.RemedyAction
 import slussen.app.ui.mappings.mappingChangeActionsOf
 import slussen.app.ui.transfers.transferDecisionActionsOf
@@ -98,6 +103,7 @@ import slussen.app.platform.browser.ConsentBrowser
 import slussen.core.port.ServiceKey
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
+import slussen.app.ui.components.AnswerStrip
 import slussen.app.ui.components.Banner
 import slussen.app.ui.components.ScreenTitle
 import slussen.app.ui.upload.UploadAction
@@ -106,7 +112,6 @@ import slussen.app.ui.upload.UploadScreen
 import slussen.app.ui.upload.UploadStage
 import slussen.app.ui.upload.UploadTexts
 import slussen.app.ui.upload.UploadViewModel
-import slussen.app.ui.upload.WaitingLineUi
 import kotlinx.coroutines.delay
 import java.time.Duration
 import java.util.Locale
@@ -148,17 +153,14 @@ sealed interface Screen {
 
     data class Budget(val budgetId: Long, val name: String) : Screen
 
-    /**
-     * UC-008 step 5: one Bank Account of the Budget [budgetId], reached from its card on the Budget tab, or from a Transfer
-     * whose Transfer Leg [openTransaction] waits for its Review Decision (UC-005 A9), with that line open.
-     */
-    data class BankAccount(val bankAccountId: Long, val budgetId: Long, val openTransaction: Long? = null) : Screen
+    /** UC-008 step 5: one Bank Account of the Budget [budgetId], reached from its entry on the Budget tab. */
+    data class BankAccount(val bankAccountId: Long, val budgetId: Long) : Screen
 
-    /**
-     * UC-005 step 1: the Transfers of the Budget [budgetId], from its tab, or from a Transfer Leg on the Bank Account screen
-     * with the Transfer of the Bank Transaction [selectLeg] open.
-     */
-    data class Transfers(val budgetId: Long, val selectLeg: Long?) : Screen
+    /** UC-005 BR-017: what waits for the Operator's decision in the Budget [budgetId], from its tab. */
+    data class Decisions(val budgetId: Long) : Screen
+
+    /** UC-005 step 1: the Transfers of the Budget [budgetId], from its tab. */
+    data class Transfers(val budgetId: Long) : Screen
 
     data object RecentFetches : Screen
 
@@ -211,15 +213,24 @@ fun SlussenScreens(services: UiServices, consentAnswers: ConsentAnswers, started
     val current = stack.last()
     // Review B6 F7: the screen that back returned to, so that it shows again what was open on it; null after go and tab.
     var returnedTo by remember { mutableStateOf<Screen?>(null) }
+    // UC-005 BR-017: one overlay for every list: what the Operator opened to decide on, and what the last decision came to.
+    var deciding by remember { mutableStateOf<OpenDecision?>(null) }
+    var decided by remember { mutableStateOf<String?>(null) }
+    fun decide(opened: OpenDecision?) {
+        deciding = opened
+        decided = null
+    }
     // UC-006 BR-019: leaving the Upload screen discards a plan not confirmed; once confirmed it changes nothing.
     fun go(screen: Screen) {
         // Going forward from an outcome, a plan ended or no plan keeps it for Back (Enter credentials, A5, A6, A13 to A15).
         if (stack.lastOrNull() is Screen.Upload) upload.left(forward = true)
+        decide(null)
         returnedTo = null
         stack.add(screen)
     }
     fun tab(screen: Screen) {
         if (stack.any { it is Screen.Upload }) upload.left()
+        decide(null)
         returnedTo = null
         stack.clear()
         stack.add(screen)
@@ -227,6 +238,7 @@ fun SlussenScreens(services: UiServices, consentAnswers: ConsentAnswers, started
     fun back() {
         if (stack.size > 1) {
             if (stack.last() is Screen.Upload) upload.left()
+            decide(null)
             stack.removeAt(stack.lastIndex)
             returnedTo = stack.last()
         }
@@ -307,6 +319,8 @@ fun SlussenScreens(services: UiServices, consentAnswers: ConsentAnswers, started
                     NavigationBarItem(
                         selected = (current as? Screen.Budget)?.budgetId == budget.budgetId ||
                             (current as? Screen.BankAccount)?.budgetId == budget.budgetId ||
+                            (current as? Screen.Decisions)?.budgetId == budget.budgetId ||
+                            (current as? Screen.Upload)?.budgetId == budget.budgetId ||
                             (current as? Screen.Transfers)?.budgetId == budget.budgetId,
                         onClick = { tab(Screen.Budget(budget.budgetId, budget.name)) },
                         icon = { Text(budget.currency) },
@@ -317,402 +331,411 @@ fun SlussenScreens(services: UiServices, consentAnswers: ConsentAnswers, started
             }
         },
     ) { padding ->
-        Column(Modifier.padding(padding).padding(top = 8.dp)) {
-            // Review D4 items 1-2: a Consent Request under way, or its result, is seen whichever screen the Operator returns to.
-            ConsentBannerTexts.of(consentState, services, (current as? Screen.Service)?.service)?.let { banner ->
-                ConsentBanner(
-                    banner,
-                    onOpen = { service -> go(Screen.Service(service)) },
-                    onCancel = consentAnswers::cancel,
-                    onDismiss = consentAnswers::dismiss,
-                )
-            }
-            // UC-006 BR-005: while its Upload is being written, every other screen shows that setup is paused until it is written.
-            uploadUi?.takeIf { current !is Screen.Upload }?.let { shownUpload ->
-                val text = when {
-                    shownUpload.stage is UploadStage.Writing -> UploadTexts.writingBanner(services.budgetAppName)
-                    // UC-006 BR-019: once written, every other screen leads to its outcome until the Upload screen has shown it.
-                    outcomeUnseen && shownUpload.stage is UploadStage.Outcome -> UploadTexts.writtenBanner(services.budgetAppName)
-                    outcomeUnseen -> UploadTexts.endedBanner(services.budgetAppName)
-                    else -> null
-                }
-                text?.let {
-                    Box(Modifier.fillMaxWidth().clickable { go(Screen.Upload(shownUpload.budgetId, shownUpload.title)) }) { Banner(it, null) }
-                }
-            }
-            when (current) {
-                Screen.Overview -> {
-                    LaunchedEffect(current) { overview.load() }
-                    val overviewNotOpened = overview.notOpened.collectAsState().value
-                    // NFR-023: an Overview whose stored status cannot be read says so, with Try again.
-                    if (overviewUi == null && overviewNotOpened != null) NotShown(overviewNotOpened, onTryAgain = overview::load)
-                    overviewUi?.let { ui ->
-                        OverviewScreen(
-                            ui = ui,
-                            onBudget = { id -> go(Screen.Budget(id, ui.budgets.single { it.budgetId == id }.name)) },
-                            onOpenSettings = { tab(Screen.Settings) },
-                            onStartFirstUploadMatching = { go(Screen.FirstUploadMatching) },
-                            onRecentFetches = { go(Screen.RecentFetches) },
-                            onFetchAll = overview::fetchAll,
-                            onConfirmFetch = overview::confirmFetch,
-                            onCancelFetch = overview::cancelFetch,
-                            onReadAgain = overview::readAgain,
-                            onRemedy = ::remedy,
-                            onRenew = { service, bankId ->
-                                renewRequest = service to bankId
-                                go(Screen.Service(service))
-                            },
-                        )
-                    }
-                }
-                is Screen.Budget -> {
-                    val vm: BudgetViewModel = viewModel(key = "budget-${current.budgetId}") { BudgetViewModel(services, current.budgetId) }
-                    LaunchedEffect(current) { vm.load() }
-                    // Review D4 items 1-2: leaving the tab ends a choice of the Bank Account and an answer of an import shown on it.
-                    DisposableEffect(current) {
-                        onDispose { fileImport.left { it is ImportPlace.Source && it.budgetId == current.budgetId } }
-                    }
-                    DisposableEffect(current) { onDispose { upload.noticeSeen() } }
-                    val budgetUi = vm.state.collectAsState().value
-                    val budgetFailure = vm.failure.collectAsState().value
-                    // NFR-023: a Budget whose stored status cannot be read says so on its tab.
-                    if (budgetUi == null && budgetFailure != null) Muted(budgetFailure)
-                    budgetUi?.let { ui ->
-                        BudgetScreen(
-                            ui,
-                            onRemedy = ::remedy,
-                            onStartFirstUploadMatching = { go(Screen.FirstUploadMatching) },
-                            onReadAgain = vm::readAgain,
-                            onBankAccount = { id -> go(Screen.BankAccount(id, current.budgetId)) },
-                            onTransfers = { go(Screen.Transfers(current.budgetId, selectLeg = null)) },
-                            onUpload = { entry ->
-                                upload.open(entry.budgetId, entry.budgetName)
-                                go(Screen.Upload(entry.budgetId, entry.budgetName))
-                            },
-                            onLastUpload = {
-                                upload.showOutcome(current.budgetId, current.name)
-                                go(Screen.Upload(current.budgetId, current.name))
-                            },
-                            leftNotice = leftNotice?.takeIf { it.first == current.budgetId }?.second,
-                            fileImport = { entry ->
-                                FileImportControl(
-                                    fileImportUi.control(entry.place),
-                                    fileImportActions { fileImport.start(entry.place, entry.bankAccounts)?.let { openDocumentDialog() } },
-                                )
-                            },
-                        )
-                    }
-                }
-                is Screen.BankAccount -> {
-                    val vm: BankAccountViewModel = viewModel(key = "bank-account-${current.bankAccountId}") {
-                        BankAccountViewModel(services, current.bankAccountId)
-                    }
-                    LaunchedEffect(current) { vm.load(current.openTransaction?.let { TransactionKey(unreadable = false, id = it) }, returning = returnedTo == current) }
-                    // NFR-023 (review B6 F1): a decision on its way when the screen is left is shown with its answer on return.
-                    DisposableEffect(current) { onDispose { vm.left() } }
-                    BankAccountScreen(
-                        state = vm.state.collectAsState().value,
-                        onBack = ::back,
-                        onOpen = vm::open,
-                        onStatuses = vm::openStatuses,
-                        onClose = vm::close,
-                        onRemedy = ::remedy,
-                        onTransfer = { leg -> go(Screen.Transfers(current.budgetId, leg)) },
-                        review = reviewActionsOf(vm),
+        Box(Modifier.padding(padding).fillMaxSize()) {
+            Column(Modifier.padding(top = 8.dp)) {
+                // Review D4 items 1-2: a Consent Request under way, or its result, is seen whichever screen the Operator returns to.
+                ConsentBannerTexts.of(consentState, services, (current as? Screen.Service)?.service)?.let { banner ->
+                    ConsentBanner(
+                        banner,
+                        onOpen = { service -> go(Screen.Service(service)) },
+                        onCancel = consentAnswers::cancel,
+                        onDismiss = consentAnswers::dismiss,
                     )
                 }
-                is Screen.Transfers -> {
-                    val vm: TransfersViewModel = viewModel(key = "transfers-${current.budgetId}") { TransfersViewModel(services, current.budgetId) }
-                    LaunchedEffect(current) { vm.load(current.selectLeg, returning = returnedTo == current) }
-                    DisposableEffect(current) { onDispose { vm.left() } }
-                    TransfersScreen(
-                        state = vm.state.collectAsState().value,
-                        onBack = ::back,
-                        onOpen = vm::open,
-                        onClose = vm::close,
-                        decisions = transferDecisionActionsOf(
-                            vm,
-                            // A9 step 2 of UC-005: to the Review Decision of the Transfer Leg that waits for it.
-                            onReviewLeg = { leg -> go(Screen.BankAccount(leg.bankAccountId, current.budgetId, leg.storedBankTransaction)) },
-                            // A8 step 1 of UC-005: a Funded By that no longer applies is changed or cleared in Account Mappings.
-                            onAccountMappings = { go(Screen.AccountMappings) },
-                        ),
-                    )
+                // UC-006 BR-005: while its Upload is being written, every other screen shows that setup is paused until it is written.
+                uploadUi?.takeIf { current !is Screen.Upload }?.let { shownUpload ->
+                    val text = when {
+                        shownUpload.stage is UploadStage.Writing -> UploadTexts.writingBanner(services.budgetAppName)
+                        // UC-006 BR-019: once written, every other screen leads to its outcome until the Upload screen has shown it.
+                        outcomeUnseen && shownUpload.stage is UploadStage.Outcome -> UploadTexts.writtenBanner(services.budgetAppName)
+                        outcomeUnseen -> UploadTexts.endedBanner(services.budgetAppName)
+                        else -> null
+                    }
+                    text?.let {
+                        Box(Modifier.fillMaxWidth().clickable { go(Screen.Upload(shownUpload.budgetId, shownUpload.title)) }) { Banner(it, null) }
+                    }
                 }
-                is Screen.Upload -> {
-                    // A3 of UC-006: a decision taken from the plan opens on top of it; deciding is not leaving.
-                    var deciding by remember(current) { mutableStateOf<WaitingLineUi?>(null) }
-                    val entry = deciding
-                    val shown = uploadUi
-                    when {
-                        entry != null && !entry.transferDecision -> {
-                            val vm: BankAccountViewModel = viewModel(key = "plan-decide-${entry.bankAccountId}") { BankAccountViewModel(services, entry.bankAccountId) }
-                            LaunchedEffect(entry) { vm.load(entry.key) }
-                            BackHandler { vm.close(); deciding = null }
-                            BankAccountScreen(
-                                state = vm.state.collectAsState().value,
-                                onBack = { deciding = null },
-                                onOpen = vm::open,
-                                onStatuses = vm::openStatuses,
-                                onClose = { vm.close(); deciding = null },
-                                review = reviewActionsOf(vm),
+                when (current) {
+                    Screen.Overview -> {
+                        LaunchedEffect(current) { overview.load() }
+                        val overviewNotOpened = overview.notOpened.collectAsState().value
+                        // NFR-023: an Overview whose stored status cannot be read says so, with Try again.
+                        if (overviewUi == null && overviewNotOpened != null) NotShown(overviewNotOpened, onTryAgain = overview::load)
+                        overviewUi?.let { ui ->
+                            OverviewScreen(
+                                ui = ui,
+                                onBudget = { id -> go(Screen.Budget(id, ui.budgets.single { it.budgetId == id }.name)) },
+                                onOpenSettings = { tab(Screen.Settings) },
+                                onStartFirstUploadMatching = { go(Screen.FirstUploadMatching) },
+                                onRecentFetches = { go(Screen.RecentFetches) },
+                                onFetchAll = overview::fetchAll,
+                                onConfirmFetch = overview::confirmFetch,
+                                onCancelFetch = overview::cancelFetch,
+                                onCopyBalances = overview::copyBalances,
+                                onReadAgain = overview::readAgain,
+                                onRemedy = ::remedy,
+                                onRenew = { service, bankId ->
+                                    renewRequest = service to bankId
+                                    go(Screen.Service(service))
+                                },
                             )
                         }
-                        entry != null -> {
-                            val vm: TransfersViewModel = viewModel(key = "plan-transfers-${current.budgetId}") { TransfersViewModel(services, current.budgetId) }
-                            LaunchedEffect(entry) { vm.load(entry.key.id) }
-                            BackHandler { vm.close(); deciding = null }
-                            TransfersScreen(
-                                state = vm.state.collectAsState().value,
-                                onBack = { deciding = null },
-                                onOpen = vm::open,
-                                onClose = { vm.close(); deciding = null },
-                                decisions = transferDecisionActionsOf(
-                                    vm,
-                                    onReviewLeg = { leg ->
-                                        deciding = entry.copy(key = TransactionKey(unreadable = false, id = leg.storedBankTransaction), bankAccountId = leg.bankAccountId, transferDecision = false)
-                                    },
-                                    onAccountMappings = { go(Screen.AccountMappings) },
-                                ),
+                    }
+                    is Screen.Budget -> {
+                        val vm: BudgetViewModel = viewModel(key = "budget-${current.budgetId}") { BudgetViewModel(services, current.budgetId) }
+                        LaunchedEffect(current) { vm.load() }
+                        // Review D4 items 1-2: leaving the tab ends a choice of the Bank Account and an answer of an import shown on it.
+                        DisposableEffect(current) {
+                            onDispose { fileImport.left { it is ImportPlace.Source && it.budgetId == current.budgetId } }
+                        }
+                        DisposableEffect(current) { onDispose { upload.noticeSeen() } }
+                        val budgetUi = vm.state.collectAsState().value
+                        val budgetFailure = vm.failure.collectAsState().value
+                        // NFR-023: a Budget whose stored status cannot be read says so on its tab.
+                        if (budgetUi == null && budgetFailure != null) Muted(budgetFailure)
+                        budgetUi?.let { ui ->
+                            BudgetScreen(
+                                ui,
+                                onRemedy = ::remedy,
+                                onStartFirstUploadMatching = { go(Screen.FirstUploadMatching) },
+                                onReadAgain = vm::readAgain,
+                                onBankAccount = { id -> go(Screen.BankAccount(id, current.budgetId)) },
+                                onTransfers = { go(Screen.Transfers(current.budgetId)) },
+                                onWaiting = { go(Screen.Decisions(current.budgetId)) },
+                                onUpload = { entry ->
+                                    upload.open(entry.budgetId, entry.budgetName)
+                                    go(Screen.Upload(entry.budgetId, entry.budgetName))
+                                },
+                                onLastUpload = {
+                                    upload.showOutcome(current.budgetId, current.name)
+                                    go(Screen.Upload(current.budgetId, current.name))
+                                },
+                                outcomeUnseen = outcomeUnseen && uploadUi?.budgetId == current.budgetId,
+                                leftNotice = leftNotice?.takeIf { it.first == current.budgetId }?.second,
+                                fileImport = { entry ->
+                                    FileImportControl(
+                                        fileImportUi.control(entry.place),
+                                        fileImportActions { fileImport.start(entry.place, entry.bankAccounts)?.let { openDocumentDialog() } },
+                                    )
+                                },
                             )
                         }
-                        shown != null -> {
-                            // A4: the plan shown is discarded at its expiry, whether or not its own timer fired.
-                            LaunchedEffect(shown.stage is UploadStage.Awaiting) {
-                                while (upload.state.value?.stage is UploadStage.Awaiting) {
-                                    delay(1_000)
-                                    upload.checkExpiry()
+                    }
+                    is Screen.BankAccount -> {
+                        val vm: BankAccountViewModel = viewModel(key = "bank-account-${current.bankAccountId}") {
+                            BankAccountViewModel(services, current.bankAccountId)
+                        }
+                        LaunchedEffect(current) { vm.load(returning = returnedTo == current) }
+                        // NFR-023 (review B6 F1): a decision on its way when the screen is left is shown with its answer on return.
+                        DisposableEffect(current) { onDispose { vm.left() } }
+                        BankAccountScreen(
+                            state = vm.state.collectAsState().value,
+                            onBack = ::back,
+                            onOpen = vm::open,
+                            onStatuses = vm::openStatuses,
+                            onClose = vm::close,
+                            onRemedy = ::remedy,
+                            onTransfer = { leg ->
+                                vm.close()
+                                vm.dismissAnswer()
+                                decide(OpenDecision.OfTransfer(leg, current.budgetId))
+                            },
+                            review = reviewActionsOf(vm),
+                            onDismissAnswer = vm::dismissAnswer,
+                        )
+                    }
+                    is Screen.Decisions -> {
+                        val vm: DecisionsViewModel = viewModel(key = "decisions-${current.budgetId}") { DecisionsViewModel(services, current.budgetId) }
+                        LaunchedEffect(current) { vm.load(returning = returnedTo == current) }
+                        DecisionsScreen(vm.state.collectAsState().value, onBack = ::back) { entry ->
+                            decide(
+                                if (entry.line.opensTransfer) OpenDecision.OfTransfer(entry.line.key.id, current.budgetId)
+                                else OpenDecision.Review(entry.line.key, entry.bankAccountId),
+                            )
+                        }
+                    }
+                    is Screen.Transfers -> {
+                        val vm: TransfersViewModel = viewModel(key = "transfers-${current.budgetId}") { TransfersViewModel(services, current.budgetId) }
+                        LaunchedEffect(current) { vm.load(returning = returnedTo == current) }
+                        DisposableEffect(current) { onDispose { vm.left() } }
+                        TransfersScreen(
+                            state = vm.state.collectAsState().value,
+                            onBack = ::back,
+                            onOpen = vm::open,
+                            onClose = vm::close,
+                            decisions = transferDecisionActionsOf(
+                                vm,
+                                // A9 step 2 of UC-005: to the Review Decision of the Transfer Leg that waits for it.
+                                onReviewLeg = { leg ->
+                                    vm.close()
+                                    decide(OpenDecision.Review(TransactionKey(unreadable = false, id = leg.storedBankTransaction), leg.bankAccountId))
+                                },
+                                // A8 step 1 of UC-005: a Funded By that no longer applies is changed or cleared in Account Mappings.
+                                onAccountMappings = { go(Screen.AccountMappings) },
+                            ),
+                            onDismissAnswer = vm::dismissAnswer,
+                        )
+                    }
+                    is Screen.Upload -> {
+                        val shown = uploadUi
+                        when {
+                            shown != null -> {
+                                // A4: the plan shown is discarded at its expiry, whether or not its own timer fired.
+                                LaunchedEffect(shown.stage is UploadStage.Awaiting) {
+                                    while (upload.state.value?.stage is UploadStage.Awaiting) {
+                                        delay(1_000)
+                                        upload.checkExpiry()
+                                    }
                                 }
+                                UploadScreen(
+                                    shown,
+                                    UploadActions(
+                                        onBack = ::back,
+                                        onConfirm = upload::confirm,
+                                        onCancel = upload::cancel,
+                                        // A3 of UC-006: a decision taken from the plan opens over it; deciding is not leaving, and the plan is rebuilt in place.
+                                        onDecide = { entry ->
+                                            decide(
+                                                if (entry.transferDecision) OpenDecision.OfTransfer(entry.key.id, current.budgetId)
+                                                else OpenDecision.Review(entry.key, entry.bankAccountId),
+                                            )
+                                        },
+                                        onAction = { action ->
+                                            when (action) {
+                                                UploadAction.ReviewAgain, UploadAction.TryAgain -> upload.open(current.budgetId, current.name)
+                                                UploadAction.ReadAndCompare -> upload.readAndCompare()
+                                                UploadAction.ShowOutcome -> upload.showOutcome(current.budgetId, current.name)
+                                                UploadAction.EnterCredentials -> go(Screen.Service(ServiceKey.budgetApp))
+                                                UploadAction.StartFirstUploadMatching -> go(Screen.FirstUploadMatching)
+                                                // A5: back to the review of the Budget.
+                                                UploadAction.ReviewBudget -> tab(Screen.Budget(current.budgetId, current.name))
+                                                UploadAction.AccountMappings -> go(Screen.AccountMappings)
+                                            }
+                                        },
+                                    ),
+                                )
                             }
-                            UploadScreen(
-                                shown,
-                                UploadActions(
+                            else -> ScreenTitle("Upload Plan", current.name, onBack = ::back)
+                        }
+                    }
+                    Screen.FirstUploadMatching -> {
+                        val vm: FirstUploadMatchingViewModel = viewModel(key = "first-upload-matching") { FirstUploadMatchingViewModel(services) }
+                        LaunchedEffect(current) { vm.load() }
+                        val notOpened = vm.notOpened.collectAsState().value
+                        val ui = vm.state.collectAsState().value
+                        // NFR-023: a First Upload Matching whose stored data cannot be read says so, with Try again.
+                        if (ui == null && notOpened != null) NotShown(notOpened, onTryAgain = vm::load, onBack = ::back)
+                        ui?.let {
+                            FirstUploadMatchingScreen(
+                                it,
+                                FirstUploadMatchingActions(
+                                    onCompare = vm::compare,
+                                    onConfirm = vm::confirm,
+                                    onAcknowledge = vm::acknowledge,
                                     onBack = ::back,
-                                    onConfirm = upload::confirm,
-                                    onCancel = upload::cancel,
-                                    onDecide = { deciding = it },
-                                    onAction = { action ->
-                                        when (action) {
-                                            UploadAction.ReviewAgain, UploadAction.TryAgain -> upload.open(current.budgetId, current.name)
-                                            UploadAction.ReadAndCompare -> upload.readAndCompare()
-                                            UploadAction.ShowOutcome -> upload.showOutcome(current.budgetId, current.name)
-                                            UploadAction.EnterCredentials -> go(Screen.Service(ServiceKey.budgetApp))
-                                            UploadAction.StartFirstUploadMatching -> go(Screen.FirstUploadMatching)
-                                            // A5: back to the review of the Budget.
-                                            UploadAction.ReviewBudget -> tab(Screen.Budget(current.budgetId, current.name))
-                                            UploadAction.AccountMappings -> go(Screen.AccountMappings)
-                                        }
-                                    },
+                                    onBudget = { id -> tab(Screen.Budget(id, it.budgets.single { budget -> budget.budgetId == id }.name)) },
                                 ),
                             )
                         }
-                        else -> ScreenTitle("Upload Plan", current.name, onBack = ::back)
                     }
-                }
-                Screen.FirstUploadMatching -> {
-                    val vm: FirstUploadMatchingViewModel = viewModel(key = "first-upload-matching") { FirstUploadMatchingViewModel(services) }
-                    LaunchedEffect(current) { vm.load() }
-                    val notOpened = vm.notOpened.collectAsState().value
-                    val ui = vm.state.collectAsState().value
-                    // NFR-023: a First Upload Matching whose stored data cannot be read says so, with Try again.
-                    if (ui == null && notOpened != null) NotShown(notOpened, onTryAgain = vm::load, onBack = ::back)
-                    ui?.let {
-                        FirstUploadMatchingScreen(
-                            it,
-                            FirstUploadMatchingActions(
-                                onCompare = vm::compare,
-                                onConfirm = vm::confirm,
-                                onAcknowledge = vm::acknowledge,
-                                onBack = ::back,
-                                onBudget = { id -> tab(Screen.Budget(id, it.budgets.single { budget -> budget.budgetId == id }.name)) },
-                            ),
-                        )
-                    }
-                }
-                Screen.RecentFetches -> {
-                    val vm: RecentFetchesViewModel = viewModel(key = "fetches") { RecentFetchesViewModel(services) }
-                    LaunchedEffect(current) { vm.load() }
-                    RecentFetchesScreen(
-                        state = vm.state.collectAsState().value,
-                        onBack = ::back,
-                        onOpen = vm::open,
-                        onClose = vm::close,
-                        onFetchAll = { tab(Screen.Overview) },
-                        onRemedy = ::remedy,
-                    )
-                }
-                Screen.Settings -> {
-                    val vm: SettingsViewModel = viewModel(key = "settings") { SettingsViewModel(services) }
-                    // A12 of UC-010: Start Over at the end of Settings, run in the process's own scope.
-                    val startOverVm: StartOverViewModel = viewModel(key = "start-over") { StartOverViewModel(services) }
-                    val startOverUi by startOverVm.state.collectAsState()
-                    LaunchedEffect(current) { vm.load() }
-                    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.backInTheForeground() }
-                    val notOpened = vm.notOpened.collectAsState().value
-                    val settingsUi = vm.state.collectAsState().value
-                    // NFR-023: Settings whose stored data cannot be read says so, with Try again.
-                    if (settingsUi == null && notOpened != null) NotShown(notOpened, onTryAgain = vm::load)
-                    settingsUi?.let { ui ->
-                        SettingsScreen(
-                            ui = ui,
-                            onEntry = { page ->
-                                when (page) {
-                                    is EntryPage.Service -> go(Screen.Service(page.service))
-                                    is EntryPage.FileFormat -> go(Screen.FileFormat(page.fileFormatId))
-                                }
-                            },
-                            onAccountMappings = { go(Screen.AccountMappings) },
-                            onRecentFetches = { go(Screen.RecentFetches) },
-                            actions = vm.actions(),
-                            onTransferDescriptions = { go(Screen.TransferDescriptions) },
-                            onJournalExport = { go(Screen.JournalExport) },
-                            startedOver = startedOverCard,
-                            onCloseStartedOver = startedOver::close,
-                            startOver = startOverUi.takeIf { services.startOver != null },
-                            startOverActions = StartOverActions(startOverVm::open, startOverVm::cancel, startOverVm::confirm, startOverVm::type),
-                        )
-                    }
-                }
-                is Screen.Service -> {
-                    val vm: ServicePageViewModel = viewModel(key = "service-${current.service.dataProviderId}") {
-                        ServicePageViewModel(services, current.service)
-                    }
-                    LaunchedEffect(current) { vm.load() }
-                    // UC-007 BR-008: the Bank Consents of a Data Provider that needs one, on its page.
-                    val context = LocalContext.current
-                    val browser = remember(context) { ConsentBrowser(context) }
-                    val consents: BankConsentsViewModel = viewModel(key = "bank-consents-${current.service.dataProviderId}") {
-                        BankConsentsViewModel(services, current.service, consentAnswers, Locale.getDefault().country, browser::available)
-                    }
-                    LaunchedEffect(current) {
-                        val renew = renewRequest?.takeIf { it.first == current.service }?.second
-                        if (renew != null) renewRequest = null
-                        consents.load(renew = renew)
-                    }
-                    // Review D4 items 1-2: leaving the page ends an open choice, and an answer shown on it.
-                    DisposableEffect(current) { onDispose { consents.left() } }
-                    val toOpen by consents.toOpen.collectAsState()
-                    // Step 4 of UC-007: the Bank's page opens in the browser once; no browser is answered at the control (A11), never a crash.
-                    LaunchedEffect(toOpen) {
-                        toOpen?.let { open -> consents.opened(browser.open(open.address.address)) }
-                    }
-                    val consentsUi = consents.state.collectAsState().value
-                    val pageUi = vm.state.collectAsState().value
-                    val pageNotOpened = vm.notOpened.collectAsState().value
-                    // NFR-023: a page whose stored data cannot be read says so, with Try again and Back.
-                    if (pageUi == null && pageNotOpened != null) NotShown(pageNotOpened, onTryAgain = vm::load, onBack = ::back)
-                    pageUi?.let { ui ->
-                        ServicePageScreen(
-                            ui = ui,
+                    Screen.RecentFetches -> {
+                        val vm: RecentFetchesViewModel = viewModel(key = "fetches") { RecentFetchesViewModel(services) }
+                        LaunchedEffect(current) { vm.load() }
+                        RecentFetchesScreen(
+                            state = vm.state.collectAsState().value,
                             onBack = ::back,
-                            onStartEntering = vm::startEntering,
-                            onCancelEntering = vm::cancelEntering,
-                            onSave = vm::save,
-                            onRequestRemoval = vm::requestRemoval,
-                            onCancelRemoval = vm::cancelRemoval,
-                            onConfirmRemoval = vm::confirmRemoval,
-                            connect = ConnectActions(
-                                onChooseBudgets = vm::chooseBudgets,
-                                onToggleBudget = vm::toggleBudget,
-                                onServeBudgets = vm::serveBudgets,
-                                onCancelChoosing = vm::cancelChoosing,
-                                onReceives = vm::setReceives,
-                                onSwitchImport = vm::switchImport,
-                                onUndo = vm::undo,
-                                onMap = { go(Screen.AccountMappings) },
-                                onDismissSnack = vm::dismissSnack,
-                            ),
-                            onEditRequestLimit = vm::startEditingRequestLimit,
-                            onSaveRequestLimit = vm::saveRequestLimit,
-                            onResetRequestLimit = vm::resetRequestLimit,
-                            onCancelRequestLimit = vm::cancelRequestLimit,
-                            settings = PageSettingActions(
-                                onEditFetchCooldown = vm::startEditingFetchCooldown,
-                                onFetchCooldownValue = vm::editFetchCooldown,
-                                onSaveFetchCooldown = vm::saveFetchCooldown,
-                                onResetFetchCooldown = vm::resetFetchCooldown,
-                                onCancelFetchCooldown = vm::cancelFetchCooldown,
-                                onRequestLimitValue = vm::editRequestLimit,
-                            ),
-                            onFetch = vm::fetch,
-                            onConfirmFetch = vm::confirmFetch,
-                            onCancelFetch = vm::cancelFetch,
-                            onUploadAsCleared = vm::switchUploadAsCleared,
-                            bankConsents = consentsUi?.let { section ->
-                                { BankConsentsSection(section, bankConsentActionsOf(consents) { go(Screen.AccountMappings) }) }
-                            },
+                            onOpen = vm::open,
+                            onClose = vm::close,
+                            onFetchAll = { tab(Screen.Overview) },
+                            onRemedy = ::remedy,
                         )
                     }
-                }
-                is Screen.FileFormat -> {
-                    val vm: FileFormatViewModel = viewModel(key = "file-format-${current.fileFormatId}") {
-                        FileFormatViewModel(services, current.fileFormatId)
-                    }
-                    LaunchedEffect(current) { vm.load() }
-                    val place = ImportPlace.FileFormatPage(current.fileFormatId)
-                    // A7 of UC-002: leaving the page ends its answer, and no file choice it asked for opens at a later visit.
-                    DisposableEffect(current) {
-                        onDispose {
-                            vm.left()
-                            fileImport.left { it == place }
+                    Screen.Settings -> {
+                        val vm: SettingsViewModel = viewModel(key = "settings") { SettingsViewModel(services) }
+                        // A12 of UC-010: Start Over at the end of Settings, run in the process's own scope.
+                        val startOverVm: StartOverViewModel = viewModel(key = "start-over") { StartOverViewModel(services) }
+                        val startOverUi by startOverVm.state.collectAsState()
+                        LaunchedEffect(current) { vm.load() }
+                        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.backInTheForeground() }
+                        val notOpened = vm.notOpened.collectAsState().value
+                        val settingsUi = vm.state.collectAsState().value
+                        // NFR-023: Settings whose stored data cannot be read says so, with Try again.
+                        if (settingsUi == null && notOpened != null) NotShown(notOpened, onTryAgain = vm::load)
+                        settingsUi?.let { ui ->
+                            SettingsScreen(
+                                ui = ui,
+                                onEntry = { page ->
+                                    when (page) {
+                                        is EntryPage.Service -> go(Screen.Service(page.service))
+                                        is EntryPage.FileFormat -> go(Screen.FileFormat(page.fileFormatId))
+                                    }
+                                },
+                                onAccountMappings = { go(Screen.AccountMappings) },
+                                onRecentFetches = { go(Screen.RecentFetches) },
+                                actions = vm.actions(),
+                                onTransferDescriptions = { go(Screen.TransferDescriptions) },
+                                onJournalExport = { go(Screen.JournalExport) },
+                                startedOver = startedOverCard,
+                                onCloseStartedOver = startedOver::close,
+                                startOver = startOverUi.takeIf { services.startOver != null },
+                                startOverActions = StartOverActions(startOverVm::open, startOverVm::cancel, startOverVm::confirm, startOverVm::type),
+                            )
                         }
                     }
-                    vm.state.collectAsState().value?.let { ui ->
-                        // A7 step 2 of UC-002: once the Bank Account is added, the import is started first, then the request consumed.
-                        LaunchedEffect(ui.importFor) {
-                            if (ui.importFor != null) {
-                                vm.goOnWithImport { added -> fileImport.start(place, listOf(added))?.also { openDocumentDialog() } != null }
+                    is Screen.Service -> {
+                        val vm: ServicePageViewModel = viewModel(key = "service-${current.service.dataProviderId}") {
+                            ServicePageViewModel(services, current.service)
+                        }
+                        LaunchedEffect(current) { vm.load() }
+                        // UC-007 BR-008: the Bank Consents of a Data Provider that needs one, on its page.
+                        val context = LocalContext.current
+                        val browser = remember(context) { ConsentBrowser(context) }
+                        val consents: BankConsentsViewModel = viewModel(key = "bank-consents-${current.service.dataProviderId}") {
+                            BankConsentsViewModel(services, current.service, consentAnswers, Locale.getDefault().country, browser::available)
+                        }
+                        LaunchedEffect(current) {
+                            val renew = renewRequest?.takeIf { it.first == current.service }?.second
+                            if (renew != null) renewRequest = null
+                            consents.load(renew = renew)
+                        }
+                        // Review D4 items 1-2: leaving the page ends an open choice, and an answer shown on it.
+                        DisposableEffect(current) { onDispose { consents.left() } }
+                        val toOpen by consents.toOpen.collectAsState()
+                        // Step 4 of UC-007: the Bank's page opens in the browser once; no browser is answered at the control (A11), never a crash.
+                        LaunchedEffect(toOpen) {
+                            toOpen?.let { open -> consents.opened(browser.open(open.address.address)) }
+                        }
+                        val consentsUi = consents.state.collectAsState().value
+                        val pageUi = vm.state.collectAsState().value
+                        val pageNotOpened = vm.notOpened.collectAsState().value
+                        // NFR-023: a page whose stored data cannot be read says so, with Try again and Back.
+                        if (pageUi == null && pageNotOpened != null) NotShown(pageNotOpened, onTryAgain = vm::load, onBack = ::back)
+                        pageUi?.let { ui ->
+                            ServicePageScreen(
+                                ui = ui,
+                                onBack = ::back,
+                                onStartEntering = vm::startEntering,
+                                onCancelEntering = vm::cancelEntering,
+                                onSave = vm::save,
+                                onRequestRemoval = vm::requestRemoval,
+                                onCancelRemoval = vm::cancelRemoval,
+                                onConfirmRemoval = vm::confirmRemoval,
+                                connect = ConnectActions(
+                                    onChooseBudgets = vm::chooseBudgets,
+                                    onToggleBudget = vm::toggleBudget,
+                                    onServeBudgets = vm::serveBudgets,
+                                    onCancelChoosing = vm::cancelChoosing,
+                                    onReceives = vm::setReceives,
+                                    onSwitchImport = vm::switchImport,
+                                    onUndo = vm::undo,
+                                    onMap = { go(Screen.AccountMappings) },
+                                    onDismissSnack = vm::dismissSnack,
+                                ),
+                                onEditRequestLimit = vm::startEditingRequestLimit,
+                                onSaveRequestLimit = vm::saveRequestLimit,
+                                onResetRequestLimit = vm::resetRequestLimit,
+                                onCancelRequestLimit = vm::cancelRequestLimit,
+                                settings = PageSettingActions(
+                                    onEditFetchCooldown = vm::startEditingFetchCooldown,
+                                    onFetchCooldownValue = vm::editFetchCooldown,
+                                    onSaveFetchCooldown = vm::saveFetchCooldown,
+                                    onResetFetchCooldown = vm::resetFetchCooldown,
+                                    onCancelFetchCooldown = vm::cancelFetchCooldown,
+                                    onRequestLimitValue = vm::editRequestLimit,
+                                ),
+                                onFetch = vm::fetch,
+                                onConfirmFetch = vm::confirmFetch,
+                                onCancelFetch = vm::cancelFetch,
+                                onUploadAsCleared = vm::switchUploadAsCleared,
+                                bankConsents = consentsUi?.let { section ->
+                                    { BankConsentsSection(section, bankConsentActionsOf(consents) { go(Screen.AccountMappings) }) }
+                                },
+                            )
+                        }
+                    }
+                    is Screen.FileFormat -> {
+                        val vm: FileFormatViewModel = viewModel(key = "file-format-${current.fileFormatId}") {
+                            FileFormatViewModel(services, current.fileFormatId)
+                        }
+                        LaunchedEffect(current) { vm.load() }
+                        val place = ImportPlace.FileFormatPage(current.fileFormatId)
+                        // A7 of UC-002: leaving the page ends its answer, and no file choice it asked for opens at a later visit.
+                        DisposableEffect(current) {
+                            onDispose {
+                                vm.left()
+                                fileImport.left { it == place }
                             }
                         }
-                        FileFormatScreen(
-                            ui = ui,
-                            onBack = ::back,
-                            onOpenForm = vm::openForm,
-                            onCancelForm = vm::cancelForm,
-                            onChoose = vm::choose,
-                            onAdd = vm::add,
-                            fileImport = { showButton ->
-                                FileImportControl(
-                                    fileImportUi.control(place, FileImportTexts.IMPORT_FIRST),
-                                    fileImportActions(onImport = vm::openFormToImport),
-                                    showButton = showButton,
-                                )
-                            },
-                        )
+                        vm.state.collectAsState().value?.let { ui ->
+                            // A7 step 2 of UC-002: once the Bank Account is added, the import is started first, then the request consumed.
+                            LaunchedEffect(ui.importFor) {
+                                if (ui.importFor != null) {
+                                    vm.goOnWithImport { added -> fileImport.start(place, listOf(added))?.also { openDocumentDialog() } != null }
+                                }
+                            }
+                            FileFormatScreen(
+                                ui = ui,
+                                onBack = ::back,
+                                onOpenForm = vm::openForm,
+                                onCancelForm = vm::cancelForm,
+                                onChoose = vm::choose,
+                                onAdd = vm::add,
+                                fileImport = { showButton ->
+                                    FileImportControl(
+                                        fileImportUi.control(place, FileImportTexts.IMPORT_FIRST),
+                                        fileImportActions(onImport = vm::openFormToImport),
+                                        showButton = showButton,
+                                    )
+                                },
+                            )
+                        }
                     }
-                }
-                Screen.TransferDescriptions -> {
-                    val vm: TransferDescriptionsViewModel = viewModel(key = "transfer-descriptions") { TransferDescriptionsViewModel(services) }
-                    LaunchedEffect(current) { vm.load() }
-                    val listsUi = vm.state.collectAsState().value
-                    val listsNotOpened = vm.notOpened.collectAsState().value
-                    // NFR-023: lists whose stored data cannot be read say so, with Try again and Back.
-                    if (listsUi == null && listsNotOpened != null) NotShown(listsNotOpened, onTryAgain = vm::load, onBack = ::back)
-                    listsUi?.let { ui -> TransferDescriptionsScreen(ui, onBack = ::back, actions = descriptionActionsOf(vm)) }
-                }
-                Screen.JournalExport -> JournalExportRoute(services, onBack = ::back)
-                Screen.AccountMappings -> {
-                    val vm: AccountMappingsViewModel = viewModel(key = "account-mappings") { AccountMappingsViewModel(services) }
-                    LaunchedEffect(current) { vm.load() }
-                    DisposableEffect(current) { onDispose { vm.left() } }
-                    vm.state.collectAsState().value?.let { ui ->
-                        AccountMappingsScreen(
-                            ui = ui,
-                            onBack = ::back,
-                            onMapAll = vm::mapAll,
-                            onMapOne = vm::mapOne,
-                            onService = { go(Screen.Service(it)) },
-                            card = cardActionsOf(vm),
-                            onOpenTypeAndBank = vm::openTypeAndBank,
-                            onSaveTypeAndBank = vm::saveTypeAndBank,
-                            onConfirmClearing = vm::confirmClearing,
-                            onCancelClearing = vm::cancelClearing,
-                            onCancelTypeAndBank = vm::cancelTypeAndBank,
-                            changes = mappingChangeActionsOf(vm),
-                        )
+                    Screen.TransferDescriptions -> {
+                        val vm: TransferDescriptionsViewModel = viewModel(key = "transfer-descriptions") { TransferDescriptionsViewModel(services) }
+                        LaunchedEffect(current) { vm.load() }
+                        val listsUi = vm.state.collectAsState().value
+                        val listsNotOpened = vm.notOpened.collectAsState().value
+                        // NFR-023: lists whose stored data cannot be read say so, with Try again and Back.
+                        if (listsUi == null && listsNotOpened != null) NotShown(listsNotOpened, onTryAgain = vm::load, onBack = ::back)
+                        listsUi?.let { ui -> TransferDescriptionsScreen(ui, onBack = ::back, actions = descriptionActionsOf(vm)) }
+                    }
+                    Screen.JournalExport -> JournalExportRoute(services, onBack = ::back)
+                    Screen.AccountMappings -> {
+                        val vm: AccountMappingsViewModel = viewModel(key = "account-mappings") { AccountMappingsViewModel(services) }
+                        LaunchedEffect(current) { vm.load() }
+                        DisposableEffect(current) { onDispose { vm.left() } }
+                        vm.state.collectAsState().value?.let { ui ->
+                            AccountMappingsScreen(
+                                ui = ui,
+                                onBack = ::back,
+                                onMapAll = vm::mapAll,
+                                onMapOne = vm::mapOne,
+                                onService = { go(Screen.Service(it)) },
+                                card = cardActionsOf(vm),
+                                onOpenTypeAndBank = vm::openTypeAndBank,
+                                onSaveTypeAndBank = vm::saveTypeAndBank,
+                                onConfirmClearing = vm::confirmClearing,
+                                onCancelClearing = vm::cancelClearing,
+                                onCancelTypeAndBank = vm::cancelTypeAndBank,
+                                changes = mappingChangeActionsOf(vm),
+                            )
+                        }
                     }
                 }
             }
+            // Step 9 of UC-004, step 7 of UC-005: the list shows the new Transaction Status, and here what the decision came to.
+            decided?.let { AnswerStrip(it, onDismiss = { decided = null }, Modifier.align(Alignment.BottomCenter)) }
+        }
+        deciding?.let { opened ->
+            DecisionOverlay(
+                opened, services,
+                onInstead = ::decide,
+                onDone = { answer ->
+                    deciding = null
+                    decided = answer
+                },
+                onAccountMappings = { go(Screen.AccountMappings) },
+            )
         }
     }
 }

@@ -4,12 +4,14 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -61,8 +63,8 @@ data class FetchResultUi(
 
 /** P9-16: the Fetch button; while its Fetch runs it shows the progress and cannot be tapped again. */
 @Composable
-fun FetchButton(ui: FetchButtonUi, onClick: () -> Unit) {
-    Button(onClick = onClick, enabled = ui.enabled) {
+fun FetchButton(ui: FetchButtonUi, onClick: () -> Unit, modifier: Modifier = Modifier, contentPadding: PaddingValues = ButtonDefaults.ContentPadding) {
+    Button(onClick = onClick, enabled = ui.enabled, modifier = modifier, contentPadding = contentPadding) {
         if (ui.running) {
             CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = SlussenColors.Blue)
             Spacer(Modifier.width(8.dp))

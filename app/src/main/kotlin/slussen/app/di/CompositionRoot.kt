@@ -267,6 +267,7 @@ class CompositionRoot(private val log: SlussenLog, private val detailedLogging: 
             },
             budgetAppRefusesReusedImportIdentifier = registered.budgetApp.profile.refusesReusedImportIdentifier,
             budgetAppLinksTransfers = registered.budgetApp.profile.supportsLinkedTransfers,
+            copyText = slussen.app.platform.clipboard.DeviceClipboard(context.applicationContext)::copy,
         )
     }
 
