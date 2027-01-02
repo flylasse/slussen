@@ -1,9 +1,11 @@
 package slussen.app.ui.theme
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.TextUnit
 
 /** The app's own dark theme, as the accepted mockups show it (the app-mirror tokens of the HTML mockups in `docs/mockups/`). */
 object SlussenColors {
@@ -39,7 +41,10 @@ private val scheme = darkColorScheme(
     error = SlussenColors.Red,
 )
 
+/** NFR-025: a text takes the line height of its own size, not that of Material's body text, which spaces small text far apart. */
+private val typography = Typography().let { it.copy(bodyLarge = it.bodyLarge.copy(lineHeight = TextUnit.Unspecified, letterSpacing = TextUnit.Unspecified)) }
+
 @Composable
 fun SlussenTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = scheme, content = content)
+    MaterialTheme(colorScheme = scheme, typography = typography, content = content)
 }

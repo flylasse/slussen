@@ -233,9 +233,11 @@ object BankAccountTexts {
             "One ${typeOf(transfer.type)} with ${other.bankAccountName} ${formats.day(other.bookedDate, today)} ${formats.difference(other.amount)}; " +
                 (keptOut ?: if (transfer.writesIt) "this side would carry it" else "the other side would carry it, so this one is not counted as Eligible")
         } else {
-            val expectedBy = transfer.expectedBy!!
+            val expectedBy = transfer.expectedBy
             "Lonely Transfer ${if (outflow) "to" else "from"} ${transfer.otherBudgetAccountName}; " + when {
                 keptOut != null -> keptOut
+                // UC-005 BR-005: A Lonely Transfer with a Transfer Decision stays one, also after the grace period, until its other side arrives and joins it.
+                expectedBy == null -> "its other side joins it when it arrives"
                 // UC-005 BR-005: once the grace period has ended, the next Comparison makes it an ordinary Bank Transaction.
                 expectedBy.isBefore(today) -> "its grace period ended ${formats.day(expectedBy, today)}; the next Comparison looks at it again"
                 else -> "its other side is expected by ${formats.day(expectedBy, today)}"

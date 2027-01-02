@@ -77,6 +77,23 @@ class UC005WaitingForYourDecisionViewModelTest {
     }
 
     @Test
+    @UseCase(id = "UC-005", scenario = "A4: Lonely Transfer", businessRules = ["BR-005", "BR-017"])
+    @DisplayName("BR-005: a Lonely Transfer the Operator decided on has no date it is expected by; the list and its Bank Account's screen show it with its other side still to come, and can be read")
+    fun aDecidedLonelyTransferIsShown() {
+        runBlocking { scenario.compareEveryStatus() }
+        val screen = list()
+        val reserve = runBlocking { slice.connectionStore.budgets().flatMap { it.budgetAccounts }.single { it.name == "Reserve Savings" }.id }
+
+        runBlocking { slice.transferDecisions.decide(scenario.transaction("guessed-alone"), TransferChoice.ChooseBudgetAccount(reserve, true)) }
+
+        assertNull(screen.state.value.failure)
+        assertEquals("Lonely Transfer from Reserve Savings; its other side joins it when it arrives", screen.line("guessed-alone").line.reason)
+        val card = BankAccountViewModel(fixture.services, scenario.bankAccount("Pinecrest Rewards Card")).also { it.load() }
+        assertNull(card.state.value.failure)
+        assertTrue(card.state.value.ui!!.weeks.isNotEmpty())
+    }
+
+    @Test
     @UseCase(id = "UC-005", scenario = "Main Success Scenario", businessRules = ["BR-017"])
     @DisplayName("BR-017: with nothing that waits, the Budget tab has no entry and the list says so")
     fun nothingWaits() {

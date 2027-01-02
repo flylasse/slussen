@@ -50,7 +50,7 @@ Audited from the live v0.2.0 build running on the USB-connected phone alongside 
 | **Phase 2** | `:core` — `UC-015` Copy All Balances text formatter, unified balance list read-model (`FR-109` + `FR-061`), and Budget-only Upload scope (`FR-033` / `UC-006`). | Gradle `:core:test` + architecture checks green | Done |
 | **Phase 3** | `:app` — Tightened Overview & Budget workspace (`NFR-025`), `Copy balances` action (`FR-110`), dense ~8–10-row Bank Account list (`FR-109` + `FR-061`), unified `"Waiting for your decision"` entry, conditional `"Upload (N)…"`, and `D-04` outcome link placement. | Gradle unit + screen IT compilation green | Done |
 | **Phase 4** | `:app` — Dense Bank Account screen (compact header + info overlay, quiet routine rows, recent cross-year compact date formatting) & 1-tap in-place overlay sheets for `UC-004` and `UC-005` (`NFR-024`). | Gradle unit + screen IT compilation green | Done |
-| **Phase 5** | Usability NFR screen ITs (`NFR-024`, `NFR-025`), full build & lint gate, and connected phone visual verification on `ui-ux-improvements`. | Full gate + device tests + Operator sign-off | Pending |
+| **Phase 5** | Usability NFR screen ITs (`NFR-024`, `NFR-025`), full build & lint gate, and connected phone visual verification on `ui-ux-improvements`. | Full gate + device tests + Operator sign-off | Built; full gate and every `:app` screen IT passed on the connected phone (Galaxy, 2027-01-01), screens seen there with invented data; waits for the Operator's sign-off |
 
 ## 4. Methodology Evaluation Log (`AGENTS.md` §1)
 

@@ -148,11 +148,14 @@ class UC005ReviewTransfersScreenIT {
         onNodeWithText("Pinecrest Rewards Card · Card Payment; its paying side is not known", substring = true).performClick()
         waitUntil(5_000) { onAllNodesWithText("Choose the paying Budget Account…").fetchSemanticsNodes().isNotEmpty() }
         onNodeWithText("Choose the paying Budget Account…").performScrollTo().performClick()
+        // BR-016: the toggle is set as Slussen proposes; off, the choice is for this Transfer only.
+        onNodeWithText("Keep the one you choose as the Funded By of Pinecrest Rewards Card").performScrollTo().performClick()
         onNodeWithText("Reserve Savings").performScrollTo().performClick()
 
         waitUntil(5_000) { opened == null }
         org.junit.jupiter.api.Assertions.assertTrue(answer!!.startsWith("Transfer Decision stored: Budget Account Chosen"), answer)
-        onNodeWithText("Household · 7").assertExists()
+        // NFR-024: the list still stands where it was scrolled to, with the line in its place; its count is at its top.
         onNodeWithText("Lonely Transfer from Reserve Savings", substring = true).assertIsDisplayed()
+        onNode(hasScrollAction()).performScrollToNode(hasText("Household · 7"))
     }
 }

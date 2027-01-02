@@ -195,8 +195,8 @@ private fun BankAccountEntry(account: BankAccountListed, onBankAccount: (Long) -
                 Text(account.name, color = SlussenColors.Text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 if (account.chips.isNotEmpty() || account.notes.isNotEmpty()) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                        if (account.chips.isNotEmpty()) Chips(account.chips)
                         account.notes.forEach { Text(it, color = SlussenColors.Text2, fontSize = 11.sp, lineHeight = 14.sp) }
+                        if (account.chips.isNotEmpty()) Chips(account.chips)
                     }
                 }
             }

@@ -17,6 +17,8 @@ class ScreenFixture(
     appVersion: AppVersion = AppVersion.of(packageName = "slussen.app", versionName = "9.8.7"),
     startKind: slussen.core.port.StartKind = slussen.core.port.StartKind.Normal,
     unreadableParts: List<slussen.core.port.UnreadablePart> = emptyList(),
+    /** UC-015 step 2: where a copied text goes; a test that copies gives its own. */
+    copyText: (String) -> Boolean = { false },
 ) {
     val slice = TestSlice(startKind, unreadableParts)
     val services = UiServices(
@@ -48,6 +50,7 @@ class ScreenFixture(
             .map { slussen.app.ui.consent.ConsentProvider(it.key, it.stored.name) },
         firstUploadMatching = slice.startFirstUploadMatching,
         uploads = slice.uploads,
+        copyText = copyText,
     )
 }
 

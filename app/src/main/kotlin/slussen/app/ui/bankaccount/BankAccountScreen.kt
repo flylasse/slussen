@@ -154,23 +154,24 @@ private fun Header(ui: BankAccountUi, onDetails: () -> Unit, onRemedy: (RemedyAc
 /** One line of a list of Bank Transactions; a tap opens it over the list. Used by the Bank Account and by what waits for a decision. */
 @Composable
 fun TransactionLineView(line: TransactionLineUi, where: String? = null, onOpen: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen).heightIn(min = 36.dp).padding(vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(line.date, color = SlussenColors.Text3, fontSize = 11.sp, maxLines = 1, style = TextStyle(fontFeatureSettings = "tnum"))
-        Column(Modifier.weight(1f)) {
-            Text(line.payee, color = SlussenColors.Text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            listOfNotNull(where, line.reason).joinToString(" · ").ifEmpty { null }?.let { Text(it, color = SlussenColors.Text2, fontSize = 11.sp, lineHeight = 14.sp) }
+    Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen).heightIn(min = 36.dp).padding(vertical = 5.dp), verticalArrangement = Arrangement.Center) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(line.date, color = SlussenColors.Text3, fontSize = 11.sp, maxLines = 1, modifier = Modifier.widthIn(min = DATE_WIDTH), style = TextStyle(fontFeatureSettings = "tnum"))
+            Text(line.payee, color = SlussenColors.Text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(line.amount, color = SlussenColors.Text, fontSize = 13.sp, maxLines = 1, style = TextStyle(fontFeatureSettings = "tnum"))
+            Text(
+                line.status, color = if (line.eligible) SlussenColors.Teal else SlussenColors.Text2, fontSize = 10.sp, lineHeight = 12.sp,
+                textAlign = TextAlign.End, modifier = Modifier.widthIn(max = 108.dp),
+            )
         }
-        Text(line.amount, color = SlussenColors.Text, fontSize = 13.sp, maxLines = 1, style = TextStyle(fontFeatureSettings = "tnum"))
-        Text(
-            line.status, color = if (line.eligible) SlussenColors.Teal else SlussenColors.Text2, fontSize = 10.sp, lineHeight = 12.sp,
-            textAlign = TextAlign.End, modifier = Modifier.widthIn(max = 108.dp),
-        )
+        listOfNotNull(where, line.reason).joinToString(" · ").ifEmpty { null }?.let {
+            Text(it, color = SlussenColors.Text2, fontSize = 11.sp, lineHeight = 14.sp, modifier = Modifier.padding(start = DATE_WIDTH + 8.dp))
+        }
     }
 }
+
+/** The room a day takes ("10-14"), so that payees and explanations stand in one column. */
+private val DATE_WIDTH = 32.dp
 
 /** One line over its list (`review-decision.html#possible-import`): what it is, its Review Decision, then its details. */
 @Composable
