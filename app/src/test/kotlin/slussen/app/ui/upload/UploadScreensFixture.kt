@@ -135,8 +135,8 @@ abstract class UploadScreensFixture {
 
     protected fun compare() = runBlocking { slice.comparison.readAgain() }
 
-    protected fun UploadViewModel.opened(name: String = "Household", bankAccountId: Long? = null): UploadViewModel =
-        also { it.open(budgetId(name), name, bankAccountId) }
+    protected fun UploadViewModel.opened(name: String = "Household"): UploadViewModel =
+        also { it.open(budgetId(name), name) }
 
     protected fun UploadViewModel.stage(): UploadStage = state.value!!.stage
 

@@ -15,7 +15,6 @@ import slussen.core.port.StoredUploadPlan
 import slussen.core.port.TransactionStatus
 import slussen.core.port.UploadPlanItem
 import slussen.core.port.UploadWriteKind
-import slussen.core.status.BankAccountPlacement
 import slussen.core.status.TransactionLine
 import slussen.core.upload.ClearingResult
 import slussen.core.upload.Confirmation
@@ -25,7 +24,6 @@ import slussen.core.upload.Preparation
 import slussen.core.upload.PreparationRefusal
 import slussen.core.upload.ReadBackOutcome
 import slussen.core.upload.UploadOutcome
-import slussen.core.upload.UploadScope
 import slussen.core.upload.UploadStop
 import slussen.pluginapi.value.Amount
 
@@ -106,16 +104,16 @@ class UploadViewModel(private val services: UiServices) : ViewModel() {
     }
 
     /**
-     * Steps 1 to 3: Review Upload Plan for the Budget [budgetId], or for its Bank Account [bankAccountId]. The read of the
+     * Steps 1 to 3: the Upload of the Budget [budgetId]. The read of the
      * Budget App is shown at once (`#reading`); the plan, or why there is none, follows.
      */
-    fun open(budgetId: Long, title: String, bankAccountId: Long? = null) {
+    fun open(budgetId: Long, title: String) {
         val stage = mutableState.value?.stage
         // UC-006 BR-019: a plan being written, or one shown, is never replaced by a second request.
         if (stage is UploadStage.Writing || stage is UploadStage.Reading) return
         if (stage is UploadStage.Awaiting && mutableState.value?.budgetId == budgetId) return
         mutableLeftNotice.value = null
-        prepare(budgetId, title, bankAccountId, readFirst = false)
+        prepare(budgetId, title, readFirst = false)
     }
 
     /**
@@ -125,22 +123,21 @@ class UploadViewModel(private val services: UiServices) : ViewModel() {
     fun readAndCompare() {
         val current = mutableState.value ?: return
         if (current.stage !is UploadStage.NoPlan) return
-        prepare(current.budgetId, current.title, current.bankAccountId, readFirst = true)
+        prepare(current.budgetId, current.title, readFirst = true)
     }
 
-    private fun prepare(budgetId: Long, title: String, bankAccountId: Long?, readFirst: Boolean) {
+    private fun prepare(budgetId: Long, title: String, readFirst: Boolean) {
         leftWhileReading = false
         shown = null
-        mutableState.value = UploadUi(budgetId, bankAccountId, title, UploadStage.Reading(UploadTexts.reading(app)))
+        mutableState.value = UploadUi(budgetId, title, UploadStage.Reading(UploadTexts.reading(app)))
         viewModelScope.launch {
             val read = if (readFirst) readFirst() else null
             if (read != null && !leftWhileReading) {
-                mutableState.value = UploadUi(budgetId, bankAccountId, title, read)
+                mutableState.value = UploadUi(budgetId, title, read)
                 return@launch
             }
-            val scope = if (bankAccountId != null) UploadScope.OneBankAccount(bankAccountId) else UploadScope.WholeBudget(budgetId)
             val preparation = try {
-                services.uploads?.prepare(scope) ?: Preparation.Refused(PreparationRefusal.NotByTheOperator)
+                services.uploads?.prepare(budgetId) ?: Preparation.Refused(PreparationRefusal.NotByTheOperator)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -153,7 +150,7 @@ class UploadViewModel(private val services: UiServices) : ViewModel() {
                 if (preparation is Preparation.Prepared) discard(preparation.plan.id, budgetId, notice = false)
                 return@launch
             }
-            mutableState.value = UploadUi(budgetId, bankAccountId, title, stageOf(preparation, budgetId, bankAccountId, rebuilt = false))
+            mutableState.value = UploadUi(budgetId, title, stageOf(preparation, budgetId, rebuilt = false))
         }
     }
 
@@ -170,14 +167,14 @@ class UploadViewModel(private val services: UiServices) : ViewModel() {
         UploadStage.NoPlan("Not read: $app could not be read", UploadTexts.NOTHING_WRITTEN, listOf(UploadAction.ReadAndCompare))
     }
 
-    private suspend fun stageOf(preparation: Preparation, budgetId: Long, bankAccountId: Long?, rebuilt: Boolean): UploadStage = when (preparation) {
+    private suspend fun stageOf(preparation: Preparation, budgetId: Long, rebuilt: Boolean): UploadStage = when (preparation) {
         is Preparation.Prepared -> awaiting(preparation, rebuilt) ?: UploadStage.Ended(
             "Upload Plan not shown",
             "Its stored data could not be read. ${UploadTexts.NOTHING_WRITTEN}",
             listOf(UploadAction.ReviewAgain),
         ).also { discard(preparation.plan.id, budgetId, notice = false) }
         // A1 of UC-006.
-        Preparation.NothingToUpload -> UploadStage.NoPlan("Nothing to upload", UploadTexts.waiting(waitingCount(budgetId, bankAccountId)), emptyList())
+        Preparation.NothingToUpload -> UploadStage.NoPlan("Nothing to upload", UploadTexts.waiting(waitingCount(budgetId)), emptyList())
         is Preparation.Refused -> refused(preparation.reason, budgetId)
     }
 
@@ -199,13 +196,8 @@ class UploadViewModel(private val services: UiServices) : ViewModel() {
         }
     }
 
-    private suspend fun waitingCount(budgetId: Long, bankAccountId: Long?): Int = try {
-        val workspace = services.status.workspace(budgetId)
-        if (bankAccountId == null) {
-            workspace.summary.notYetUploaded.waitingForDecision
-        } else {
-            workspace.bankAccounts.firstOrNull { it.bankAccountId == bankAccountId }?.notYetUploaded?.waitingForDecision ?: 0
-        }
+    private suspend fun waitingCount(budgetId: Long): Int = try {
+        services.status.workspace(budgetId).summary.notYetUploaded.waitingForDecision
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (failure: Exception) {
@@ -242,8 +234,7 @@ class UploadViewModel(private val services: UiServices) : ViewModel() {
         val budget = served.firstOrNull { it.budgetId == plan.budgetId }
         val names = served.flatMap { it.budgetAccounts }.associate { it.budgetAccountId to it.name }
         val workspace = services.status.workspace(plan.budgetId)
-        val bankAccountIds = plan.bankAccountId?.let(::listOf) ?: workspace.bankAccounts.map { it.bankAccountId }
-        val views = bankAccountIds.map { services.bankAccountTransactions.of(it) }
+        val views = workspace.bankAccounts.map { services.bankAccountTransactions.of(it.bankAccountId) }
         val lines = views.flatMap { view -> view.weeks.flatMap { it.lines }.map { view.bankAccountId to it } }
         val byTransaction: Map<Long, TransactionLine> = lines.filter { !it.second.key.unreadable }.associate { it.second.key.id to it.second }
         if (!services.budgetAppLinksTransfers) transferLegsOf[plan.id] = byTransaction.filterValues { it.transfer != null }.keys
@@ -279,8 +270,6 @@ class UploadViewModel(private val services: UiServices) : ViewModel() {
                 transferDecision = line.status == TransactionStatus.GuessedTransfer,
             )
         }
-        val placement = views.singleOrNull()?.placement as? BankAccountPlacement.Mapped
-        val oneBankAccount = plan.bankAccountId?.let { id -> workspace.bankAccounts.firstOrNull { it.bankAccountId == id }?.name }
         val budgetName = budget?.name ?: workspace.summary.name
         val inflow = formats.amount(plan.totalInflow).let { if (plan.totalInflow.thousandths > 0) "+$it" else it }
         val outflow = formats.amount(plan.totalOutflow).let { if (plan.totalOutflow.thousandths > 0) "−$it" else it }
@@ -291,7 +280,7 @@ class UploadViewModel(private val services: UiServices) : ViewModel() {
         }
         return PlanUi(
             planId = plan.id,
-            title = oneBankAccount ?: budgetName,
+            title = budgetName,
             rebuilt = if (rebuilt) UploadTexts.rebuilt(plan.expiresAt, formats) else null,
             inflow = inflow,
             outflow = outflow,
@@ -301,11 +290,7 @@ class UploadViewModel(private val services: UiServices) : ViewModel() {
                 plan.newCount.toString() to "New",
                 plan.matchCount.toString() to "Match a Typed Entry",
             ),
-            scope = if (oneBankAccount != null) {
-                "$budgetName · $oneBankAccount → ${placement?.budgetAccountName ?: groups.joinToString(", ") { it.name }}"
-            } else {
-                "$budgetName · " + groups.joinToString(", ") { it.name }.ifEmpty { "Transfer Counterparts only" }
-            },
+            scope = "$budgetName · " + groups.joinToString(", ") { it.name }.ifEmpty { "Transfer Counterparts only" },
             cleared = if (cleared) "Arrive Cleared" else "Arrive uncleared",
             counterparts = "Counterparts Cleared: " + if (plan.counterpartCount == 0) "none" else plan.counterpartCount.toString(),
             expiry = UploadTexts.expiresAt(plan.expiresAt, formats),
@@ -570,10 +555,10 @@ class UploadViewModel(private val services: UiServices) : ViewModel() {
         // UC-006 BR-019: the outcome this process received, with the Budget App's reasons, is kept; only another process reads it back. (A9 step 2)
         if (stage is UploadStage.Outcome && !stage.outcome.readBack && mutableState.value?.budgetId == budgetId) return
         // NFR-023: the screen shows at once that the outcome is read.
-        mutableState.value = UploadUi(budgetId, null, title, UploadStage.Ended(UploadTexts.READING_OUTCOME, null, emptyList()))
+        mutableState.value = UploadUi(budgetId, title, UploadStage.Ended(UploadTexts.READING_OUTCOME, null, emptyList()))
         viewModelScope.launch {
             val after = readBack(budgetId, title) ?: UploadStage.Ended(UploadTexts.NO_OUTCOME, UploadTexts.OUTCOME_NOT_READ, emptyList())
-            mutableState.value = UploadUi(budgetId, null, title, after)
+            mutableState.value = UploadUi(budgetId, title, after)
         }
     }
 

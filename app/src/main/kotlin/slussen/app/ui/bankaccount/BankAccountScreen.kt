@@ -70,8 +70,6 @@ fun BankAccountScreen(
     onRemedy: (RemedyAction) -> Unit = {},
     onTransfer: (Long) -> Unit = {},
     review: ReviewActions = ReviewActions(),
-    /** UC-006 BR-002: Review Upload Plan for this Bank Account. */
-    onUpload: (slussen.app.ui.upload.UploadEntryUi) -> Unit = {},
 ) {
     val ui = state.ui
     if (ui == null) {
@@ -112,8 +110,6 @@ fun BankAccountScreen(
                 ui.readAgainNote?.let { Text(it, color = SlussenColors.Amber, fontSize = 12.sp) }
                 Muted(listOfNotNull(ui.startDate, ui.otherSide).joinToString(" · "))
             }
-            // UC-006 BR-002: a plan of this Bank Account only.
-            ui.upload?.let { entry -> Button(onClick = { onUpload(entry) }) { Text(entry.text) } }
             TextButton(onClick = onStatuses) { Text(BankAccountTexts.WHAT_THE_STATUSES_MEAN) }
             ui.nothingStored?.let { SlussenCard { Text(it, color = SlussenColors.Text2, fontSize = 12.sp) } }
             ui.covers?.let { Muted(it) }

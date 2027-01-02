@@ -10,7 +10,6 @@ import slussen.core.plugin.PluginRegistration
 import slussen.core.port.NumberSetting
 import slussen.core.upload.Preparation
 import slussen.core.upload.PreparationRefusal
-import slussen.core.upload.UploadScope
 import slussen.pluginapi.testfixtures.UseCase
 import slussen.testing.FakeBudgetApp
 
@@ -39,7 +38,7 @@ class UC003ReadPeriodAtStartTest {
 
     private suspend fun owed(name: String): Boolean = slice.copyStore.periodReadOwed(fixture.budgetId(name))
 
-    private suspend fun prepareHousehold(): Preparation = slice.uploads.prepare(UploadScope.WholeBudget(fixture.budgetId("Household")))
+    private suspend fun prepareHousehold(): Preparation = slice.uploads.prepare(fixture.budgetId("Household"))
 
     @Test
     @UseCase(id = "UC-003", scenario = "Main Success Scenario", businessRules = ["BR-016"])

@@ -652,7 +652,7 @@ class UC006ResendAtConfirmationTest : UploadWritingFixture(FakeBudgetApp.PROFILE
         val checking = bankAccount("Kestrel Checking", "Checking")
         val unsettled = stored(checking, "old-1", -12_000)
         sent(unsettled, budgetAccountId("Checking"), SentRecordOutcome.Unknown)
-        assertEquals(Preparation.NothingToUpload, uploads.prepare(UploadScope.WholeBudget(household())))
+        assertEquals(Preparation.NothingToUpload, uploads.prepare(household()))
         slice.clock.advance(Duration.ofMinutes(1))
         assertTrue(slice.review.decide(unsettled.id, slussen.core.port.ReviewChoice.ImportAnyway) is slussen.core.review.ReviewOutcome.Stored)
         val plan = preparedNow()

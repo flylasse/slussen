@@ -158,7 +158,7 @@ abstract class UploadsFixture(
         return stored(checking, "grocer-1", -42_500)
     }
 
-    protected suspend fun prepared(scope: UploadScope? = null): Preparation.Prepared =
-        slice.uploads.prepare(scope ?: UploadScope.WholeBudget(household())) as? Preparation.Prepared
+    protected suspend fun prepared(): Preparation.Prepared =
+        slice.uploads.prepare(household()) as? Preparation.Prepared
             ?: error("The invented plan of this test was not prepared.")
 }

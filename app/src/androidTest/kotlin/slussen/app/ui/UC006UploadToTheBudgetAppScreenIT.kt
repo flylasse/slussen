@@ -65,7 +65,7 @@ class UC006UploadToTheBudgetAppScreenIT {
     )
 
     private fun awaiting(confirm: UploadButtonUi = UploadButtonUi(UploadTexts.CONFIRM, enabled = true)) = UploadUi(
-        1, null, "Household",
+        1, "Household",
         UploadStage.Awaiting(plan(), confirm, UploadButtonUi(UploadTexts.CANCEL, enabled = true), null),
     )
 
@@ -103,7 +103,7 @@ class UC006UploadToTheBudgetAppScreenIT {
     @DisplayName("Steps 5-12 (#writing): while it writes the screen says leaving changes nothing, and offers no Back")
     fun theWritingCannotBeCancelledByLeaving() = compose.use {
         setContent {
-            SlussenTheme { UploadScreen(UploadUi(1, null, "Household", UploadStage.Writing(UploadTexts.writingSteps(app, 1, 0), UploadTexts.WRITING_NOTE)), UploadActions()) }
+            SlussenTheme { UploadScreen(UploadUi(1, "Household", UploadStage.Writing(UploadTexts.writingSteps(app, 1, 0), UploadTexts.WRITING_NOTE)), UploadActions()) }
         }
 
         onNodeWithText(UploadTexts.WRITING_NOTE).assertExists()
@@ -120,7 +120,7 @@ class UC006UploadToTheBudgetAppScreenIT {
             groups = listOf(OutcomeGroupUi("Checking", listOf("Outcome Unknown 1"), listOf(OutcomeItemUi("Corner Grocer", "−42.50", "Outcome Unknown", null)))),
             counterparts = null, notes = listOf(UploadTexts.unknown(app, 1, refuses = true)), actions = emptyList(), readBack = false,
         )
-        setContent { SlussenTheme { UploadScreen(UploadUi(1, null, "Household", UploadStage.Outcome(outcome)), UploadActions()) } }
+        setContent { SlussenTheme { UploadScreen(UploadUi(1, "Household", UploadStage.Outcome(outcome)), UploadActions()) } }
 
         onNodeWithText("Outcome Unknown 1").assertExists()
         onNodeWithText(UploadTexts.unknown(app, 1, refuses = true)).assertExists()
@@ -133,7 +133,7 @@ class UC006UploadToTheBudgetAppScreenIT {
     fun aFailedReadOffersTryAgain() = compose.use {
         var asked: UploadAction? = null
         val noPlan = UploadStage.NoPlan("No Upload Plan · $app could not be read", "Statuses as of 14:02. Nothing was written.", listOf(UploadAction.TryAgain))
-        setContent { SlussenTheme { UploadScreen(UploadUi(1, null, "Household", noPlan), UploadActions(onAction = { asked = it })) } }
+        setContent { SlussenTheme { UploadScreen(UploadUi(1, "Household", noPlan), UploadActions(onAction = { asked = it })) } }
 
         onNodeWithText("Statuses as of 14:02. Nothing was written.").assertExists()
         onNodeWithText("Try again").performClick()

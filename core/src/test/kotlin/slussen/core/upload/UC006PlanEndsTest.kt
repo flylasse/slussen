@@ -205,7 +205,7 @@ class UC006PlanEndsTest : UploadsFixture() {
         oneNew()
         slice.uploadStore.failsToReadItems = true
 
-        val result = slice.uploads.prepare(UploadScope.WholeBudget(household()))
+        val result = slice.uploads.prepare(household())
 
         assertEquals(Preparation.Refused(PreparationRefusal.StoredDataUnreadable), result)
         assertEquals(UploadPlanState.Cancelled, slice.uploadStore.plans.single().state)
@@ -227,7 +227,7 @@ class UC006DecisionEmptiesThePlanTest : UploadsFixture(FakeBudgetApp.PROFILE.cop
         val checking = bankAccount("Kestrel Checking", "Checking")
         val unsettled = stored(checking, "old-1", -12_000)
         val record = sent(unsettled, budgetAccountId("Checking"), SentRecordOutcome.Unknown)
-        assertEquals(Preparation.NothingToUpload, slice.uploads.prepare(UploadScope.WholeBudget(household())))
+        assertEquals(Preparation.NothingToUpload, slice.uploads.prepare(household()))
         assertTrue(slice.review.decide(unsettled.id, ReviewChoice.ImportAnyway) is ReviewOutcome.Stored)
         val plan = prepared()
         assertEquals(record.id, plan.items.single().reusedSentRecordId)
@@ -398,7 +398,7 @@ class UC006ExpiryTimerTest : UploadsFixture(timers = TestScope()) {
     fun aReplacingPlanWhoseReadsFailKeepsItsTimer() = runTest {
         val grocer = oneNew()
         val noReference = stored(grocer.bankAccountId, null, -2_500)
-        val old = prepared(UploadScope.OneBankAccount(grocer.bankAccountId))
+        val old = prepared()
         slice.uploadStore.afterPrepare = { slice.connectionStore.failingBankAccountReads = 1 }
 
         val outcome = slice.review.decide(noReference.id, ReviewChoice.ImportAnyway)

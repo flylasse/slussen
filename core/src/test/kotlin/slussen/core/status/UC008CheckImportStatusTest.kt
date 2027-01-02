@@ -250,6 +250,51 @@ class UC008CheckImportStatusTest {
         assertEquals(emptyList<ExpiringBankConsent>(), slice.status.open().expiringBankConsents)
     }
 
+    private fun balance(name: String, thousandths: Long, at: Instant) {
+        val currency = slice.connectionStore.bankAccountList.single { it.id == id(name) }.currency
+        slice.importStatusStore.balances += StoredAccountBalance(id(name), slussen.pluginapi.value.Amount(thousandths), currency, at)
+    }
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "Main Success Scenario", businessRules = ["BR-013"])
+    @DisplayName("BR-013: the shared check time is the start of the latest Fetch that brought an Account Balance of a mapped Bank Account; each Bank Account has the start of its own, which a Fetch that did not read it does not change")
+    fun theTimesTheBankAccountsWereChecked() = runTest {
+        household()
+        val earlier = now.minus(Duration.ofHours(6))
+        val later = now.minus(Duration.ofHours(1))
+        balance("Kestrel Checking", 100_000, later)
+        balance("Pinecrest Rewards Card", -20_000, earlier)
+        fetch(slice.feedsId, earlier, FetchOutcome.Fetched, "Kestrel Checking" to FetchResultOutcome.Fetched, "Pinecrest Rewards Card" to FetchResultOutcome.Fetched)
+        fetch(slice.feedsId, later, FetchOutcome.Fetched, "Kestrel Checking" to FetchResultOutcome.Fetched, "Pinecrest Rewards Card" to FetchResultOutcome.NotDelivered)
+        fetch(slice.feedsId, now, FetchOutcome.Failed)
+
+        val workspace = slice.status.workspace(budgetId("Household"))
+
+        assertEquals(later, workspace.checkedAt)
+        assertEquals(mapOf("Checking" to later, "Rewards Card" to earlier), workspace.bankAccounts.associate { it.budgetAccountName to it.checkedAt })
+        assertNull(slice.status.workspace(budgetId("Summer House")).checkedAt)
+    }
+
+    @Test
+    @UseCase(id = "UC-008", scenario = "A3: Currency Mismatch", businessRules = ["BR-013", "BR-004"])
+    @DisplayName("A2, A3, A4, BR-013: a Bank Account whose Account Balance is outdated, in another currency or not known stays in the list with what is known of it, and in the balances of every Budget (UC-015)")
+    fun everyBankAccountStaysInTheList() = runTest {
+        household()
+        balance("Kestrel Checking", 100_000, now.minus(Duration.ofHours(40)))
+        balance("Aurora Dollar", 50_000, now.minus(Duration.ofHours(1)))
+
+        val balances = slice.status.balances()
+
+        assertEquals(listOf("Household", "Summer House"), balances.map { it.name })
+        val (checking, card) = balances[0].bankAccounts
+        assertEquals(true, checking.accountBalance?.outdated)
+        assertNull(card.accountBalance)
+        val dollar = balances[1].bankAccounts.single { it.name == "Aurora Dollar" }
+        assertEquals(USD, dollar.accountBalance?.currency)
+        assertEquals(true, dollar.accountBalance?.currencyMismatch)
+        assertTrue(dollar.balance is BalanceComparison.CurrencyMismatch)
+    }
+
     @Test
     @UseCase(id = "UC-008", scenario = "Main Success Scenario")
     @DisplayName("Step 3: every opening records the start of the session in the Decision Journal, unless it is switched off")

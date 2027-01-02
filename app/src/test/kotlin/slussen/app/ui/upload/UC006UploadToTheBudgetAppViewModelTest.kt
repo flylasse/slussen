@@ -155,18 +155,18 @@ class UC006UploadToTheBudgetAppViewModelTest : UploadScreensFixture() {
 
     @Test
     @UseCase(id = "UC-006", scenario = "Main Success Scenario", businessRules = ["BR-002"])
-    @DisplayName("BR-002 (#bank-account-scope): a plan of one Bank Account names it and the Budget Account it is mapped to")
-    fun aPlanOfOneBankAccount() {
+    @DisplayName("BR-002 (#awaiting): a plan covers the whole Budget and names it with every Budget Account it writes to")
+    fun aPlanOfTheWholeBudget() {
         serve()
         val checking = bankAccount("Kestrel Checking", "Checking")
         stored(checking, "grocer-1", -42_500)
         stored(bankAccount("Kestrel Savings", "Reserve Savings"), "deposit-1", 10_000, payee = "Deposit")
 
-        val plan = screen().opened(bankAccountId = checking).awaiting().plan
+        val plan = screen().opened().awaiting().plan
 
-        assertEquals("Kestrel Checking", plan.title)
-        assertEquals("Household · Kestrel Checking → Checking", plan.scope)
-        assertEquals(listOf("Checking"), plan.groups.map { it.name })
+        assertEquals("Household", plan.title)
+        assertEquals("Household · Checking, Reserve Savings", plan.scope)
+        assertEquals(listOf("Checking", "Reserve Savings"), plan.groups.map { it.name })
     }
 
     @Test
@@ -489,17 +489,5 @@ class UC006UploadToTheBudgetAppViewModelTest : UploadScreensFixture() {
         screen().opened().confirm()
 
         assertEquals("Outcome of the last Upload ›", budgetTab().lastUpload)
-    }
-
-    @Test
-    @UseCase(id = "UC-006", scenario = "Main Success Scenario", businessRules = ["BR-002"])
-    @DisplayName("BR-002 (bank-account.html): a Bank Account screen offers a plan of that Bank Account only")
-    fun theBankAccountScreenLeadsToAPlanOfItsOwn() {
-        val grocer = grocer()
-        compare()
-
-        val upload = bankAccountScreen(grocer.bankAccountId).state.value.ui!!.upload
-
-        assertEquals(UploadEntryUi("Review Upload Plan for this Bank Account · Eligible 1", budgetId("Household"), "Household", grocer.bankAccountId), upload)
     }
 }

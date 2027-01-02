@@ -190,6 +190,25 @@ data class BankAccountStatus(
     val notComparedYet: Int = 0,
     /** The File Format whose Transaction Files bring its transactions (UC-002); null for one a Data Provider fetches. */
     val fileFormatId: Long? = null,
+    /** BR-013: the name of its Budget Account in the Budget App. */
+    val budgetAccountName: String = "",
+    /** BR-013: its stored Account Balance, also while the difference is hidden or cannot be shown (A2, A3); null when none is known (A4). */
+    val accountBalance: AccountBalanceShown? = null,
+    /** BR-013: the start of the Fetch that brought its Account Balance; null while none did, or while that Fetch is no longer stored. */
+    val checkedAt: Instant? = null,
+)
+
+/** One stored Account Balance as the balance list and the copied text show it (UC-008 BR-004, BR-013; UC-015 BR-001). */
+data class AccountBalanceShown(
+    val amount: Amount,
+    val currency: CurrencyCode,
+    val reportedAt: Instant,
+    /** S-B-139: the date the Data Provider gave instead of a time; shown in place of [reportedAt]. */
+    val reportedOn: LocalDate?,
+    /** BR-004: older than the outdated-balance limit. */
+    val outdated: Boolean,
+    /** A3: in another currency than its Budget's. */
+    val currencyMismatch: Boolean,
 )
 
 /** One Source of the selected Budget (steps 5-6). */
@@ -204,6 +223,8 @@ data class SourceStatus(
     val balanceOnly: Boolean = false,
     /** The File Format of a Transaction File Source, whose Bank Accounts of this Budget import from it (UC-002 step 1); null for a Data Provider. */
     val fileFormatId: Long? = null,
+    /** The Data Provider; null for a Transaction File Source. */
+    val dataProviderId: Long? = null,
 )
 
 /** The overview line of one Budget: counts and blocked states only (step 1, BR-007). */
@@ -305,6 +326,8 @@ data class BudgetWorkspace(
     val budgetAppName: String,
     /** BR-003: what is counted in this Budget and on no line of its [bankAccounts]. */
     val sentBeforeTheMove: List<SentBeforeTheMove> = emptyList(),
+    /** BR-013: when the [bankAccounts] were last checked, the shared time above their list; null while no Fetch brought an Account Balance. */
+    val checkedAt: Instant? = null,
 )
 
 /** One Bank Account of a served Budget (steps 5-8), with its Budget's [summary] and the name of its Source. */

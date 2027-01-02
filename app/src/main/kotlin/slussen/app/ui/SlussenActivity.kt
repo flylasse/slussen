@@ -180,10 +180,9 @@ sealed interface Screen {
     data object FirstUploadMatching : Screen
 
     /**
-     * UC-006: the Upload Plan of the Budget [budgetId], or of its Bank Account [bankAccountId], with the writing and the
-     * outcome; or the outcome read back. Leaving it before the confirmation discards the plan (BR-019).
+     * UC-006: the Upload Plan of the Budget [budgetId], with the writing and the outcome; or the outcome read back. Leaving it before the confirmation discards the plan (BR-019).
      */
-    data class Upload(val budgetId: Long, val name: String, val bankAccountId: Long? = null) : Screen
+    data class Upload(val budgetId: Long, val name: String) : Screen
 }
 
 /**
@@ -204,7 +203,7 @@ fun SlussenScreens(services: UiServices, consentAnswers: ConsentAnswers, started
             // UC-006 BR-019: putting Slussen in the background or turning the device is not leaving: what the Upload screen showed is shown again.
             upload.state.value?.takeIf { upload.restoresScreen() }?.let {
                 stack += Screen.Budget(it.budgetId, it.title)
-                stack += Screen.Upload(it.budgetId, it.title, it.bankAccountId)
+                stack += Screen.Upload(it.budgetId, it.title)
             }
         }
     }
@@ -338,7 +337,7 @@ fun SlussenScreens(services: UiServices, consentAnswers: ConsentAnswers, started
                     else -> null
                 }
                 text?.let {
-                    Box(Modifier.fillMaxWidth().clickable { go(Screen.Upload(shownUpload.budgetId, shownUpload.title, shownUpload.bankAccountId)) }) { Banner(it, null) }
+                    Box(Modifier.fillMaxWidth().clickable { go(Screen.Upload(shownUpload.budgetId, shownUpload.title)) }) { Banner(it, null) }
                 }
             }
             when (current) {
@@ -387,8 +386,8 @@ fun SlussenScreens(services: UiServices, consentAnswers: ConsentAnswers, started
                             onBankAccount = { id -> go(Screen.BankAccount(id, current.budgetId)) },
                             onTransfers = { go(Screen.Transfers(current.budgetId, selectLeg = null)) },
                             onUpload = { entry ->
-                                upload.open(entry.budgetId, entry.budgetName, entry.bankAccountId)
-                                go(Screen.Upload(entry.budgetId, entry.budgetName, entry.bankAccountId))
+                                upload.open(entry.budgetId, entry.budgetName)
+                                go(Screen.Upload(entry.budgetId, entry.budgetName))
                             },
                             onLastUpload = {
                                 upload.showOutcome(current.budgetId, current.name)
@@ -420,10 +419,6 @@ fun SlussenScreens(services: UiServices, consentAnswers: ConsentAnswers, started
                         onRemedy = ::remedy,
                         onTransfer = { leg -> go(Screen.Transfers(current.budgetId, leg)) },
                         review = reviewActionsOf(vm),
-                        onUpload = { entry ->
-                            upload.open(entry.budgetId, entry.budgetName, entry.bankAccountId)
-                            go(Screen.Upload(entry.budgetId, entry.budgetName, entry.bankAccountId))
-                        },
                     )
                 }
                 is Screen.Transfers -> {
@@ -498,7 +493,7 @@ fun SlussenScreens(services: UiServices, consentAnswers: ConsentAnswers, started
                                     onDecide = { deciding = it },
                                     onAction = { action ->
                                         when (action) {
-                                            UploadAction.ReviewAgain, UploadAction.TryAgain -> upload.open(current.budgetId, current.name, current.bankAccountId)
+                                            UploadAction.ReviewAgain, UploadAction.TryAgain -> upload.open(current.budgetId, current.name)
                                             UploadAction.ReadAndCompare -> upload.readAndCompare()
                                             UploadAction.ShowOutcome -> upload.showOutcome(current.budgetId, current.name)
                                             UploadAction.EnterCredentials -> go(Screen.Service(ServiceKey.budgetApp))

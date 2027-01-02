@@ -121,8 +121,6 @@ data class BankAccountUi(
     val startDate: String?,
     /** UC-005 BR-006: the Funded By or Transfer Partner, read-only. */
     val otherSide: String,
-    /** UC-006 BR-002: Review Upload Plan for this Bank Account; null while it is not mapped or is a Retired Account. */
-    val upload: slussen.app.ui.upload.UploadEntryUi?,
     val covers: String?,
     val weeks: List<WeekUi>,
     /** `#fetched-empty`: no transaction at all. */
@@ -505,14 +503,6 @@ class BankAccountViewModel(private val services: UiServices, private val bankAcc
             readAgainNote = summary?.let { Texts.readAgainNote(it.copy(notComparedYet = account?.notComparedYet ?: 0), budgetApp) },
             startDate = BankAccountTexts.startDate(view.startDate, formats),
             otherSide = BankAccountTexts.otherSide(view.otherSide),
-            upload = (view.placement as? slussen.core.status.BankAccountPlacement.Mapped)?.let { mapped ->
-                slussen.app.ui.upload.UploadEntryUi(
-                    slussen.app.ui.upload.UploadTexts.bankAccountEntry(account?.notYetUploaded?.eligible ?: 0),
-                    mapped.budgetId,
-                    mapped.budgetName,
-                    bankAccountId,
-                )
-            },
             covers = BankAccountTexts.covers(view.covers, formats),
             weeks = view.weeks.map { week ->
                 WeekUi(

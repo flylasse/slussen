@@ -19,7 +19,6 @@ import slussen.core.status.NotYetUploaded
 import slussen.core.status.StatusReason
 import slussen.core.transfer.TransferChoice
 import slussen.core.upload.Preparation
-import slussen.core.upload.UploadScope
 import slussen.pluginapi.testfixtures.UseCase
 import slussen.testing.EveryStatusScenario
 import slussen.testing.ExampleData.amount
@@ -69,7 +68,7 @@ class UC003CashPositionMoveTest {
         slice.importStatusStore.bankTransactions.replaceAll {
             it.copy(importIdentifier = ImportIdentifierProtocol.importIdentifier(ImportIdentifierInput.WithStableReference(keys.getValue(it.bankAccountId), "example-feeds", "TX-${it.id}")))
         }
-        val prepared = slice.uploads.prepare(UploadScope.WholeBudget(household))
+        val prepared = slice.uploads.prepare(household)
         assertTrue(prepared is Preparation.Prepared, "$prepared")
         return (prepared as Preparation.Prepared).items.mapNotNull { it.storedBankTransaction }.toSet()
     }

@@ -141,7 +141,7 @@ class UC006UploadPlanPersistenceIT {
     }
 
     private fun terms(budget: Long) = PlanTerms(
-        budgetId = budget, bankAccountId = null, profile = FakeBudgetApp.PROFILE, uploadAsCleared = false, uploadPlanMinutes = 15,
+        budgetId = budget, profile = FakeBudgetApp.PROFILE, uploadAsCleared = false, uploadPlanMinutes = 15,
         preparedAt = now, notListed = emptySet(),
     )
 

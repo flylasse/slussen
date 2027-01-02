@@ -5,6 +5,7 @@ import slussen.core.comparison.ReUploadOccurrence
 import slussen.core.comparison.SentGround
 import slussen.core.comparison.UnknownRetry
 import slussen.core.identity.IdentifierKeys
+import slussen.core.port.ComparisonData
 import slussen.core.port.PlannedEligibleTransaction
 import slussen.core.port.ReviewChoice
 import slussen.core.port.SentRecordOutcome
@@ -26,13 +27,12 @@ import java.time.Instant
 
 /**
  * What an Upload Plan is worked out with, taken once when it is prepared (UC-006 BR-016, BR-018; ADR-007 §4): the plan's
- * one Budget and, for a plan of one Bank Account, that Bank Account; the Budget App's declarations; Upload as Cleared and
+ * one Budget; the Budget App's declarations; Upload as Cleared and
  * the Upload Plan lifetime as they stand; the time of the preparation; and the Budget Accounts the Budget App's latest
  * list lacked, known only to this process (G-45).
  */
 data class PlanTerms(
     val budgetId: Long,
-    val bankAccountId: Long?,
     val profile: BudgetAppProfile,
     val uploadAsCleared: Boolean,
     val uploadPlanMinutes: Int,
@@ -86,8 +86,6 @@ object UploadPlanRules {
         // UC-006 BR-006: At most one item for a Bank Transaction in a plan (ELIGIBLE_TRANSACTION is keyed by both): each stored Bank Transaction is looked at once.
         for (transaction in data.bankTransactions.distinctBy { it.id }.sortedWith(compareBy({ it.bankAccountId }, { it.bookedDate }, { it.id }))) {
             val bankAccount = bankAccounts[transaction.bankAccountId] ?: continue
-            // UC-006 BR-002: A plan for one Bank Account holds the transactions written through that Bank Account's Bank Transactions.
-            if (terms.bankAccountId != null && bankAccount.id != terms.bankAccountId) continue
             val send = context.sendOf(transaction, bankAccount) ?: continue
             // ADR-008 §2a, UC-008 BR-006: No Bank Transaction is ever sent under an Import Identifier of version 1, nor from a Bank Account without an identifier key.
             if (!IdentifierKeys.mayBePlanned(bankAccount, send.importIdentifier)) continue
@@ -97,7 +95,8 @@ object UploadPlanRules {
         val linkedSides = sends.filter { it.kind == UploadWriteKind.LinkedTransfer }.map { it.transferBudgetAccountId to -it.transaction.amount.thousandths }.toSet()
         sends.removeAll { it.kind == UploadWriteKind.Create && (it.budgetAccountId to it.transaction.amount.thousandths) in linkedSides }
 
-        val clearings = context.clearings()
+        // UC-006 BR-016: While the setting is off, or the Budget App supports no Cleared marker, the plan lists no Transfer Counterpart to mark Cleared.
+        val clearings = if (cleared) clearings(data, budget, terms.notListed) else emptyList()
         if (sends.isEmpty() && clearings.isEmpty()) return null
         val ordered = sends.sortedWith(compareBy({ it.budgetAccountId }, { it.transaction.bookedDate }, { it.transaction.id }))
         val items = ordered.mapIndexed { index, send -> send.item(index + 1, terms.profile, cleared) } +
@@ -105,7 +104,8 @@ object UploadPlanRules {
         val amounts = ordered.map { it.transaction.amount.thousandths }
         return UploadPlanToStore(
             budgetId = budget.id,
-            bankAccountId = terms.bankAccountId,
+            // UC-006 BR-002: An Upload Plan covers one Budget, never one Bank Account of it.
+            bankAccountId = null,
             preparedAt = terms.preparedAt,
             // UC-006 BR-003: An Upload Plan expires when the Upload Plan lifetime has passed after it was prepared.
             expiresAt = terms.preparedAt.plus(Duration.ofMinutes(terms.uploadPlanMinutes.toLong())),
@@ -118,6 +118,26 @@ object UploadPlanRules {
             eligible = ordered.map { PlannedEligibleTransaction(it.transaction.id, it.uploadKind, it.clearCounterpart) },
             items = items,
         )
+    }
+
+    // UC-006 BR-010: While Upload as Cleared is on, the next Upload Plan marks Cleared the Transfer Counterpart of an uploaded Lonely Transfer whose other side has arrived, and one whose clearing failed before (A11).
+    /** The clearing items of [budget] while Upload as Cleared is on: Transfer Counterparts O-5 reconciled, uncleared, settled by their other side. */
+    fun clearings(data: ComparisonData, budget: StoredBudget, notListed: Set<Long>): List<UploadPlanItem> {
+        val accountIds = budget.budgetAccounts.map { it.id }.toSet()
+        return data.transferCounterparts
+            .filter { it.state == TransferCounterpartState.Uncleared && it.settledByBankTransaction != null && it.budgetAccountId in accountIds }
+            // UC-008 BR-006: No clearing in a Budget Account the Budget App no longer lists (G-45).
+            .filter { it.budgetAccountId !in notListed }
+            .sortedBy { it.id }
+            .map { counterpart ->
+                UploadPlanItem(
+                    position = 0,
+                    kind = UploadWriteKind.ClearCounterpart,
+                    budgetAccountId = counterpart.budgetAccountId,
+                    transferCounterpartId = counterpart.id,
+                    counterpartReference = counterpart.budgetAppReference,
+                )
+            }
     }
 
     // UC-006 BR-015: A payee or memo longer than the Budget App accepts is sent shortened to the accepted length; the stored Bank Transaction keeps the full text.
@@ -301,35 +321,6 @@ object UploadPlanRules {
         private fun bothLegsPresent(transaction: StoredBankTransaction): Boolean {
             val transferId = transaction.transferId ?: return false
             return transferLegs.count { it.transferId == transferId } >= 2
-        }
-
-        // UC-006 BR-010: While Upload as Cleared is on, the next Upload Plan marks Cleared the Transfer Counterpart of an uploaded Lonely Transfer whose other side has arrived, and one whose clearing failed before (A11).
-        /** The clearing items: Transfer Counterparts O-5 reconciled, uncleared, settled by their other side, in this scope. */
-        fun clearings(): List<UploadPlanItem> {
-            // UC-006 BR-016: While the setting is off, or the Budget App supports no Cleared marker, the plan lists no Transfer Counterpart to mark Cleared.
-            if (!cleared) return emptyList()
-            val scopeAccount = terms.bankAccountId?.let { id -> data.bankAccounts.firstOrNull { it.id == id } }
-            return data.transferCounterparts
-                .filter { it.state == TransferCounterpartState.Uncleared && it.settledByBankTransaction != null && it.budgetAccountId in accountIds }
-                // UC-008 BR-006: No clearing in a Budget Account the Budget App no longer lists (G-45).
-                .filter { it.budgetAccountId !in terms.notListed }
-                .filter { counterpart ->
-                    // UC-006 BR-002: a plan for one Bank Account marks Cleared those a send through that Bank Account created or that lie in its Budget Account.
-                    scopeAccount == null || counterpart.budgetAccountId == scopeAccount.mapping?.budgetAccountId ||
-                        sent.records.firstOrNull { it.id == counterpart.sentRecordId }?.let { record ->
-                            data.bankTransactions.firstOrNull { it.id == record.storedBankTransaction }?.bankAccountId == scopeAccount.id
-                        } == true
-                }
-                .sortedBy { it.id }
-                .map { counterpart ->
-                    UploadPlanItem(
-                        position = 0,
-                        kind = UploadWriteKind.ClearCounterpart,
-                        budgetAccountId = counterpart.budgetAccountId,
-                        transferCounterpartId = counterpart.id,
-                        counterpartReference = counterpart.budgetAppReference,
-                    )
-                }
         }
     }
 }

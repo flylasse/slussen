@@ -97,7 +97,7 @@ class UC006UploadRestartTest : UploadWritingFixture() {
         }
 
         // The Operator uploads again: a new confirmed plan, and only what the retry table allows.
-        when (val again = uploads.prepare(UploadScope.WholeBudget(household()))) {
+        when (val again = uploads.prepare(household())) {
             is Preparation.Prepared -> confirm(again.plan.id)
             else -> Unit
         }
@@ -231,7 +231,7 @@ class UC006UploadRestartWithoutRefusalTest : UploadWritingFixture(FakeBudgetApp.
         assertThrows(ProcessEnded::class.java) { kotlinx.coroutines.runBlocking { confirm(plan.id) } }
 
         requireNotNull(restarted())
-        val again = uploads.prepare(UploadScope.WholeBudget(household()))
+        val again = uploads.prepare(household())
 
         assertTrue(again !is Preparation.Prepared || again.items.none { it.storedBankTransaction == grocer.id })
         assertTrue(copiesHeld("ba-checking", grocer.importIdentifier) <= 1)

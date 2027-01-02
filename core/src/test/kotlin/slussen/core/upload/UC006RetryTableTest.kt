@@ -177,7 +177,6 @@ class UC006RetryTableTest : PlanGroundFixture() {
         val record = sent(old, checking, SentRecordOutcome.Unknown)
 
         assertNull(plan(budgetId = care))
-        assertNull(plan(budgetId = care, bankAccountId = kestrelChecking))
         assertEquals(record.id, plan(budgetId = household)?.itemOf(old)?.reusedSentRecordId)
         assertEquals(checking, plan(budgetId = household)?.itemOf(old)?.budgetAccountId)
     }

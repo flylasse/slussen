@@ -87,13 +87,13 @@ class UC006AdmissionTableTest : UploadsFixture() {
         assertEquals(CoordinatorMode.PlanOpen, slice.coordinatorStore.mode)
         assertEquals(first.plan.id, slice.coordinatorStore.uploadPlanId)
 
-        val again = slice.uploads.prepare(UploadScope.WholeBudget(household()))
+        val again = slice.uploads.prepare(household())
         assertEquals(Preparation.Refused(PreparationRefusal.Paused(OperationRefusal.UploadPlanAwaitingConfirmation)), again)
 
         mode(CoordinatorMode.Uploading, plan = first.plan.id)
         assertEquals(
             Preparation.Refused(PreparationRefusal.Paused(OperationRefusal.UploadBeingWritten)),
-            slice.uploads.prepare(UploadScope.WholeBudget(household())),
+            slice.uploads.prepare(household()),
         )
         assertEquals(1, slice.uploadStore.plans.size)
     }
@@ -133,7 +133,7 @@ class UC006AdmissionTableTest : UploadsFixture() {
         val held = CompletableDeferred<Unit>()
         val fetch = launch { slice.coordinator.run(OperationKind.Fetch, StartedBy.Operator) { held.await() } }
         runCurrent()
-        val preparation = async { slice.uploads.prepare(UploadScope.WholeBudget(household())) }
+        val preparation = async { slice.uploads.prepare(household()) }
         runCurrent()
 
         assertEquals(OperationKind.Fetch, slice.coordinator.running.value?.kind)

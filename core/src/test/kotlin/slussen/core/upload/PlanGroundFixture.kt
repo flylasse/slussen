@@ -183,15 +183,14 @@ open class PlanGroundFixture {
         memoMaxLength = memoMax,
     )
 
-    /** O-6's rules for [budgetId] (or [bankAccountId] of it) on the planted data, as O-6 reads it. */
+    /** O-6's rules for [budgetId] on the planted data, as O-6 reads it. */
     protected fun plan(
         budgetId: Long = household,
-        bankAccountId: Long? = null,
         profile: BudgetAppProfile = profile(),
         uploadAsCleared: Boolean = true,
         notListed: Set<Long> = emptySet(),
     ): UploadPlanToStore? {
-        val terms = PlanTerms(budgetId, bankAccountId, profile, uploadAsCleared, uploadPlanMinutes = 10, preparedAt = now, notListed = notListed)
+        val terms = PlanTerms(budgetId, profile, uploadAsCleared, uploadPlanMinutes = 10, preparedAt = now, notListed = notListed)
         return UploadPlanRules.plan(UploadPlanGround(dataOf(budgetId), linkedTo.toMap()), terms)
     }
 

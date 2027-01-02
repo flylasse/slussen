@@ -4,10 +4,10 @@ import slussen.app.ui.components.FirstUploadMatchingUi
 import slussen.core.status.TransactionKey
 
 /**
- * "Review Upload Plan" on a Budget tab or a Bank Account screen (UC-006 step 1, `budget.html`): its words with the count
- * of Eligible Transactions, and the Budget and Bank Account it prepares a plan for.
+ * The Upload action of a Budget tab (UC-006 step 1, BR-002; `budget.html`): its words with the count of Eligible
+ * Transactions, and the Budget it prepares a plan for.
  */
-data class UploadEntryUi(val text: String, val budgetId: Long, val budgetName: String, val bankAccountId: Long? = null)
+data class UploadEntryUi(val text: String, val budgetId: Long, val budgetName: String)
 
 /** One button of the Upload screens: its text, whether it can be pressed, and whether its action runs now. */
 data class UploadButtonUi(val text: String, val enabled: Boolean, val running: Boolean = false)
@@ -81,7 +81,7 @@ data class PlanUi(
     val net: String,
     /** The counts, each a number with what it counts. */
     val counts: List<Pair<String, String>>,
-    /** The Budget and its Budget Accounts, or the Bank Account and its Budget Account. */
+    /** The Budget and its Budget Accounts. */
     val scope: String,
     /** BR-016: whether the transactions arrive Cleared. */
     val cleared: String,
@@ -120,7 +120,7 @@ data class OutcomeUi(
     val readBack: Boolean,
 )
 
-/** Where the Upload of one Budget, or of one Bank Account, stands on its screen (UC-006). */
+/** Where the Upload of one Budget stands on its screen (UC-006). */
 sealed interface UploadStage {
     /** Step 2 (`#reading`): the Budget is read and compared before any plan exists; nothing is paused yet. */
     data class Reading(val steps: List<String>) : UploadStage
@@ -155,5 +155,5 @@ sealed interface UploadStage {
     data class Outcome(val outcome: OutcomeUi) : UploadStage
 }
 
-/** The Upload screen of the Budget [budgetId], or of its Bank Account [bankAccountId]. */
-data class UploadUi(val budgetId: Long, val bankAccountId: Long?, val title: String, val stage: UploadStage)
+/** The Upload screen of the Budget [budgetId]. */
+data class UploadUi(val budgetId: Long, val title: String, val stage: UploadStage)

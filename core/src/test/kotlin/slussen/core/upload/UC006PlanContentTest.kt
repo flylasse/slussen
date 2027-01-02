@@ -122,22 +122,22 @@ class UC006PlanContentTest : PlanGroundFixture() {
 
     @Test
     @UseCase(id = "UC-006", scenario = "Main Success Scenario", businessRules = ["BR-002"])
-    @DisplayName("BR-002: a plan of one Bank Account holds what is written through its Bank Transactions and the clearings in its Budget Account; a Transfer through the other leg is not in it")
-    fun planOfOneBankAccount() {
+    @DisplayName("BR-002: a plan covers the whole Budget: the transactions of every Bank Account, a Transfer through its outflow side and every clearing, and names no Bank Account")
+    fun planOfTheWholeBudget() {
         val mine = transaction(kestrelSavings, -3_000, TransactionStatus.New)
-        transaction(kestrelChecking, -4_000, TransactionStatus.New)
+        val other = transaction(kestrelChecking, -4_000, TransactionStatus.New)
         val move = transfer(checking, reserve, 100_000)
-        transaction(kestrelChecking, -100_000, TransactionStatus.TransferLeg, transferId = move.id)
+        val outflow = transaction(kestrelChecking, -100_000, TransactionStatus.TransferLeg, transferId = move.id)
         transaction(kestrelSavings, 100_000, TransactionStatus.TransferLeg, transferId = move.id)
         val earlier = transaction(kestrelCard, -5_000, TransactionStatus.AlreadyInBudgetApp)
         val settledBy = transaction(kestrelSavings, 5_000, TransactionStatus.ArrivedAsTransferCounterpart)
         val inMine = counterpart(sent(earlier, rewards, SentRecordOutcome.Written, sentAsTransfer = true), reserve, TransferCounterpartState.Uncleared, settledBy.id)
 
-        val built = requireNotNull(plan(bankAccountId = kestrelSavings))
+        val built = requireNotNull(plan())
 
-        assertEquals(listOf(mine.id), built.eligible.map { it.storedBankTransaction })
+        assertEquals(setOf(mine.id, other.id, outflow.id), built.eligible.map { it.storedBankTransaction }.toSet())
         assertEquals(inMine.id, built.items.single { it.kind == UploadWriteKind.ClearCounterpart }.transferCounterpartId)
-        assertEquals(kestrelSavings, built.bankAccountId)
+        assertNull(built.bankAccountId)
     }
 
     @Test

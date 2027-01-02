@@ -226,9 +226,6 @@ object UploadTexts {
         else -> "Review Upload Plan · Eligible $eligible"
     }
 
-    /** UC-006 BR-002: the entry of a Bank Account screen, for a plan of that Bank Account only. */
-    fun bankAccountEntry(eligible: Int) = "Review Upload Plan for this Bank Account · Eligible $eligible"
-
     /** BR-019: the outcome of the latest confirmed plan of the Budget, read back. */
     const val LAST_OUTCOME = "Outcome of the last Upload ›"
 

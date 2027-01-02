@@ -275,5 +275,5 @@ abstract class UploadWritingFixture(profile: BudgetAppProfile = FakeBudgetApp.PR
 
     /** Prepares a plan of Household on the current Uploads. */
     protected suspend fun preparedNow(): Preparation.Prepared =
-        uploads.prepare(UploadScope.WholeBudget(household())) as? Preparation.Prepared ?: error("The invented plan of this test was not prepared.")
+        uploads.prepare(household()) as? Preparation.Prepared ?: error("The invented plan of this test was not prepared.")
 }

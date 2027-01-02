@@ -7,7 +7,7 @@
 **Primary Actor:** Operator  
 **Goal:** Have the Account Balances of all Budgets as plain text, ready to paste where the Operator reconciles, by hand or with an AI assistant  
 **Trigger:** Operator chooses on the Overview to copy all balances  
-**Status:** Reviewed  
+**Status:** Approved  
 
 **Requirements:** [FR-003, FR-032, FR-060, FR-110, NFR-018, C-001](../requirements.md)
 

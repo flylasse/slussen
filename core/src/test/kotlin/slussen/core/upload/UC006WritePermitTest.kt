@@ -198,7 +198,7 @@ class UC006WritePermitTest : UploadWritingFixture() {
         serve()
         grocer()
 
-        assertInstanceOf(Preparation.Refused::class.java, uploads.prepare(UploadScope.WholeBudget(household()), StartedBy.Schedule))
+        assertInstanceOf(Preparation.Refused::class.java, uploads.prepare(household(), StartedBy.Schedule))
         assertEquals(0, writer.calls)
     }
 }

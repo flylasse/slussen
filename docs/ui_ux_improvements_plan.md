@@ -7,7 +7,7 @@
 **Use cases changed:** `UC-004`, `UC-005`, `UC-006`, `UC-008`, `UC-015` (promoted from Draft to Reviewed for Operator approval).  
 **Schema / ADR notes:** `docs/entity_model.md` keeps `UPLOAD_PLAN.bank_account_id` as a nullable legacy column (`slussen.db` stays at version 9 with no database migration); `docs/adr/ADR-007-operation-coordinator-and-upload-protocol.md` §4 records that Upload Plans are Budget-scoped only.  
 **Mockups aligned:** `docs/mockups/overview.html`, `docs/mockups/budget.html`, `docs/mockups/bank-account.html`, `docs/mockups/review-decision.html`, `docs/mockups/upload-plan.html`, `docs/mockups/index.html`.  
-**Status:** Phase 1 complete (awaiting Operator review and approval before committing Phase 1 and starting code phases).
+**Status:** Phase 1 approved by the Operator (2027-01-01, by asking for its implementation on this branch); code phases under way.
 
 ## 1. Diagnosis of v0.2.0 UI/UX Findings
 
@@ -46,8 +46,8 @@ Audited from the live v0.2.0 build running on the USB-connected phone alongside 
 
 | Phase | Scope | Gate | Status |
 |---|---|---|---|
-| **Phase 1** | Specification & mockup alignment (`docs/` only, no code changes). Stops for Operator review & approval (promoting `UC-015` to `Approved`). | `lint_specs.py --strict`, `check_project_rules.py`, `check_mockup_links.py` exit `0` | Ready for review |
-| **Phase 2** | `:core` — `UC-015` Copy All Balances text formatter, unified balance list read-model (`FR-109` + `FR-061`), and Budget-only Upload scope (`FR-033` / `UC-006`). | Gradle `:core:test` + architecture checks green | Pending |
+| **Phase 1** | Specification & mockup alignment (`docs/` only, no code changes). Stops for Operator review & approval (promoting `UC-015` to `Approved`). | `lint_specs.py --strict`, `check_project_rules.py`, `check_mockup_links.py` exit `0` | Done, a05d523 |
+| **Phase 2** | `:core` — `UC-015` Copy All Balances text formatter, unified balance list read-model (`FR-109` + `FR-061`), and Budget-only Upload scope (`FR-033` / `UC-006`). | Gradle `:core:test` + architecture checks green | Done |
 | **Phase 3** | `:app` — Tightened Overview & Budget workspace (`NFR-025`), `Copy balances` action (`FR-110`), dense ~8–10-row Bank Account list (`FR-109` + `FR-061`), unified `"Waiting for your decision"` entry, conditional `"Upload (N)…"`, and `D-04` outcome link placement. | Gradle unit + screen IT compilation green | Pending |
 | **Phase 4** | `:app` — Dense Bank Account screen (compact header + info overlay, quiet routine rows, recent cross-year compact date formatting) & 1-tap in-place overlay sheets for `UC-004` and `UC-005` (`NFR-024`). | Gradle unit + screen IT compilation green | Pending |
 | **Phase 5** | Usability NFR screen ITs (`NFR-024`, `NFR-025`), full build & lint gate, and connected phone visual verification on `ui-ux-improvements`. | Full gate + device tests + Operator sign-off | Pending |

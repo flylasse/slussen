@@ -226,7 +226,38 @@ class ImportStatus(
             firstUploadMatching = snapshot.firstUploadMatching,
             budgetAppName = budgetAppName,
             sentBeforeTheMove = sentBeforeTheMove(accounts, budget, snapshot),
+            checkedAt = checkedAt(accounts, snapshot),
         )
+    }
+
+    // UC-015 BR-002: Copying uses only what Slussen last stored, read once for every Budget.
+    /** Step 1 of UC-015: every served Budget that has a mapped Bank Account, with its Bank Accounts as its balance list shows them (UC-008 BR-013). */
+    suspend fun balances(): List<BudgetBalances> {
+        val snapshot = snapshot()
+        return snapshot.budgets.mapNotNull { budget ->
+            val accounts = accountsOf(budget, snapshot)
+            if (accounts.isEmpty()) return@mapNotNull null
+            BudgetBalances(budget.name, budget.currency, checkedAt(accounts, snapshot), accounts.map { bankAccountStatus(it, budget, snapshot) })
+        }
+    }
+
+    // UC-008 BR-013: The shared check time above the list is the start of the most recent Fetch that brought an Account Balance of one of the mapped Bank Accounts.
+    private fun checkedAt(accounts: List<StoredBankAccount>, snapshot: Snapshot): Instant? = accounts.mapNotNull { checkedAt(it, snapshot) }.maxOrNull()
+
+    // UC-008 BR-013: A Fetch that brought no Account Balance of a Bank Account changes no time for it.
+    /**
+     * The start of the Fetch that brought the stored Account Balance of [bankAccount]: the latest one of the Data Provider
+     * that reports it which fetched the Bank Account, leaving out one whose balance was not stored (UC-001 A21). A Fetch
+     * Result does not store whether the Data Provider left the balance out of an answer that it gave otherwise.
+     */
+    private fun checkedAt(bankAccount: StoredBankAccount, snapshot: Snapshot): Instant? {
+        if (snapshot.balances.none { it.bankAccountId == bankAccount.id }) return null
+        val reportedBy = bankAccount.dataProviderId ?: bankAccount.balanceDataProviderId
+        val fetched = snapshot.fetches.filter { fetch ->
+            fetch.dataProviderId == reportedBy && fetch.results.any { it.bankAccountId == bankAccount.id && it.outcome == FetchResultOutcome.Fetched }
+        }
+        val notStored = fetchNotices.balanceInOtherCurrency(bankAccount.id)?.fetchedAt
+        return fetched.firstOrNull { it.startedAt != notStored }?.startedAt
     }
 
     // UC-008 BR-003: When its Bank Account is no longer mapped into that Budget, that Budget shows the count on a line of its own, which names the Bank Account and the Budget it is now mapped into, or says that it is mapped into none.
@@ -402,6 +433,7 @@ class ImportStatus(
                 notYetUploaded = notYetUploaded(accounts.filter { it.dataProviderId == id }, budget, snapshot),
                 blocked = sourceBlocked(provider, last, snapshot),
                 balanceOnly = accounts.none { it.dataProviderId == id },
+                dataProviderId = id,
             )
         }
         val fileSources = accounts.mapNotNull { it.fileFormatId }.distinct().map { id ->
@@ -467,8 +499,20 @@ class ImportStatus(
             balanceInOtherCurrency = fetchNotices.balanceInOtherCurrency(bankAccount.id),
             notComparedYet = counts?.notComparedYet ?: 0,
             fileFormatId = bankAccount.fileFormatId,
+            budgetAccountName = budget.budgetAccounts.first { it.id == bankAccount.mapping?.budgetAccountId }.name,
+            accountBalance = storedBalance(bankAccount, snapshot)?.let {
+                AccountBalanceShown(it.amount, it.currency, it.reportedAt, it.reportedOn, outdated(it, snapshot), bankAccount.currency != budget.currency)
+            },
+            checkedAt = checkedAt(bankAccount, snapshot),
         )
     }
+
+    private fun storedBalance(bankAccount: StoredBankAccount, snapshot: Snapshot): StoredAccountBalance? =
+        snapshot.balances.filter { it.bankAccountId == bankAccount.id }.maxByOrNull { it.reportedAt }
+
+    // UC-008 BR-004: An Account Balance older than the outdated-balance limit hides the difference and is marked outdated.
+    private fun outdated(balance: StoredAccountBalance, snapshot: Snapshot): Boolean =
+        Duration.between(balance.reportedAt, snapshot.now) > Duration.ofHours(snapshot.settings.outdatedBalanceHours.toLong())
 
     private fun lastResult(bankAccount: StoredBankAccount, snapshot: Snapshot) =
         snapshot.fetches.asSequence()
@@ -506,7 +550,7 @@ class ImportStatus(
         // UC-008 BR-006: A Bank Account whose currency differs from its Budget's shows no difference (A3).
         if (bankAccount.currency != budget.currency) return BalanceComparison.CurrencyMismatch(bankAccount.currency, budget.currency)
         val budgetAccount = budget.budgetAccounts.single { it.id == bankAccount.mapping?.budgetAccountId }
-        val accountBalance = snapshot.balances.filter { it.bankAccountId == bankAccount.id }.maxByOrNull { it.reportedAt }
+        val accountBalance = storedBalance(bankAccount, snapshot)
         val budgetBalance = budgetAccount.balance
         val budgetReadAt = budgetAccount.balanceReadAt
         if (accountBalance == null || budgetBalance == null || budgetReadAt == null) {
@@ -517,9 +561,7 @@ class ImportStatus(
                 accountBalanceReportedOn = accountBalance?.reportedOn,
             )
         }
-        val limit = Duration.ofHours(snapshot.settings.outdatedBalanceHours.toLong())
-        // UC-008 BR-004: An Account Balance older than the outdated-balance limit hides the difference and is marked outdated.
-        if (Duration.between(accountBalance.reportedAt, snapshot.now) > limit) {
+        if (outdated(accountBalance, snapshot)) {
             // A2 of UC-008 (UX-24): the remedy of an outdated Account Balance is a Fetch of the Data Provider that reports it.
             val reportedBy = bankAccount.dataProviderId ?: bankAccount.balanceDataProviderId
             return BalanceComparison.Outdated(

@@ -27,7 +27,7 @@ import java.time.Duration
  */
 class UC006PreparationConditionsTest : UploadsFixture() {
 
-    private suspend fun prepare() = slice.uploads.prepare(UploadScope.WholeBudget(household()))
+    private suspend fun prepare() = slice.uploads.prepare(household())
 
     private fun nothingRead() = assertTrue(slice.budgetApp.reader.changeReads.isEmpty(), "the Budget App is not read")
 
@@ -65,7 +65,7 @@ class UC006PreparationConditionsTest : UploadsFixture() {
     fun scheduleIsRefused() = runTest {
         oneNew()
 
-        assertEquals(Preparation.Refused(PreparationRefusal.NotByTheOperator), slice.uploads.prepare(UploadScope.WholeBudget(household()), StartedBy.Schedule))
+        assertEquals(Preparation.Refused(PreparationRefusal.NotByTheOperator), slice.uploads.prepare(household(), StartedBy.Schedule))
 
         nothingRead()
         noPlan()
@@ -189,16 +189,16 @@ class UC006PreparationConditionsTest : UploadsFixture() {
 
     @Test
     @UseCase(id = "UC-006", scenario = "Main Success Scenario", businessRules = ["BR-002"])
-    @DisplayName("BR-002: a plan of one Bank Account reads its Budget and holds only that Bank Account's transactions")
-    fun planOfOneBankAccount() = runTest {
-        oneNew()
+    @DisplayName("BR-002: a plan covers its whole Budget: the transactions of every Bank Account of it, read once, and it names no Bank Account")
+    fun aPlanCoversItsWholeBudget() = runTest {
+        val grocer = oneNew()
         val savings = bankAccount("Kestrel Savings", "Reserve Savings")
         val own = stored(savings, "save-1", -3_000)
 
-        val prepared = prepared(UploadScope.OneBankAccount(savings))
+        val prepared = prepared()
 
-        assertEquals(listOf(own.id), prepared.items.map { it.storedBankTransaction })
-        assertEquals(savings, prepared.plan.bankAccountId)
+        assertEquals(setOf(grocer.id, own.id), prepared.items.map { it.storedBankTransaction }.toSet())
+        assertEquals(null, prepared.plan.bankAccountId)
         assertEquals(1, readsOf("budget-household").size)
     }
 
@@ -241,7 +241,7 @@ class UC006CompositionCheckTest : UploadsFixture(FakeBudgetApp.PROFILE.copy(impo
 
         assertEquals(
             Preparation.Refused(PreparationRefusal.BudgetAppPartUnfit(listOf(CompositionProblem.ImportIdentifierTooShort))),
-            slice.uploads.prepare(UploadScope.WholeBudget(household())),
+            slice.uploads.prepare(household()),
         )
         assertTrue(slice.budgetApp.reader.changeReads.isEmpty())
         assertEquals(

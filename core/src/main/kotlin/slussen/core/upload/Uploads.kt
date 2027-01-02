@@ -49,14 +49,6 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 
-/** What an Upload Plan covers (UC-006 BR-002): one Budget, or one Bank Account of a Budget. */
-sealed interface UploadScope {
-    data class WholeBudget(val budgetId: Long) : UploadScope
-
-    /** One Bank Account, in the Budget its Account Mapping names. */
-    data class OneBankAccount(val bankAccountId: Long) : UploadScope
-}
-
 /** Why no Upload Plan was prepared (ADR-007 §2, §3; UC-006 A13 to A15): a typed reason the screen shows. */
 sealed interface PreparationRefusal {
     /** UC-006 BR-001: a Scheduled Fetch, or anything but the Operator, never prepares an Upload Plan. */
@@ -268,16 +260,16 @@ class Uploads(
 
     // UC-006 BR-001: Slussen writes to the Budget App only after the Operator confirms an Upload Plan; a Scheduled Fetch never prepares one.
     /**
-     * Step 1-3: the Operator asks to upload [scope]. Admitted only in Normal and when ADR-007 §3 allows it; then the
+     * Step 1-3: the Operator asks to upload the Budget [budgetId], the one scope of an Upload Plan (BR-002). Admitted only in Normal and when ADR-007 §3 allows it; then the
      * plan's Budget is read and compared and O-6 prepares the plan, recorded in the Decision Journal, which pauses other
      * work until it is confirmed, cancelled, left or expired.
      */
-    suspend fun prepare(scope: UploadScope, startedBy: StartedBy = StartedBy.Operator): Preparation {
+    suspend fun prepare(budgetId: Long, startedBy: StartedBy = StartedBy.Operator): Preparation {
         if (startedBy != StartedBy.Operator) return Preparation.Refused(PreparationRefusal.NotByTheOperator)
         // ADR-001 §4.2.4: A Budget App part that failed the composition checks has every Upload refused.
         val problems = BudgetAppCompositionCheck.problems(plugins.budgetApp.profile)
         if (problems.isNotEmpty()) return Preparation.Refused(PreparationRefusal.BudgetAppPartUnfit(problems))
-        val result = coordinator.run(OperationKind.UploadPreparation, StartedBy.Operator) { permit -> prepareOnLane(scope, permit) }
+        val result = coordinator.run(OperationKind.UploadPreparation, StartedBy.Operator) { permit -> prepareOnLane(budgetId, permit) }
         return when (result) {
             is OperationResult.Ran -> result.value
             // UC-006 BR-005: At most one Upload Plan awaits confirmation at a time.
@@ -285,8 +277,8 @@ class Uploads(
         }
     }
 
-    private suspend fun prepareOnLane(scope: UploadScope, permit: OperationPermit): Preparation {
-        val budget = when (val admitted = admitted(scope)) {
+    private suspend fun prepareOnLane(budgetId: Long, permit: OperationPermit): Preparation {
+        val budget = when (val admitted = admitted(budgetId)) {
             is Admitted.Yes -> admitted.budget
             is Admitted.No -> return Preparation.Refused(admitted.reason)
         }
@@ -307,14 +299,13 @@ class Uploads(
             OneBudgetRead.CredentialsRefused -> return Preparation.Refused(PreparationRefusal.CredentialsRefused)
             OneBudgetRead.CredentialsMissing -> return Preparation.Refused(PreparationRefusal.CredentialsMissing)
         }
-        val bankAccountId = (scope as? UploadScope.OneBankAccount)?.bankAccountId
-        return when (val stored = store(budget, bankAccountId, replacing = null) ?: return Preparation.Refused(PreparationRefusal.StoredDataUnreadable)) {
+        return when (val stored = store(budget, replacing = null) ?: return Preparation.Refused(PreparationRefusal.StoredDataUnreadable)) {
             is PlanStored.Prepared -> {
                 // UC-006 BR-003: The plan's expiry is watched from the moment it is stored, whatever follows.
                 watchExpiry(stored.plan)
                 shown(stored.plan, budget)
             }
-            // A1: The scope holds no Eligible Transaction and no Transfer Counterpart to be marked Cleared.
+            // A1: The Budget holds no Eligible Transaction and no Transfer Counterpart to be marked Cleared.
             PlanStored.NothingToPlan -> Preparation.NothingToUpload
             PlanStored.NotAdmitted -> Preparation.Refused(PreparationRefusal.Paused(OperationRefusal.UploadPlanAwaitingConfirmation))
         }
@@ -352,7 +343,7 @@ class Uploads(
     }
 
     /** ADR-007 §3, in its order, before the Budget App is read: each condition that refuses a preparation. */
-    private suspend fun admitted(scope: UploadScope): Admitted {
+    private suspend fun admitted(budgetId: Long): Admitted {
         // UC-006 BR-017: While a First Upload Matching is open, Slussen prepares no Upload Plan; a read that fails counts as open.
         val matchingOpen = try {
             firstUploadMatching.uploadsWait()
@@ -365,7 +356,7 @@ class Uploads(
         return try {
             // ADR-007 §3: no Upload Plan is prepared while a Consent Request is unanswered and within its lifetime.
             if (consentRequestWaiting()) return Admitted.No(PreparationRefusal.ConsentRequestUnanswered)
-            val budget = budgetOf(scope) ?: return Admitted.No(PreparationRefusal.NoSuchScope)
+            val budget = connections.budgets().firstOrNull { it.id == budgetId } ?: return Admitted.No(PreparationRefusal.NoSuchScope)
             if (!budget.served) return Admitted.No(PreparationRefusal.BudgetNotServed)
             // ADR-007 §3a: A Comparison found pending is concluded from stored data; while it cannot be, no Upload Plan is prepared.
             if (!comparison.noComparisonPending()) return Admitted.No(PreparationRefusal.ComparisonPending)
@@ -379,16 +370,15 @@ class Uploads(
         }
     }
 
-    /** The Budget of [scope]: the one named, or the one the Bank Account's Account Mapping lies in. */
-    private suspend fun budgetOf(scope: UploadScope): StoredBudget? {
-        val budgets = connections.budgets()
-        return when (scope) {
-            is UploadScope.WholeBudget -> budgets.firstOrNull { it.id == scope.budgetId }
-            is UploadScope.OneBankAccount -> {
-                val mappedTo = connections.bankAccounts().firstOrNull { it.id == scope.bankAccountId }?.mapping?.budgetAccountId ?: return null
-                budgets.firstOrNull { budget -> budget.budgetAccounts.any { it.id == mappedTo } }
-            }
-        }
+    // UC-006 BR-002: On the Budget tab, the Upload action is a primary action only while the Budget has at least one Eligible Transaction or a Transfer Counterpart to mark Cleared.
+    /**
+     * How many Transfer Counterparts an Upload Plan of the Budget [budgetId] would mark Cleared on their own, as the plan
+     * itself finds them ([UploadPlanRules.clearings]), from stored data only; 0 while Upload as Cleared is off.
+     */
+    suspend fun counterpartsToClear(budgetId: Long): Int {
+        val budget = connections.budgets().firstOrNull { it.id == budgetId } ?: return 0
+        if (!settings.current().uploadAsCleared || !plugins.budgetApp.profile.supportsClearedMarker) return 0
+        return UploadPlanRules.clearings(comparison.storedDataOf(setOf(budgetId)), budget, notListed()).size
     }
 
     // UC-008 BR-003: A Bank Transaction that is Outcome Unknown is counted in the Budget of its Sent Record's Budget Account.
@@ -411,12 +401,11 @@ class Uploads(
     }
 
     /** O-6 of [budget] with the terms of now; null when what it reads could not be read. */
-    private suspend fun store(budget: StoredBudget, bankAccountId: Long?, replacing: Long?): PlanStored? = try {
+    private suspend fun store(budget: StoredBudget, replacing: Long?): PlanStored? = try {
         val current = settings.current()
         // UC-006 BR-018: Which transactions an Upload Plan holds is decided once, when the plan is prepared, from the current date at that moment.
         val terms = PlanTerms(
             budgetId = budget.id,
-            bankAccountId = bankAccountId,
             profile = plugins.budgetApp.profile,
             uploadAsCleared = current.uploadAsCleared,
             uploadPlanMinutes = current.uploadPlanMinutes,
@@ -440,19 +429,11 @@ class Uploads(
             emptyList()
         }
         val resends = items.count { it.reusedSentRecordId != null }
-        val bankAccount = try {
-            plan.bankAccountId?.let { id -> connections.bankAccounts().firstOrNull { it.id == id }?.name ?: "of this plan" }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            plan.bankAccountId?.let { "of this plan" }
-        }
         val cleared = items.firstOrNull { it.kind != UploadWriteKind.ClearCounterpart }?.cleared
         journal.record(
             JournalEventKind.UploadPlan,
             (if (replaced) "Upload Plan prepared again after a changed decision" else "Upload Plan prepared") +
-                " for the Budget ${budget.name}" + (bankAccount?.let { ", the Bank Account $it only" } ?: "") +
-                ": ${plan.newCount} to create (${resends} of them sent again), ${plan.matchCount} to send as a match for a Typed Entry, " +
+                " for the Budget ${budget.name}: ${plan.newCount} to create (${resends} of them sent again), ${plan.matchCount} to send as a match for a Typed Entry, " +
                 "${plan.counterpartCount} Transfer Counterparts to mark Cleared" +
                 (cleared?.let { if (it) "; the transactions arrive Cleared" else "; the transactions arrive uncleared" } ?: "") +
                 "; it expires at ${plan.expiresAt}",
@@ -488,7 +469,7 @@ class Uploads(
         } catch (failure: Exception) {
             false
         }
-        val replaced = if (budget != null && noneLeftPending) store(budget, open.bankAccountId, replacing = open.id) else null
+        val replaced = if (budget != null && noneLeftPending) store(budget, replacing = open.id) else null
         when (replaced) {
             is PlanStored.Prepared -> {
                 // UC-006 BR-003: The replacing plan's expiry is watched from the moment it is stored.
